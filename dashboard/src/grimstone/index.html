@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observatório · delegation-core</title>
+<link rel="stylesheet" href="observatorio.css">
+</head>
+<body>
+<svg class="simbolos" aria-hidden="true" focusable="false">
+  <symbol id="lapide" viewBox="333 726.8 100 88.2">
+    <path d="M414.41 745.035h-5.5c-5.491-7.375-14.941-12.246-25.676-12.246-10.73 0-20.179 4.871-25.671 12.246h-5.977v45.172h-5.82v6.219h-6.368v12.398h87.168v-12.398h-6.336v-6.219h-5.82z"/>
+  </symbol>
+  <symbol id="estrela" viewBox="0 0 32 32">
+    <path d="M17.2 13.9 16.4 1.2c0-.5-.8-.5-.8 0l-.8 12.7c0 .2-.2.3-.3.4L1.4 15.6c-.5 0-.5.7 0 .8l13.1 1.2c.2 0 .3.2.3.4l.8 12.8c0 .5.8.5.8 0l.8-12.8c0-.2.2-.3.4-.4l13-1.2c.5 0 .5-.7 0-.8l-13-1.3c-.2 0-.4-.2-.4-.4z"/>
+  </symbol>
+</svg>
+
+<a class="pular" href="#palco" data-t="pular">Pular para o conteúdo</a>
+
+<header class="topo">
+  <a class="marca" href="../index.html" title="Painel clássico">
+    <svg class="marca-lapide" viewBox="-3 -3 106 94.2" aria-hidden="true">
+      <use href="#lapide" class="lapide-contorno" width="100" height="88.2"/>
+      <use href="#lapide" class="lapide-corpo" width="100" height="88.2"/>
+      <use href="#estrela" class="lapide-estrela" x="34" y="19" width="32" height="32"/>
+    </svg>
+    <span class="marca-texto">
+      <strong>GRIMSTONE SOLUTIONS</strong>
+      <small><span data-t="produto">Observatório do delegation-core</span> <span id="versao"></span></small>
+    </span>
+  </a>
+
+  <nav class="instrumentos" aria-label="Instrumentos">
+    <button type="button" class="instrumento" data-vista="ceu" aria-pressed="true"><kbd>1</kbd><span data-t="vista_ceu">Céu</span></button>
+    <button type="button" class="instrumento" data-vista="codigo" aria-pressed="false"><kbd>2</kbd><span data-t="vista_codigo">Código</span></button>
+    <button type="button" class="instrumento" data-vista="painel" aria-pressed="false"><kbd>3</kbd><span data-t="vista_painel">Painel</span></button>
+  </nav>
+
+  <div class="hud" id="hud" role="status" aria-live="polite">
+    <span class="hud-item" id="hud-daemon"><i class="luz"></i><span data-t="hud_daemon">daemon</span> <b>...</b></span>
+    <span class="hud-item" id="hud-indice"><span data-t="hud_indice">notas no índice</span> <b>...</b></span>
+    <span class="hud-item" id="hud-clientes"><span data-t="hud_clientes">clientes</span> <b>...</b></span>
+    <span class="hud-item" id="hud-modelo"><i class="luz"></i><span data-t="hud_modelo">modelo local</span> <b>...</b></span>
+  </div>
+
+  <div class="acoes">
+    <button type="button" class="tecla" id="abrir-paleta" title="Ctrl+K"><kbd>Ctrl K</kbd><span data-t="buscar">buscar</span></button>
+    <button type="button" class="tecla" id="trocar-idioma" aria-label="Idioma">PT</button>
+    <button type="button" class="tecla" id="trocar-tema" aria-label="Tema"><span data-t="tema">tema</span></button>
+  </div>
+</header>
+
+<p class="faixa" id="faixa" hidden></p>
+
+<main id="palco" tabindex="-1">
+
+  <!-- 1. CEU: o grafo do vault como mapa de estrelas -->
+  <section class="vista vista-ceu" id="vista-ceu" aria-labelledby="t-ceu">
+    <aside class="coluna arquivo" aria-labelledby="t-arquivo">
+      <h2 id="t-arquivo" data-t="arquivo">Arquivo</h2>
+      <label class="campo">
+        <span class="so-leitor" data-t="filtrar_pastas">Filtrar pastas e notas</span>
+        <input type="search" id="filtro-arquivo" autocomplete="off" spellcheck="false" placeholder="filtrar">
+      </label>
+      <ul class="pastas" id="pastas"></ul>
+      <div class="notas-da-pasta" id="notas-da-pasta" hidden>
+        <h3 id="titulo-da-pasta"></h3>
+        <ul class="lista-notas" id="lista-notas"></ul>
+        <button type="button" class="mais" id="mais-notas" hidden data-t="mais">mais</button>
+      </div>
+    </aside>
+
+    <div class="ceu">
+      <h2 id="t-ceu" class="so-leitor" data-t="vista_ceu">Céu</h2>
+      <canvas id="tela-ceu" aria-label="Grafo do vault"></canvas>
+      <div class="ceu-legenda" id="ceu-legenda"></div>
+      <div class="ceu-rotulo" id="ceu-rotulo" hidden></div>
+      <div class="ceu-controles">
+        <button type="button" class="tecla" id="ceu-enquadrar" data-t="enquadrar">enquadrar</button>
+        <button type="button" class="tecla" id="ceu-aproximar" aria-label="Aproximar">+</button>
+        <button type="button" class="tecla" id="ceu-afastar" aria-label="Afastar">-</button>
+      </div>
+      <div class="tempo">
+        <button type="button" class="tecla" id="tempo-tocar" aria-pressed="false" data-t="tocar">tocar</button>
+        <label class="tempo-trilho">
+          <span class="so-leitor" data-t="linha_do_tempo">Linha do tempo do vault</span>
+          <input type="range" id="tempo" min="0" max="100" value="100" step="1">
+        </label>
+        <output class="tempo-data" id="tempo-data" for="tempo"></output>
+      </div>
+    </div>
+
+    <aside class="coluna lente" aria-labelledby="t-lente">
+      <h2 id="t-lente" data-t="lente">Lente</h2>
+      <div class="lente-vazia" id="lente-vazia">
+        <pre class="arte" aria-hidden="true" id="arte-lapide"></pre>
+        <p data-t="lente_vazia">Escolha uma estrela no céu, uma nota no arquivo, ou aperte Ctrl K.</p>
+      </div>
+      <article class="nota" id="nota" hidden>
+        <p class="nota-caminho" id="nota-caminho"></p>
+        <h3 class="nota-titulo" id="nota-titulo"></h3>
+        <dl class="nota-meta" id="nota-meta"></dl>
+        <div class="nota-corpo" id="nota-corpo"></div>
+        <section class="ligacoes">
+          <h4 data-t="apontam_para_ca">Quem aponta para cá</h4>
+          <ul id="ligacoes-entrada"></ul>
+          <h4 data-t="para_onde_aponta">Para onde aponta</h4>
+          <ul id="ligacoes-saida"></ul>
+        </section>
+      </article>
+    </aside>
+  </section>
+
+  <!-- 2. CODIGO: de onde veio cada parte, por repositorio -->
+  <section class="vista vista-codigo" id="vista-codigo" hidden aria-labelledby="t-codigo">
+    <div class="codigo-topo">
+      <h2 id="t-codigo" data-t="codigo_titulo">Todo o código, por repositório de origem</h2>
+      <p class="codigo-resumo" id="codigo-resumo"></p>
+      <div class="barra-origens" id="barra-origens" role="img"></div>
+    </div>
+    <div class="codigo-corpo">
+      <div class="lapides" id="lapides"></div>
+      <div class="codigo-detalhe">
+        <h3 id="detalhe-titulo" data-t="modulos">Módulos</h3>
+        <ol class="modulos" id="modulos"></ol>
+        <h3><span data-t="ferramentas">Ferramentas MCP</span> <span class="contagem" id="ferramentas-contagem"></span></h3>
+        <label class="campo">
+          <span class="so-leitor" data-t="filtrar_ferramentas">Filtrar ferramentas</span>
+          <input type="search" id="filtro-ferramentas" autocomplete="off" spellcheck="false" placeholder="filtrar">
+        </label>
+        <ul class="ferramentas" id="ferramentas"></ul>
+      </div>
+      <div class="estante">
+        <h3 data-t="estante">Estante de referência</h3>
+        <p class="nota-de-rodape" data-t="estante_nota">Repositórios de código aberto guardados como referência. A estrela acesa marca os que já têm código aqui.</p>
+        <div id="estante"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. PAINEL: o estado do servidor -->
+  <section class="vista vista-painel" id="vista-painel" hidden aria-labelledby="t-painel">
+    <h2 id="t-painel" class="so-leitor" data-t="vista_painel">Painel</h2>
+    <div class="cartoes">
+      <section class="cartao" aria-labelledby="c-servidor">
+        <h3 id="c-servidor" data-t="servidor">Servidor</h3>
+        <dl class="leitura" id="leitura-servidor"></dl>
+      </section>
+      <section class="cartao" aria-labelledby="c-clientes">
+        <h3 id="c-clientes" data-t="clientes_ligados">Clientes ligados</h3>
+        <ul class="linhas" id="lista-clientes"></ul>
+      </section>
+      <section class="cartao" aria-labelledby="c-atencao">
+        <h3 id="c-atencao" data-t="atencao">Pede atenção</h3>
+        <ul class="linhas" id="lista-atencao"></ul>
+      </section>
+      <section class="cartao cartao-largo" aria-labelledby="c-processos">
+        <h3 id="c-processos" data-t="processos">Processos em andamento</h3>
+        <ul class="processos" id="lista-processos"></ul>
+      </section>
+      <section class="cartao" aria-labelledby="c-vault">
+        <h3 id="c-vault" data-t="vault_em_numeros">O vault em números</h3>
+        <ul class="barras" id="barras-vault"></ul>
+      </section>
+    </div>
+  </section>
+</main>
+
+<footer class="rodape">
+  <span class="rodape-estado" id="rodape-estado"></span>
+  <span class="atalhos">
+    <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> <span data-t="atalho_vistas">vistas</span>
+    <kbd>/</kbd> <span data-t="atalho_filtro">filtrar</span>
+    <kbd>Ctrl K</kbd> <span data-t="atalho_paleta">ir para nota</span>
+    <kbd>Esc</kbd> <span data-t="atalho_fechar">fechar</span>
+  </span>
+</footer>
+
+<dialog class="paleta" id="paleta" aria-labelledby="paleta-rotulo">
+  <form method="dialog" class="paleta-forma">
+    <label id="paleta-rotulo" class="so-leitor" for="paleta-campo" data-t="paleta_rotulo">Ir para nota ou comando</label>
+    <span class="paleta-sinal" aria-hidden="true">&gt;</span>
+    <input type="text" id="paleta-campo" autocomplete="off" spellcheck="false">
+  </form>
+  <p class="paleta-dica" data-t="paleta_dica">Digite o nome de uma nota. Comece com ? para buscar por significado.</p>
+  <ul class="paleta-lista" id="paleta-lista" role="listbox"></ul>
+</dialog>
+
+<script src="ceu.js"></script>
+<script src="observatorio.js"></script>
+</body>
+</html>

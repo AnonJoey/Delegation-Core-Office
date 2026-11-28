@@ -1,0 +1,218 @@
+{
+ "nota": "Estante de repositorios de codigo aberto usados como referencia. Mantida a mao; o gerador marca quais ja tem codigo neste repositorio.",
+ "categorias": [
+  {
+   "categoria": "Agentes e habilidades",
+   "descricao": "Harnesses, habilidades de agente, navegadores e texto sem cliches",
+   "repos": [
+    "apify-mcp-server",
+    "browser-use",
+    "camofox-browser",
+    "claude-ads",
+    "diagram-design",
+    "ECC",
+    "hallmark",
+    "humanizer",
+    "i-have-adhd",
+    "marketingskills",
+    "mattpocock-skills",
+    "Nanobot",
+    "orca",
+    "ponytail",
+    "rea",
+    "superpowers",
+    "taste-skill",
+    "workspace-cli"
+   ]
+  },
+  {
+   "categoria": "Agentes de codigo",
+   "descricao": "Agentes autonomos de programacao e de atendimento",
+   "repos": [
+    "anything-llm",
+    "hermes-agent",
+    "hexabot",
+    "omnara",
+    "openclaw",
+    "OpenHands",
+    "OpenHarness",
+    "parlant",
+    "saluki-automaton"
+   ]
+  },
+  {
+   "categoria": "Compressao, memoria e grafo",
+   "descricao": "O que da memoria, grafo de codigo e economia de contexto a um agente",
+   "repos": [
+    "ai-memory",
+    "graphify",
+    "headroom",
+    "memgraph",
+    "paperclip",
+    "rtk",
+    "text-humanizer-skill"
+   ]
+  },
+  {
+   "categoria": "Ferramentas de IA e midia",
+   "descricao": "OCR, PDF, audio, video, diagramas e utilitarios",
+   "repos": [
+    "artcraft",
+    "audiblez",
+    "DeepDiagram",
+    "DeepGEMM",
+    "EchoMusic",
+    "FluidVoice",
+    "GeminiWatermarkTool",
+    "huashu-design",
+    "hyperframes",
+    "img2threejs",
+    "Lorien",
+    "markitdown",
+    "metube",
+    "OCRmyPDF",
+    "Open-Generative-AI",
+    "OpenChatCut",
+    "OpenVoice",
+    "openwhispr",
+    "openwolf",
+    "Recordly",
+    "sherlock",
+    "spotube",
+    "Stirling-PDF",
+    "text-to-cad",
+    "upscayl",
+    "video-use",
+    "voicebox",
+    "vscodium",
+    "WBO",
+    "whisper"
+   ]
+  },
+  {
+   "categoria": "Orquestracao e observabilidade",
+   "descricao": "Fluxos de trabalho, filas e medicao de modelos",
+   "repos": [
+    "dagu",
+    "fleetbase",
+    "grafana",
+    "langflow",
+    "langwatch",
+    "lmnr",
+    "multica",
+    "n8n",
+    "pullfrog"
+   ]
+  },
+  {
+   "categoria": "Navegadores e raspagem",
+   "descricao": "Navegacao automatizada e extracao de paginas",
+   "repos": [
+    "crawl4ai",
+    "jev-ultrafast",
+    "maxun",
+    "moli",
+    "patchright",
+    "skyvern"
+   ]
+  },
+  {
+   "categoria": "Servicos auto-hospedados",
+   "descricao": "Alternativas a servicos pagos, para rodar em casa ou na empresa",
+   "repos": [
+    "AppFlowy",
+    "appwrite",
+    "baserow",
+    "cal.com",
+    "excalidraw",
+    "formbricks",
+    "FreshRSS",
+    "gitea",
+    "home-assistant-core",
+    "homepage",
+    "immich",
+    "immich-go",
+    "jellyfin",
+    "LibreChat",
+    "LibreTranslate",
+    "listmonk",
+    "localsend",
+    "mealie",
+    "nextcloud-server",
+    "nocodb",
+    "paperless-ngx",
+    "penpot",
+    "pi-hole",
+    "posthog",
+    "searxng",
+    "supabase",
+    "superset",
+    "syncthing",
+    "uptime-kuma",
+    "vaultwarden"
+   ]
+  },
+  {
+   "categoria": "Alternativas a SaaS",
+   "descricao": "Sites, notas, lojas, analytics e gestao de projeto",
+   "repos": [
+    "appsmith",
+    "bagisto",
+    "brightbean-studio",
+    "coolify",
+    "cryptpad",
+    "eclaire",
+    "logseq",
+    "mailcheap",
+    "memos",
+    "openanalytics",
+    "openhuman",
+    "openproject",
+    "openseo",
+    "plasmic",
+    "relaticle",
+    "strapi",
+    "webstudio"
+   ]
+  },
+  {
+   "categoria": "Infra e bancos de dados",
+   "descricao": "Bancos, arquivos, paineis e utilitarios de terminal",
+   "repos": [
+    "beekeeper-studio",
+    "glance",
+    "hydradb",
+    "libsql",
+    "meetily",
+    "openGym",
+    "planify",
+    "reflex",
+    "spacedrive",
+    "tolaria",
+    "Translumo",
+    "zoxide"
+   ]
+  },
+  {
+   "categoria": "Seguranca e OSINT",
+   "descricao": "Segredos, VPN e compendios de seguranca",
+   "repos": [
+    "infisical",
+    "OBLITERATUS",
+    "open-kritt",
+    "the-book-of-secret-knowledge",
+    "wg-easy"
+   ]
+  },
+  {
+   "categoria": "Financas e modelos locais",
+   "descricao": "Dados de mercado e posicionamento de modelo em VRAM",
+   "repos": [
+    "ghostfolio",
+    "OpenBB",
+    "strata",
+    "trading-agent-vibe"
+   ]
+  }
+ ]
+}

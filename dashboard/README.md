@@ -7,6 +7,26 @@ wikilink graph, and a main area tabbed between a notes browser and a cross-sessi
 tracker (create/filter/update tracked processes — the same `processes.json` the MCP
 tools and CLI use).
 
+## Observatory
+
+A second, read-only view of the same data, under `src/grimstone/`. The star button at the bottom of the
+classic ribbon opens it, and so does `http://127.0.0.1:<port>/grimstone/` in a browser.
+
+- **Sky**: the vault graph drawn as a star chart. Each note is a star, each folder a constellation, each
+  `[[wikilink]]` a thin line. A timeline slider replays the vault by the date in each note's file name.
+  Picking a star opens the note in the lens, with inbound and outbound links.
+- **Code**: where the code in this repository came from, by source repository. Read from the repository
+  itself by `scripts/gerar_mapa_do_codigo.py`: lines per module, the origins declared in
+  `THIRD_PARTY_LICENSES/README.md`, every MCP tool with its class, and the shelf of reference repositories.
+  This view needs no daemon.
+- **Status**: server, connected clients, items needing attention, processes in progress and note counts.
+
+It never writes: every call is a GET. It asks nothing from the network, so the fonts of the visual identity
+(Saira, IBM Plex Sans, IBM Plex Mono) are used when installed and replaced by system fonts when not.
+`?demo` opens it on an invented vault (`dados/demo.json`) when no daemon is running; without that parameter
+it says the daemon did not answer instead of showing invented data. `tests/test_painel_observatorio.py`
+guards the data files, the routes it calls and the restrictions of the Tauri window.
+
 ## Architecture
 
 This app has no application logic of its own — it's a thin Rust/webview shell around
