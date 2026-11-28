@@ -1,0 +1,1789 @@
+{
+ "biblioteca": [
+  {
+   "categoria": "Agentes e habilidades",
+   "descricao": "Harnesses, habilidades de agente, navegadores e texto sem cliches",
+   "repos": [
+    {
+     "aqui": false,
+     "nome": "apify-mcp-server"
+    },
+    {
+     "aqui": false,
+     "nome": "browser-use"
+    },
+    {
+     "aqui": false,
+     "nome": "camofox-browser"
+    },
+    {
+     "aqui": false,
+     "nome": "claude-ads"
+    },
+    {
+     "aqui": false,
+     "nome": "diagram-design"
+    },
+    {
+     "aqui": false,
+     "nome": "ECC"
+    },
+    {
+     "aqui": false,
+     "nome": "hallmark"
+    },
+    {
+     "aqui": false,
+     "nome": "humanizer"
+    },
+    {
+     "aqui": false,
+     "nome": "i-have-adhd"
+    },
+    {
+     "aqui": false,
+     "nome": "marketingskills"
+    },
+    {
+     "aqui": false,
+     "nome": "mattpocock-skills"
+    },
+    {
+     "aqui": false,
+     "nome": "Nanobot"
+    },
+    {
+     "aqui": false,
+     "nome": "orca"
+    },
+    {
+     "aqui": false,
+     "nome": "ponytail"
+    },
+    {
+     "aqui": false,
+     "nome": "rea"
+    },
+    {
+     "aqui": false,
+     "nome": "superpowers"
+    },
+    {
+     "aqui": false,
+     "nome": "taste-skill"
+    },
+    {
+     "aqui": false,
+     "nome": "workspace-cli"
+    }
+   ]
+  },
+  {
+   "categoria": "Agentes de codigo",
+   "descricao": "Agentes autonomos de programacao e de atendimento",
+   "repos": [
+    {
+     "aqui": false,
+     "nome": "anything-llm"
+    },
+    {
+     "aqui": false,
+     "nome": "hermes-agent"
+    },
+    {
+     "aqui": false,
+     "nome": "hexabot"
+    },
+    {
+     "aqui": false,
+     "nome": "omnara"
+    },
+    {
+     "aqui": false,
+     "nome": "openclaw"
+    },
+    {
+     "aqui": false,
+     "nome": "OpenHands"
+    },
+    {
+     "aqui": false,
+     "nome": "OpenHarness"
+    },
+    {
+     "aqui": false,
+     "nome": "parlant"
+    },
+    {
+     "aqui": false,
+     "nome": "saluki-automaton"
+    }
+   ]
+  },
+  {
+   "categoria": "Compressao, memoria e grafo",
+   "descricao": "O que da memoria, grafo de codigo e economia de contexto a um agente",
+   "repos": [
+    {
+     "aqui": true,
+     "nome": "ai-memory"
+    },
+    {
+     "aqui": true,
+     "nome": "graphify"
+    },
+    {
+     "aqui": true,
+     "nome": "headroom"
+    },
+    {
+     "aqui": false,
+     "nome": "memgraph"
+    },
+    {
+     "aqui": false,
+     "nome": "paperclip"
+    },
+    {
+     "aqui": true,
+     "nome": "rtk"
+    },
+    {
+     "aqui": false,
+     "nome": "text-humanizer-skill"
+    }
+   ]
+  },
+  {
+   "categoria": "Ferramentas de IA e midia",
+   "descricao": "OCR, PDF, audio, video, diagramas e utilitarios",
+   "repos": [
+    {
+     "aqui": false,
+     "nome": "artcraft"
+    },
+    {
+     "aqui": false,
+     "nome": "audiblez"
+    },
+    {
+     "aqui": false,
+     "nome": "DeepDiagram"
+    },
+    {
+     "aqui": false,
+     "nome": "DeepGEMM"
+    },
+    {
+     "aqui": false,
+     "nome": "EchoMusic"
+    },
+    {
+     "aqui": false,
+     "nome": "FluidVoice"
+    },
+    {
+     "aqui": false,
+     "nome": "GeminiWatermarkTool"
+    },
+    {
+     "aqui": false,
+     "nome": "huashu-design"
+    },
+    {
+     "aqui": false,
+     "nome": "hyperframes"
+    },
+    {
+     "aqui": false,
+     "nome": "img2threejs"
+    },
+    {
+     "aqui": false,
+     "nome": "Lorien"
+    },
+    {
+     "aqui": false,
+     "nome": "markitdown"
+    },
+    {
+     "aqui": false,
+     "nome": "metube"
+    },
+    {
+     "aqui": false,
+     "nome": "OCRmyPDF"
+    },
+    {
+     "aqui": false,
+     "nome": "Open-Generative-AI"
+    },
+    {
+     "aqui": false,
+     "nome": "OpenChatCut"
+    },
+    {
+     "aqui": false,
+     "nome": "OpenVoice"
+    },
+    {
+     "aqui": false,
+     "nome": "openwhispr"
+    },
+    {
+     "aqui": false,
+     "nome": "openwolf"
+    },
+    {
+     "aqui": false,
+     "nome": "Recordly"
+    },
+    {
+     "aqui": false,
+     "nome": "sherlock"
+    },
+    {
+     "aqui": false,
+     "nome": "spotube"
+    },
+    {
+     "aqui": false,
+     "nome": "Stirling-PDF"
+    },
+    {
+     "aqui": false,
+     "nome": "text-to-cad"
+    },
+    {
+     "aqui": false,
+     "nome": "upscayl"
+    },
+    {
+     "aqui": false,
+     "nome": "video-use"
+    },
+    {
+     "aqui": false,
+     "nome": "voicebox"
+    },
+    {
+     "aqui": false,
+     "nome": "vscodium"
+    },
+    {
+     "aqui": false,
+     "nome": "WBO"
+    },
+    {
+     "aqui": false,
+     "nome": "whisper"
+    }
+   ]
+  },
+  {
+   "categoria": "Orquestracao e observabilidade",
+   "descricao": "Fluxos de trabalho, filas e medicao de modelos",
+   "repos": [
+    {
+     "aqui": false,
+     "nome": "dagu"
+    },
+    {
+     "aqui": false,
+     "nome": "fleetbase"
+    },
+    {
+     "aqui": false,
+     "nome": "grafana"
+    },
+    {
+     "aqui": false,
+     "nome": "langflow"
+    },
+    {
+     "aqui": false,
+     "nome": "langwatch"
+    },
+    {
+     "aqui": false,
+     "nome": "lmnr"
+    },
+    {
+     "aqui": false,
+     "nome": "multica"
+    },
+    {
+     "aqui": false,
+     "nome": "n8n"
+    },
+    {
+     "aqui": false,
+     "nome": "pullfrog"
+    }
+   ]
+  },
+  {
+   "categoria": "Navegadores e raspagem",
+   "descricao": "Navegacao automatizada e extracao de paginas",
+   "repos": [
+    {
+     "aqui": false,
+     "nome": "crawl4ai"
+    },
+    {
+     "aqui": false,
+     "nome": "jev-ultrafast"
+    },
+    {
+     "aqui": false,
+     "nome": "maxun"
+    },
+    {
+     "aqui": false,
+     "nome": "moli"
+    },
+    {
+     "aqui": false,
+     "nome": "patchright"
+    },
+    {
+     "aqui": false,
+     "nome": "skyvern"
+    }
+   ]
+  },
+  {
+   "categoria": "Servicos auto-hospedados",
+   "descricao": "Alternativas a servicos pagos, para rodar em casa ou na empresa",
+   "repos": [
+    {
+     "aqui": false,
+     "nome": "AppFlowy"
+    },
+    {
+     "aqui": false,
+     "nome": "appwrite"
+    },
+    {
+     "aqui": false,
+     "nome": "baserow"
+    },
+    {
+     "aqui": false,
+     "nome": "cal.com"
+    },
+    {
+     "aqui": false,
+     "nome": "excalidraw"
+    },
+    {
+     "aqui": false,
+     "nome": "formbricks"
+    },
+    {
+     "aqui": false,
+     "nome": "FreshRSS"
+    },
+    {
+     "aqui": false,
+     "nome": "gitea"
+    },
+    {
+     "aqui": false,
+     "nome": "home-assistant-core"
+    },
+    {
+     "aqui": false,
+     "nome": "homepage"
+    },
+    {
+     "aqui": false,
+     "nome": "immich"
+    },
+    {
+     "aqui": false,
+     "nome": "immich-go"
+    },
+    {
+     "aqui": false,
+     "nome": "jellyfin"
+    },
+    {
+     "aqui": false,
+     "nome": "LibreChat"
+    },
+    {
+     "aqui": false,
+     "nome": "LibreTranslate"
+    },
+    {
+     "aqui": false,
+     "nome": "listmonk"
+    },
+    {
+     "aqui": false,
+     "nome": "localsend"
+    },
+    {
+     "aqui": false,
+     "nome": "mealie"
+    },
+    {
+     "aqui": false,
+     "nome": "nextcloud-server"
+    },
+    {
+     "aqui": false,
+     "nome": "nocodb"
+    },
+    {
+     "aqui": false,
+     "nome": "paperless-ngx"
+    },
+    {
+     "aqui": false,
+     "nome": "penpot"
+    },
+    {
+     "aqui": false,
+     "nome": "pi-hole"
+    },
+    {
+     "aqui": false,
+     "nome": "posthog"
+    },
+    {
+     "aqui": false,
+     "nome": "searxng"
+    },
+    {
+     "aqui": false,
+     "nome": "supabase"
+    },
+    {
+     "aqui": false,
+     "nome": "superset"
+    },
+    {
+     "aqui": false,
+     "nome": "syncthing"
+    },
+    {
+     "aqui": false,
+     "nome": "uptime-kuma"
+    },
+    {
+     "aqui": false,
+     "nome": "vaultwarden"
+    }
+   ]
+  },
+  {
+   "categoria": "Alternativas a SaaS",
+   "descricao": "Sites, notas, lojas, analytics e gestao de projeto",
+   "repos": [
+    {
+     "aqui": false,
+     "nome": "appsmith"
+    },
+    {
+     "aqui": false,
+     "nome": "bagisto"
+    },
+    {
+     "aqui": false,
+     "nome": "brightbean-studio"
+    },
+    {
+     "aqui": false,
+     "nome": "coolify"
+    },
+    {
+     "aqui": false,
+     "nome": "cryptpad"
+    },
+    {
+     "aqui": false,
+     "nome": "eclaire"
+    },
+    {
+     "aqui": false,
+     "nome": "logseq"
+    },
+    {
+     "aqui": false,
+     "nome": "mailcheap"
+    },
+    {
+     "aqui": false,
+     "nome": "memos"
+    },
+    {
+     "aqui": false,
+     "nome": "openanalytics"
+    },
+    {
+     "aqui": false,
+     "nome": "openhuman"
+    },
+    {
+     "aqui": false,
+     "nome": "openproject"
+    },
+    {
+     "aqui": false,
+     "nome": "openseo"
+    },
+    {
+     "aqui": false,
+     "nome": "plasmic"
+    },
+    {
+     "aqui": false,
+     "nome": "relaticle"
+    },
+    {
+     "aqui": false,
+     "nome": "strapi"
+    },
+    {
+     "aqui": false,
+     "nome": "webstudio"
+    }
+   ]
+  },
+  {
+   "categoria": "Infra e bancos de dados",
+   "descricao": "Bancos, arquivos, paineis e utilitarios de terminal",
+   "repos": [
+    {
+     "aqui": false,
+     "nome": "beekeeper-studio"
+    },
+    {
+     "aqui": false,
+     "nome": "glance"
+    },
+    {
+     "aqui": false,
+     "nome": "hydradb"
+    },
+    {
+     "aqui": false,
+     "nome": "libsql"
+    },
+    {
+     "aqui": false,
+     "nome": "meetily"
+    },
+    {
+     "aqui": false,
+     "nome": "openGym"
+    },
+    {
+     "aqui": false,
+     "nome": "planify"
+    },
+    {
+     "aqui": false,
+     "nome": "reflex"
+    },
+    {
+     "aqui": false,
+     "nome": "spacedrive"
+    },
+    {
+     "aqui": false,
+     "nome": "tolaria"
+    },
+    {
+     "aqui": false,
+     "nome": "Translumo"
+    },
+    {
+     "aqui": false,
+     "nome": "zoxide"
+    }
+   ]
+  },
+  {
+   "categoria": "Seguranca e OSINT",
+   "descricao": "Segredos, VPN e compendios de seguranca",
+   "repos": [
+    {
+     "aqui": false,
+     "nome": "infisical"
+    },
+    {
+     "aqui": false,
+     "nome": "OBLITERATUS"
+    },
+    {
+     "aqui": false,
+     "nome": "open-kritt"
+    },
+    {
+     "aqui": false,
+     "nome": "the-book-of-secret-knowledge"
+    },
+    {
+     "aqui": false,
+     "nome": "wg-easy"
+    }
+   ]
+  },
+  {
+   "categoria": "Financas e modelos locais",
+   "descricao": "Dados de mercado e posicionamento de modelo em VRAM",
+   "repos": [
+    {
+     "aqui": false,
+     "nome": "ghostfolio"
+    },
+    {
+     "aqui": false,
+     "nome": "OpenBB"
+    },
+    {
+     "aqui": false,
+     "nome": "strata"
+    },
+    {
+     "aqui": false,
+     "nome": "trading-agent-vibe"
+    }
+   ]
+  }
+ ],
+ "ferramentas": [
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "aferir_busca",
+   "resumo": "Mede a qualidade da busca e compara com a ultima medicao gravada."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "alerts",
+   "resumo": "Open alerts about this system, and the latest open/resolve events."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "alerts_check",
+   "resumo": "Evaluate every alert rule now instead of waiting for the next scheduled run."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "approval_list",
+   "resumo": "List human-approval requests created by tool policies (require_approval)."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "ask_vault",
+   "resumo": "Answer a question from the vault with the local model, returning ONLY claims whose quotes were verified."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "capabilities",
+   "resumo": "CALL THIS FIRST on connecting — what this server can actually do."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "compress",
+   "resumo": "CALL THIS whenever the user pastes a document, email, or content over ~500 words."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "compress_output",
+   "resumo": "Shrink a large tool output (git diff, grep/rg results, build or test log,"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "config_history",
+   "resumo": "Past revisions of config.json, newest first, with what changed in each"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "convert_to_markdown",
+   "resumo": "Convert a multi-format document (PDF, Word DOCX, Excel XLSX, PowerPoint PPTX, CSV, HTML)"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "cores_multimodal_ingest",
+   "resumo": "Convert a document on this machine to Markdown."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "cores_prune_context",
+   "resumo": "Shrink a text for fewer tokens with pattern rules, keeping the original recoverable."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "cores_sanitize_prompt",
+   "resumo": "Find filler phrases typical of generated text and obvious code comments, and return a cleaned copy."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "cores_selfhosted_catalog",
+   "resumo": "A static catalog of self-hosted services: name, domain, default port and role of each."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "cores_skills_search",
+   "resumo": "Full-text search (SQLite FTS5) in this machine's catalog of agent skills and rules."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "cores_unified_status",
+   "resumo": "What the bundled cores have on this machine."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "destrutiva",
+   "nome": "dag_run",
+   "resumo": "Execute a declarative DAG workflow in Python (inspired by Dagu)."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "dag_status",
+   "resumo": "Get the execution status and step results of a DAG workflow run."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "digest_transcripts",
+   "resumo": "Summarize raw session transcripts that have no curated session, with the local model."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "destrutiva",
+   "nome": "dream_apply",
+   "resumo": "Write a confirmed dream finding into the older note itself: a callout linking the newer note, with both quotes."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "dream_dismiss",
+   "resumo": "Mark a dream finding as wrong: the older note stops being flagged, and the pair is not reopened."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "dream_findings",
+   "resumo": "Pairs of notes where the dream found a newer note updating or contradicting an older one."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "dream_run",
+   "resumo": "Run the dream pass now, in the background. Returns a job_id."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "export_session",
+   "resumo": "Save a curated summary of this conversation to the vault's sessions/ folder."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "extract_source_maps",
+   "resumo": "Reconstruct original sources from .js.map sidecars into out_dir, then graph THAT."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "feedback_report",
+   "resumo": "Summary of search feedback votes: worst sources and queries with no useful result."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "filter_output",
+   "resumo": "Shrink the output of a shell command you already ran, with RTK's filters"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_affected",
+   "resumo": "Blast-radius query: what else is affected if `query` (a file path or symbol"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "graph_build",
+   "resumo": "Build a code knowledge graph for a local directory: detect -> AST extract"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "graph_build_bg",
+   "resumo": "Build a code knowledge graph in the background. Returns a job_id immediately."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_changed_notes",
+   "resumo": "Notes (decisions, fixes, procedures...) that cite code changed since graph `name` was built."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "graph_export",
+   "resumo": "Re-export an already-built graph into another format."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "graph_hook_install",
+   "resumo": "Install a git post-commit hook that rebuilds this repo's code graph"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_hook_status",
+   "resumo": "Check whether the graph auto-rebuild post-commit hook is installed for this repo."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "destrutiva",
+   "nome": "graph_hook_uninstall",
+   "resumo": "Remove the graph auto-rebuild post-commit hook installed by graph_hook_install."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_list",
+   "resumo": "List previously built code graphs: name, source path, node/edge/community counts, last built."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_node",
+   "resumo": "Find a node in a built code graph and list who it calls and who calls it."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_notes",
+   "resumo": "Vault notes (decisions, fixes, procedures...) that discuss a function, class or file of graph `name`."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_path",
+   "resumo": "How does `source` reach `target` in a built code graph? Shortest chain of relations."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_preview",
+   "resumo": "CALL THIS BEFORE graph_build on an unfamiliar directory."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_query",
+   "resumo": "Ask a built code graph a question and get the neighbourhood that answers it."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_report",
+   "resumo": "Return the GRAPH_REPORT.md for a previously built graph by name (see graph_list)."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "graph_stats",
+   "resumo": "Shape of a built code graph: node/edge counts, relation mix, and its most central nodes."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "handoff_cancel",
+   "resumo": "Take an open handoff out of circulation (it is kept, marked expired, not deleted)."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "handoff_create",
+   "resumo": "Leave a handoff for the next agent: where you stopped, what is open, what to do next."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "handoff_list",
+   "resumo": "List handoffs of a project without taking any. state: aberta, aceita, expirada, or empty for all."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "handoff_pickup",
+   "resumo": "Take the pending handoff for this project, once. Returns null when there is none."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "heartbeat",
+   "resumo": "CALL THIS at the start of every session before using any other tool."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "ingest_configured",
+   "resumo": "Ingest a configured source by name, or every enabled source when name is empty."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "ingest_configured_bg",
+   "resumo": "Start configured ingestion in the background; omit name to run all enabled sources."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "ingest_folder",
+   "resumo": "Index all supported files from an external folder into vault search."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "ingest_folder_bg",
+   "resumo": "Index files from an external folder in the background. Returns a job_id immediately."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "destrutiva",
+   "nome": "ingest_forget",
+   "resumo": "Drop everything previously indexed from an external path (the inverse of ingest_folder)."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "ingest_status",
+   "resumo": "Return the ingestion registry: which external paths have been indexed and when."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "list_mcp_clients",
+   "resumo": "List MCP client surfaces currently connected to this delegation-core daemon"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "local_task_cancel",
+   "resumo": "Drop a local-model task that has not started yet."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "local_task_list",
+   "resumo": "List local-model tasks, newest first, with who submitted each one."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "local_task_status",
+   "resumo": "Check one queued local-model task: its state, and its result once finished."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "local_task_submit",
+   "resumo": "Queue work for the LOCAL model (llama.cpp) and return immediately with a task id."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "logs",
+   "resumo": "Read delegation-core's own logs: the last `lines`, filtered, with secrets covered."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "memory_capture",
+   "resumo": "Paperclip MemoryAdapter.capture: store raw residue (a run's output, a"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "destrutiva",
+   "nome": "memory_forget",
+   "resumo": "Paperclip MemoryAdapter.forget: move records to the vault trash and drop"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "memory_get",
+   "resumo": "Paperclip MemoryAdapter.get: one record by handle, or null when it is not visible."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "memory_list",
+   "resumo": "Paperclip MemoryAdapter.list: records visible to this scope, newest first, with nextCursor."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "memory_query",
+   "resumo": "Paperclip MemoryAdapter.query: snippets visible to this scope, best first."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "memory_upsert",
+   "resumo": "Paperclip MemoryAdapter.upsertRecords: write curated records ({text,"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "process_claim",
+   "resumo": "Take a process so no other agent works on it at the same time (atomic"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "process_create",
+   "resumo": "Track a new ongoing process that persists across sessions and server restarts."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "process_get",
+   "resumo": "Get full details of a tracked process including all steps, notes, and history."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "process_list",
+   "resumo": "List tracked processes. status: active|paused|done|cancelled|all."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "process_update",
+   "resumo": "Update a tracked process. All parameters optional — only set what changed."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "process_watchdog",
+   "resumo": "What needs attention across processes: stale ones, forgotten claims, done"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "proxy_stats",
+   "resumo": "What the API proxy saved: requests that went through it, tool outputs"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "question_list",
+   "resumo": "Open questions, most severe first. status: open (open + investigating),"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "question_record",
+   "resumo": "Record something not yet known, instead of guessing or burying it at the"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "question_resolve",
+   "resumo": "Answer an open question. evidence must name at least one existing vault"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "question_update",
+   "resumo": "Update an open question. expected_revision is the revision you read; a"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "rea_import_evidence",
+   "resumo": "Turn a REA evidence bundle (JSON from REA's export_evidence_bundle or"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "read_note",
+   "resumo": "Read the full content of one specific vault note by filename stem (partial, case-insensitive)."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "recall_output",
+   "resumo": "Original output that a filter or compressor cut: the hash from a `recall <hash>` hint"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "recall_stats",
+   "resumo": "What the vault is actually used for: every search_vault result is logged."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "relink_folder",
+   "resumo": "Additively add wikilinks under `## Related` for notes in a vault subfolder."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "relink_folder_bg",
+   "resumo": "Cross-link a vault subfolder in the background. Returns a job_id immediately."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "run_maintenance",
+   "resumo": "Run vault maintenance synchronously. Classify inbox notes, merge near-duplicates,"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "run_maintenance_bg",
+   "resumo": "Start vault maintenance (inbox + heal pass) in the background. Returns a job_id immediately."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "schedule_list",
+   "resumo": "Recurring tasks the daemon runs by cron: next run, last result, consecutive failures."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "schedule_run",
+   "resumo": "Run one scheduled task now, out of its cron slot. See schedule_list for names."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "search_feedback",
+   "resumo": "Tell delegation-core whether a search_vault result was useful: vote 1 when"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "search_vault",
+   "resumo": "CALL THIS FIRST before answering any question that could have prior context."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "search_web",
+   "resumo": "Search the web via DuckDuckGo. The fetch always runs locally; the summary is"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "standup",
+   "resumo": "One-call briefing of the last N hours: notes created and modified,"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "status_card_delete",
+   "resumo": "Delete a saved status card."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "status_card_save",
+   "resumo": "Save a search as a status card. status_cards() then reports only cards"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "status_cards",
+   "resumo": "Re-run saved status cards and report which changed since this client last"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "task_status",
+   "resumo": "Check the status of a background job."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "tool_policy",
+   "resumo": "Show which policy applies to the calling client: allow, block,"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "usage_report",
+   "resumo": "What each tool cost and delivered: calls, errors, latency, characters in and out."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "vault_correct_note",
+   "resumo": "Correct a passage in a note: old_text must appear exactly once and is"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_dead_refs",
+   "resumo": "Paths cited in notes (between backticks, absolute or ~/) that no longer exist on this machine."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_facts",
+   "resumo": "Durable facts the local model extracted from live notes (decisions, fixes, procedures, infra, projects, tools)."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_find_notes",
+   "resumo": "Find notes by literal title or path match — no embeddings, no threshold."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_find_similar",
+   "resumo": "Find notes semantically similar to the given note. Useful before merging."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "destrutiva",
+   "nome": "vault_forget_note",
+   "resumo": "Forget a note: move it to <vault>/.lixeira/<date>/ and drop it from the"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "vault_forget_sweep",
+   "resumo": "Find notes that went cold or expired, and with apply=true compact or forget them. Reversible."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_health_detail",
+   "resumo": "The findings behind heartbeat's vault_health counts, itemised."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_inbox_status",
+   "resumo": "Check what files are waiting in _inbox. Call BEFORE run_maintenance."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_list_notes",
+   "resumo": "List notes in a vault folder sorted newest-first. Returns title, date, path, size."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_note_code",
+   "resumo": "The code a note talks about: identifiers it cites (functions, classes, files) resolved to nodes of the built code graphs."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_note_diff",
+   "resumo": "Unified diff between two saved versions of a note (1 = newest)."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "vault_note_feedback",
+   "resumo": "Tell the forget sweep how useful a note was: helpful, not_helpful, stale or wrong."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_note_hash",
+   "resumo": "Content hash of one note (exact vault-relative path or a unique name)."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_note_history",
+   "resumo": "Every saved version of a note, newest first, and which operation produced it."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_note_links",
+   "resumo": "Inbound and outbound wikilinks for one note, by vault-relative path."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "destrutiva",
+   "nome": "vault_note_restore",
+   "resumo": "Put a saved version of a note back on disk, and reindex it."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_proposals",
+   "resumo": "List proposed note edits. status: pending|applied|rejected|stale|all."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_propose_edit",
+   "resumo": "Propose a change to a note without making it. With old_text it proposes"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "vault_reindex_bg",
+   "resumo": "Rebuild the search index in the background. Returns a job_id immediately."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "destrutiva",
+   "nome": "vault_rename_note",
+   "resumo": "Rename a note and repoint every [[wikilink]] that referenced it."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "vault_stats",
+   "resumo": "Return note counts per vault folder, search index size, and embedding model info."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "vault_update_note",
+   "resumo": "Append content to an existing note and re-index. Prefer over write_note for follow-ups."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "window_close",
+   "resumo": "Unmount an MCP server from the client configuration, freeing the context its"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "window_list",
+   "resumo": "List MCP servers registered as windows, which are currently mounted in the"
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "window_open",
+   "resumo": "Mount a registered MCP server into the client configuration."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "destrutiva",
+   "nome": "workspace_apply",
+   "resumo": "Make the client's mounted servers match a named workspace."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "leitura",
+   "nome": "workspace_list",
+   "resumo": "List saved workspaces — named sets of MCP servers — and which one is active."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "workspace_save",
+   "resumo": "Save the currently mounted set of servers as a named workspace."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "write_note",
+   "resumo": "Persist information to the vault and index it immediately with BGE embeddings."
+  }
+ ],
+ "modulos": [
+  {
+   "arquivos": 119,
+   "caminho": "",
+   "linhas": 31754,
+   "nome": "nucleo",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 31754
+   }
+  },
+  {
+   "arquivos": 56,
+   "caminho": "graph/",
+   "linhas": 29865,
+   "nome": "graph",
+   "origem": "graphify",
+   "por_origem": {
+    "graphify": 29865
+   }
+  },
+  {
+   "arquivos": 37,
+   "caminho": "compressao/",
+   "linhas": 10838,
+   "nome": "compressao",
+   "origem": "headroom",
+   "por_origem": {
+    "headroom": 10838
+   }
+  },
+  {
+   "arquivos": 24,
+   "caminho": "filtros_saida/",
+   "linhas": 4054,
+   "nome": "filtros_saida",
+   "origem": "rtk",
+   "por_origem": {
+    "rtk": 4054
+   }
+  },
+  {
+   "arquivos": 6,
+   "caminho": "hooks/",
+   "linhas": 1242,
+   "nome": "hooks",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 1242
+   }
+  },
+  {
+   "arquivos": 7,
+   "caminho": "proxy/",
+   "linhas": 1010,
+   "nome": "proxy",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 1010
+   }
+  },
+  {
+   "arquivos": 26,
+   "caminho": "cores/",
+   "linhas": 916,
+   "nome": "cores",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 916
+   }
+  },
+  {
+   "arquivos": 15,
+   "caminho": "hooks_agentes/",
+   "linhas": 519,
+   "nome": "hooks_agentes",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 519
+   }
+  },
+  {
+   "arquivos": 6,
+   "caminho": "envelhecimento/",
+   "linhas": 447,
+   "nome": "envelhecimento",
+   "origem": "ai-memory",
+   "por_origem": {
+    "ai-memory": 447
+   }
+  },
+  {
+   "arquivos": 5,
+   "caminho": "ranqueamento/",
+   "linhas": 430,
+   "nome": "ranqueamento",
+   "origem": "autoral",
+   "por_origem": {
+    "ai-memory": 122,
+    "autoral": 308
+   }
+  },
+  {
+   "arquivos": 4,
+   "caminho": "passagem/",
+   "linhas": 425,
+   "nome": "passagem",
+   "origem": "ai-memory",
+   "por_origem": {
+    "ai-memory": 425
+   }
+  },
+  {
+   "arquivos": 6,
+   "caminho": "governanca/",
+   "linhas": 405,
+   "nome": "governanca",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 405
+   }
+  },
+  {
+   "arquivos": 4,
+   "caminho": "sonho/",
+   "linhas": 383,
+   "nome": "sonho",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 383
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "consulta_grafo/",
+   "linhas": 339,
+   "nome": "consulta_grafo",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 339
+   }
+  },
+  {
+   "arquivos": 3,
+   "caminho": "fatos/",
+   "linhas": 335,
+   "nome": "fatos",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 335
+   }
+  },
+  {
+   "arquivos": 4,
+   "caminho": "ligacao_codigo/",
+   "linhas": 294,
+   "nome": "ligacao_codigo",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 294
+   }
+  },
+  {
+   "arquivos": 3,
+   "caminho": "agenda/",
+   "linhas": 287,
+   "nome": "agenda",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 287
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "historico/",
+   "linhas": 245,
+   "nome": "historico",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 245
+   }
+  },
+  {
+   "arquivos": 3,
+   "caminho": "resumo_inicial/",
+   "linhas": 240,
+   "nome": "resumo_inicial",
+   "origem": "ai-memory",
+   "por_origem": {
+    "ai-memory": 240
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "imagens/",
+   "linhas": 153,
+   "nome": "imagens",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 153
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "referencias/",
+   "linhas": 122,
+   "nome": "referencias",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 122
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "alertas/",
+   "linhas": 115,
+   "nome": "alertas",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 115
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "livro/",
+   "linhas": 114,
+   "nome": "livro",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 114
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "resposta/",
+   "linhas": 108,
+   "nome": "resposta",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 108
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "digestao/",
+   "linhas": 98,
+   "nome": "digestao",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 98
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "segredos/",
+   "linhas": 73,
+   "nome": "segredos",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 73
+   }
+  }
+ ],
+ "origens": [
+  {
+   "caminhos": [
+    "graph/"
+   ],
+   "id": "graphify",
+   "licencas": [
+    "Apache-2.0",
+    "MIT"
+   ],
+   "linhas": 29865,
+   "modo": [
+    "vendorizado"
+   ],
+   "modulos": [
+    "graph"
+   ],
+   "nome": "Graphify",
+   "paridade": "",
+   "upstream": "https://github.com/Graphify-Labs/graphify"
+  },
+  {
+   "caminhos": [
+    "filtros_saida/"
+   ],
+   "id": "rtk",
+   "licencas": [
+    "Apache-2.0"
+   ],
+   "linhas": 4054,
+   "modo": [
+    "copiado",
+    "portado"
+   ],
+   "modulos": [
+    "filtros_saida"
+   ],
+   "nome": "RTK",
+   "paridade": "408 of 420 outputs identical",
+   "upstream": "https://github.com/rtk-ai/rtk"
+  },
+  {
+   "caminhos": [
+    "compressao/"
+   ],
+   "id": "headroom",
+   "licencas": [
+    "Apache-2.0"
+   ],
+   "linhas": 10838,
+   "modo": [
+    "copiado",
+    "portado"
+   ],
+   "modulos": [
+    "compressao"
+   ],
+   "nome": "Headroom",
+   "paridade": "",
+   "upstream": "https://github.com/headroomlabs-ai/headroom"
+  },
+  {
+   "caminhos": [
+    "envelhecimento/",
+    "resumo_inicial/",
+    "passagem/",
+    "ranqueamento/autoridade.py"
+   ],
+   "id": "ai-memory",
+   "licencas": [
+    "MIT"
+   ],
+   "linhas": 1234,
+   "modo": [
+    "portado"
+   ],
+   "modulos": [
+    "envelhecimento",
+    "ranqueamento",
+    "passagem",
+    "resumo_inicial"
+   ],
+   "nome": "ai-memory",
+   "paridade": "",
+   "upstream": "https://github.com/akitaonrails/ai-memory"
+  }
+ ],
+ "totais": {
+  "arquivos": 346,
+  "ferramentas": 127,
+  "ferramentas_por_classe": {
+   "destrutiva": 9,
+   "escrita": 50,
+   "leitura": 68
+  },
+  "linhas": 84811,
+  "linhas_autorais": 38820,
+  "modulos": 26,
+  "testes": {
+   "arquivos": 323,
+   "funcoes": 3244
+  }
+ },
+ "versao": "0.17.0"
+}

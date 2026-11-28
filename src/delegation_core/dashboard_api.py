@@ -430,9 +430,26 @@ class _Handler(BaseHTTPRequestHandler):
         # header is attacker-controlled input.
         return hmac.compare_digest(presented.strip().encode("utf-8"), _token.encode("utf-8"))
 
+    #: O que a pasta do Observatorio pode entregar sem token: a pagina, o estilo, os dois scripts e os dados
+    #: estaticos (o mapa do codigo e o vault de demonstracao). Nenhum deles vem do vault de quem usa.
+    _SUFIXOS_DO_OBSERVATORIO = (".html", ".css", ".js", ".json", ".svg")
+
+    @classmethod
+    def _e_do_observatorio(cls, path: str) -> bool:
+        """`/grimstone/` e o que ha embaixo dele, so com os sufixos conhecidos. A contencao na pasta fica
+        com `_serve_static`, que resolve o caminho e recusa o que escapar de `dashboard/src`."""
+        if path in ("/grimstone", "/grimstone/"):
+            return True
+        return path.startswith("/grimstone/") and path.endswith(cls._SUFIXOS_DO_OBSERVATORIO)
+
     def _serve_static(self, path: str) -> None:
-        filename = "index.html" if path in ("/", "/index.html") else path.lstrip("/")
         base_dir = Path(__file__).resolve().parent.parent.parent / "dashboard" / "src"
+        if path == "/grimstone" or path.startswith("/grimstone/"):
+            # A pasta do Observatorio e a propria raiz: `/grimstone/../main.js` nao sai dela.
+            base_dir = base_dir / "grimstone"
+            filename = path[len("/grimstone"):].lstrip("/") or "index.html"
+        else:
+            filename = "index.html" if path in ("/", "/index.html") else path.lstrip("/")
         target = (base_dir / filename).resolve()
         try:
             target.relative_to(base_dir)
@@ -447,6 +464,8 @@ class _Handler(BaseHTTPRequestHandler):
             ".html": "text/html; charset=utf-8",
             ".css": "text/css; charset=utf-8",
             ".js": "application/javascript; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
+            ".svg": "image/svg+xml",
         }
         content_type = mime_types.get(target.suffix, "application/octet-stream")
         self.send_response(200)
@@ -466,7 +485,7 @@ class _Handler(BaseHTTPRequestHandler):
         third verb would have had to remember to copy them a third time.
         """
         parsed = urlparse(self.path)
-        if parsed.path in ("/", "/index.html", "/styles.css", "/main.js"):
+        if parsed.path in ("/", "/index.html", "/styles.css", "/main.js") or self._e_do_observatorio(parsed.path):
             self._serve_static(parsed.path)
             return
         if not self._authorized():
