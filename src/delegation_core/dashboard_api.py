@@ -430,9 +430,10 @@ class _Handler(BaseHTTPRequestHandler):
         # header is attacker-controlled input.
         return hmac.compare_digest(presented.strip().encode("utf-8"), _token.encode("utf-8"))
 
-    #: O que a pasta do Observatorio pode entregar sem token: a pagina, o estilo, os dois scripts e os dados
-    #: estaticos (o mapa do codigo e o vault de demonstracao). Nenhum deles vem do vault de quem usa.
-    _SUFIXOS_DO_OBSERVATORIO = (".html", ".css", ".js", ".json", ".svg")
+    #: O que a pasta do Observatorio pode entregar sem token: a pagina, o estilo, os dois scripts, os dados
+    #: estaticos (o mapa do codigo e o vault de demonstracao) e as fontes da identidade. Nenhum deles vem do
+    #: vault de quem usa.
+    _SUFIXOS_DO_OBSERVATORIO = (".html", ".css", ".js", ".json", ".svg", ".woff2")
 
     @classmethod
     def _e_do_observatorio(cls, path: str) -> bool:
@@ -466,6 +467,7 @@ class _Handler(BaseHTTPRequestHandler):
             ".js": "application/javascript; charset=utf-8",
             ".json": "application/json; charset=utf-8",
             ".svg": "image/svg+xml",
+            ".woff2": "font/woff2",
         }
         content_type = mime_types.get(target.suffix, "application/octet-stream")
         self.send_response(200)
