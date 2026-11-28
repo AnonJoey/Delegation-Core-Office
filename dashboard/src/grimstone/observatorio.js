@@ -776,9 +776,9 @@ function ligarTeclas() {
   $("filtro-arquivo").addEventListener("input", desenharPastas);
   $("filtro-ferramentas").addEventListener("input", desenharFerramentas);
   $("mais-notas").addEventListener("click", () => abrirPasta(pastaAberta, true));
-  $("ceu-enquadrar").addEventListener("click", () => ceu && ceu.enquadrar(false));
-  $("ceu-aproximar").addEventListener("click", () => ceu && ceu.aproximar(1.35));
-  $("ceu-afastar").addEventListener("click", () => ceu && ceu.aproximar(1 / 1.35));
+  $("ceu-enquadrar").addEventListener("click", () => { if (ceu) { ceu.mexeu = false; ceu.enquadrar(false); } });
+  $("ceu-aproximar").addEventListener("click", () => { if (ceu) { ceu.mexeu = true; ceu.aproximar(1.35); } });
+  $("ceu-afastar").addEventListener("click", () => { if (ceu) { ceu.mexeu = true; ceu.aproximar(1 / 1.35); } });
   $("tempo").addEventListener("input", aplicarTempo);
   $("tempo-tocar").addEventListener("click", tocarTempo);
   let espera = null;

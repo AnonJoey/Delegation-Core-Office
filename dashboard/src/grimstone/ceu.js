@@ -25,10 +25,14 @@ class Ceu {
     this.poeira = [];
     this.cores = {};
     this.sujo = true;
+    this.mexeu = false;         // a pessoa ja moveu a camera? enquanto nao, o ceu se reenquadra sozinho
     this._quadro = this._quadro.bind(this);
     this._ligarEventos();
     this.lerCores();
     this.ajustarTamanho();
+    // A tela muda de tamanho sem a janela mudar: o aviso do topo aparece, a fonte carrega, a coluna abre.
+    // Sem isto o ceu ficava enquadrado para o tamanho antigo e cortado na borda (visto em 400 px de largura).
+    if (window.ResizeObserver) new ResizeObserver(() => { this.ajustarTamanho(); if (!this.mexeu) this.enquadrar(true); }).observe(tela);
     requestAnimationFrame(this._quadro);
   }
 
@@ -173,6 +177,7 @@ class Ceu {
   }
 
   centrarEm(no) {
+    this.mexeu = true;
     const k = Math.max(this.vista.k, 1.25);
     this.alvo = { k, x: this.larg / 2 - no.x * k, y: this.alt / 2 - no.y * k };
   }
@@ -231,6 +236,7 @@ class Ceu {
           this.vista.x = arrasto.vx + (x - arrasto.x);
           this.vista.y = arrasto.vy + (y - arrasto.y);
           this.alvo = null;
+          this.mexeu = true;
           this.sujo = true;
         }
         return;
@@ -260,8 +266,9 @@ class Ceu {
       e.preventDefault();
       const [x, y] = pos(e);
       this.aproximar(Math.exp(-e.deltaY * 0.0016), x, y);
+      this.mexeu = true;
     }, { passive: false });
-    t.addEventListener("dblclick", () => this.enquadrar(false));
+    t.addEventListener("dblclick", () => { this.mexeu = false; this.enquadrar(false); });
   }
 
   // ---------------------------------------------------------------- desenho
