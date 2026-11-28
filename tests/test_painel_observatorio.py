@@ -143,6 +143,72 @@ def test_a_pagina_nao_pede_nada_a_rede():
         assert "@import" not in texto and "innerHTML" not in texto, nome
 
 
+# ---------------------------------------------------------------- as fontes da identidade vem junto
+
+FONTES = PASTA / "fontes"
+FAMILIAS = {"titulo": "Saira", "texto": "IBM Plex Sans", "mono": "IBM Plex Mono"}
+
+
+def _regras_de_fonte() -> list[dict[str, str]]:
+    css = (FONTES / "fontes.css").read_text(encoding="utf-8")
+    regras = []
+    for corpo in re.findall(r"@font-face\s*\{(.*?)\}", css, re.S):
+        regras.append({k.strip(): v.strip() for k, v in (d.split(":", 1) for d in corpo.split(";") if ":" in d)})
+    return regras
+
+
+def test_as_fontes_sao_arquivos_desta_pasta_e_nao_enderecos():
+    css = (FONTES / "fontes.css").read_text(encoding="utf-8")
+    assert "http" not in css and "@import" not in css
+    regras = _regras_de_fonte()
+    assert len(regras) == 8
+    for r in regras:
+        nome = re.fullmatch(r'url\("([a-z0-9-]+\.woff2)"\) format\("woff2"\)', r["src"]).group(1)
+        assert (FONTES / nome).read_bytes()[:4] == b"wOF2", nome
+    usados = {re.search(r'url\("([^"]+)"', r["src"]).group(1) for r in regras}
+    assert usados == {f.name for f in FONTES.glob("*.woff2")}, "arquivo de fonte sem regra, ou regra sem arquivo"
+    assert sum(f.stat().st_size for f in FONTES.glob("*.woff2")) < 400_000
+
+
+def test_as_fontes_guardadas_sao_as_que_foram_baixadas():
+    import hashlib
+    somas = dict(reversed(linha.split()) for linha in (FONTES / "SHA256SUMS").read_text().splitlines())
+    assert set(somas) == {f.name for f in FONTES.glob("*.woff2")}
+    for nome, soma in somas.items():
+        assert hashlib.sha256((FONTES / nome).read_bytes()).hexdigest() == soma, nome
+
+
+def test_cada_fonte_embutida_tem_a_licenca_ao_lado():
+    for arquivo, dono in (("OFL-Saira.txt", "The Saira Project Authors"), ("OFL-IBM-Plex.txt", "IBM Corp.")):
+        texto = (FONTES / arquivo).read_text(encoding="utf-8")
+        assert "SIL OPEN FONT LICENSE Version 1.1" in texto and dono in texto.splitlines()[0]
+    leiame = (FONTES / "README.md").read_text(encoding="utf-8")
+    for f in FONTES.glob("*.woff2"):
+        assert f.name in leiame, f.name
+
+
+def test_todo_peso_que_a_pagina_pede_existe_na_fonte_embutida():
+    """Peso pedido e nao embutido vira negrito sintetico ou cai na fonte do sistema, sem erro nenhum."""
+    faixas: dict[str, list[tuple[int, int]]] = {}
+    for r in _regras_de_fonte():
+        ns = [int(n) for n in r["font-weight"].split()]
+        faixas.setdefault(r["font-family"].strip('"'), []).append((ns[0], ns[-1]))
+    assert set(faixas) == set(FAMILIAS.values())
+    css = (PASTA / "observatorio.css").read_text(encoding="utf-8")
+    for var, familia in FAMILIAS.items():
+        assert re.search(rf'--{var}:\s*"{familia}"', css), f"--{var} nao comeca por {familia}"
+    pedidos = re.findall(r"font:\s*(\d{3})\s[^;]*var\(--(titulo|texto|mono)\)", css)
+    assert len(pedidos) > 30
+    for peso, var in pedidos:
+        assert any(a <= int(peso) <= b for a, b in faixas[FAMILIAS[var]]), f"{FAMILIAS[var]} {peso} nao esta embutida"
+
+
+def test_a_pagina_carrega_as_fontes_antes_do_estilo():
+    html = (PASTA / "index.html").read_text(encoding="utf-8")
+    folhas = re.findall(r'<link rel="stylesheet" href="([^"]+)">', html)
+    assert folhas == ["fontes/fontes.css", "observatorio.css"]
+
+
 def test_sem_travessao_nos_arquivos_do_observatorio():
     for arq in [*(PASTA / n for n in ARQUIVOS_DA_PAGINA), PASTA / "dados" / "biblioteca.json", PASTA / "dados" / "demo.json",
                 RAIZ / "scripts" / "gerar_mapa_do_codigo.py", RAIZ / "scripts" / "gerar_demo_do_observatorio.py"]:
@@ -186,6 +252,8 @@ def _pegar(porta: int, caminho: str) -> tuple[int, str, bytes]:
     ("/grimstone/observatorio.css", "text/css"), ("/grimstone/observatorio.js", "application/javascript"),
     ("/grimstone/ceu.js", "application/javascript"), ("/grimstone/dados/codigo.json", "application/json"),
     ("/grimstone/dados/demo.json", "application/json"),
+    ("/grimstone/fontes/fontes.css", "text/css"), ("/grimstone/fontes/saira-variavel-latin.woff2", "font/woff2"),
+    ("/grimstone/fontes/ibm-plex-mono-400-latin.woff2", "font/woff2"),
 ])
 def test_o_sidecar_entrega_os_arquivos_do_observatorio_sem_token(porta, caminho, tipo):
     status, ct, corpo = _pegar(porta, caminho)
@@ -200,6 +268,8 @@ def test_o_sidecar_entrega_os_arquivos_do_observatorio_sem_token(porta, caminho,
     "/grimstone/dados/nao-existe.json",
     "/grimstone/dados/",
     "/grimstone/observatorio.py",
+    "/grimstone/fontes/OFL-Saira.txt",                          # so os sufixos conhecidos saem sem token
+    "/grimstone/fontes/../../main.js",
     "/grimstoneX/index.html",
 ])
 def test_o_que_nao_e_do_observatorio_nao_sai_por_essa_porta(porta, caminho):
