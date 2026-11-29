@@ -7,6 +7,10 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ## Unreleased
 
+### Licensing
+
+- **The project now has a license: Apache License 2.0.** The README pointed to a `LICENSE` file that did not exist, so nobody outside could legally use the code. `LICENSE` is the official text and `NOTICE` names the four projects code was taken from. Apache-2.0 is the license of three of them (Graphify, Headroom, RTK) and accepts the MIT code of the fourth (ai-memory); it also carries the NOTICE mechanism two of them already require. The package metadata declares it (`license = "Apache-2.0"`), which raises the build requirement to setuptools 77.
+
 ### Fixed
 
 - **With `compress_code_ast` on, code in a language without a grammar made the daemon download a 264 MB model in the middle of a call.** The AST compressor's fallback called Kompress with downloads allowed (Headroom's default for direct use), although the model is only meant to arrive through `delegation-core kompress setup`. The fallback now passes `allow_download=False`: without the model in cache the code comes back whole. Found with an audit hook (`sys.addaudithook`) on every process of the test suite, which was downloading the model on each run on a machine without the cache.

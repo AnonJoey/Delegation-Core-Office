@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=70", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "delegation-core"
 version = "0.17.0"
 description = "Local MCP delegation server: llama.cpp + BGE + ChromaDB + Obsidian vault"
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES/*"]
 dependencies = [
     # floor verified against actual API usage: client_tracking.py imports
     # fastmcp.server.middleware.{Middleware,MiddlewareContext}, which does not

@@ -43,4 +43,6 @@ delegation-core doctor
 
 ## License & third-party notices
 
-See `LICENSE` and `THIRD_PARTY_LICENSES/` (includes the vendored code-graph pipeline adapted from [Graphify](https://github.com/Graphify-Labs/graphify)).
+Delegation-Core Office is licensed under the [Apache License 2.0](LICENSE). `NOTICE` carries the attribution notice.
+
+Parts of it come from other projects, each under its own license: [Graphify](https://github.com/Graphify-Labs/graphify) (Apache-2.0, earlier contributions under MIT), [Headroom](https://github.com/headroomlabs-ai/headroom) (Apache-2.0), [RTK](https://github.com/rtk-ai/rtk) (Apache-2.0) and [ai-memory](https://github.com/akitaonrails/ai-memory) (MIT). `THIRD_PARTY_LICENSES/README.md` says what was taken from each, copied or ported, and the folder reproduces their license and notice files.

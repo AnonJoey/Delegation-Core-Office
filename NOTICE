@@ -1,0 +1,27 @@
+Delegation-Core Office
+Copyright 2026 The Delegation-Core Office authors
+
+This product includes software developed by third parties:
+
+  Graphify (https://github.com/Graphify-Labs/graphify)
+  Copyright 2026 Safi Shamsi and the Graphify contributors
+  Apache License 2.0; contributions made before 2026-07-22 remain available
+  under the MIT License.
+
+  Headroom (https://github.com/headroomlabs-ai/headroom)
+  Copyright 2025 Headroom Contributors
+  Apache License 2.0.
+
+  RTK (https://github.com/rtk-ai/rtk)
+  Apache License 2.0.
+
+  ai-memory (https://github.com/akitaonrails/ai-memory)
+  Copyright (c) 2026 Fabio Akita
+  MIT License.
+
+THIRD_PARTY_LICENSES/README.md states what was taken from each project and how
+(vendored, copied or ported). THIRD_PARTY_LICENSES/ reproduces their license
+texts and the NOTICE files they ship (Graphify-NOTICE, Headroom-NOTICE).
+
+Font files bundled with the dashboard, where present, are under the SIL Open
+Font License 1.1 and keep that license beside them.
