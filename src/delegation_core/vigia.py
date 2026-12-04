@@ -177,6 +177,18 @@ def regra_sumico_retido(ctx) -> list[Disparo]:
         "soltar com delegation-core reindex --accept-mass-removal"), e)]
 
 
+def regra_notas_recuperadas(ctx) -> list[Disparo]:
+    """O resgate automatico do update gravou notas do historico numa pasta fora do vault."""
+    from . import resgate_automatico
+
+    m = resgate_automatico.ler_marcador()
+    if not m or not m.get("gravadas"):
+        return []
+    return [Disparo("vault", (
+        f"{m['gravadas']} notas que tinham sumido do vault foram recuperadas do historico em "
+        f"{m.get('destino')}. Confira e copie de volta as que quiser; nada foi mexido no vault"), m)]
+
+
 _SO_NA_NUVEM = 0x40000000  # SF_DATALESS do macOS
 
 
@@ -313,6 +325,8 @@ def regras_padrao() -> list[Regra]:
               descricao="o reindex segurou a limpeza: notas demais sumiram do disco de uma vez"),
         Regra("notas_so_na_nuvem", regra_notas_so_na_nuvem, "aviso", para_s=1800,
               descricao="notas que o cliente de nuvem deixou sem copia no disco"),
+        Regra("notas_recuperadas", regra_notas_recuperadas, "aviso",
+              descricao="o update recuperou do historico notas que o vault perdeu"),
         Regra("grafo_desatualizado", regra_grafo_desatualizado, "info",
               descricao="grafo de codigo varios commits atras do repositorio"),
     ]

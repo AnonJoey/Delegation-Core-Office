@@ -248,6 +248,18 @@ def cmd_update_finish(args):
     from . import installer
 
     passos = installer.finish_update(Path(args.root))
+    try:
+        from . import resgate_automatico
+        from .config import Config
+
+        cfg = Config.load()
+        r = resgate_automatico.rodar(cfg) if cfg.is_configured() else None
+        if r and r.get("gravadas"):
+            linha = f"{r['gravadas']} notas recuperadas do historico em {r['destino']}"
+            print(linha)
+            passos.append({"step": "resgate_automatico", "ok": True, "detail": linha})
+    except Exception as e:  # o resgate nunca derruba o update
+        passos.append({"step": "resgate_automatico", "ok": False, "detail": f"{type(e).__name__}: {e}"})
     print(installer.FINISH_MARKER + json.dumps(passos, default=str))
     return 0
 
