@@ -254,23 +254,48 @@ class Historico:
     # ── manutencao ─────────────────────────────────────────────────────────
 
     def podar(self, manter_por_nota: int = 50) -> dict:
-        """Guarda as `manter_por_nota` versoes mais novas de cada nota e apaga blob orfao."""
+        """Guarda as `manter_por_nota` versoes mais novas de cada nota.
+
+        So apaga o blob que esta poda liberou: o de uma versao que ela acabou de
+        tirar do banco e que nenhuma outra versao usa. Blob que o banco nao cita
+        por outro motivo fica, e sai contado em `blobs_sem_versao_mantidos`.
+
+        Ate 04/12/2026 apagava todo blob que o banco nao citasse. Num Mac com o
+        vault no OneDrive, o banco se corrompeu e foi recriado vazio, e a poda
+        seguinte apagaria todas as versoes guardadas antes disso: justamente a
+        copia das notas que a nuvem tinha perdido. Um banco vazio nao prova que
+        o blob e lixo, so que o banco nao sabe dele.
+        """
         with self._trava, self._con:
-            apagadas = self._con.execute(
-                "DELETE FROM versoes WHERE id IN (SELECT id FROM ("
-                " SELECT id, row_number() OVER (PARTITION BY caminho ORDER BY id DESC) AS r"
-                " FROM versoes) WHERE r > ?)", (int(manter_por_nota),),
-            ).rowcount
+            linhas = self._con.execute(
+                "SELECT id, sha FROM ("
+                " SELECT id, sha, row_number() OVER (PARTITION BY caminho ORDER BY id DESC) AS r"
+                " FROM versoes) WHERE r > ?", (int(manter_por_nota),),
+            ).fetchall()
+            ids = [i for i, _ in linhas]
+            apagadas = 0
+            for k in range(0, len(ids), 500):
+                lote = ids[k:k + 500]
+                apagadas += self._con.execute(
+                    f"DELETE FROM versoes WHERE id IN ({','.join('?' * len(lote))})", lote).rowcount
             vivos = {r[0] for r in self._con.execute("SELECT DISTINCT sha FROM versoes")}
+        liberados = {sha for _, sha in linhas} - vivos
         blobs = 0
-        for sub in (self.raiz / "objetos").iterdir():
+        for sha in liberados:
+            arq = self._blob(sha)
+            if arq.exists():
+                arq.unlink(missing_ok=True)
+                blobs += 1
+        mantidos = 0
+        objetos = self.raiz / "objetos"
+        for sub in (objetos.iterdir() if objetos.is_dir() else ()):
             if not sub.is_dir():
                 continue
             for arq in sub.iterdir():
-                if sub.name + arq.name not in vivos and not arq.name.endswith(".tmp"):
-                    arq.unlink(missing_ok=True)
-                    blobs += 1
-        return {"versoes_apagadas": apagadas, "blobs_apagados": blobs}
+                if not arq.name.endswith(".tmp") and sub.name + arq.name not in vivos:
+                    mantidos += 1
+        return {"versoes_apagadas": apagadas, "blobs_apagados": blobs,
+                "blobs_sem_versao_mantidos": mantidos}
 
     def estatisticas(self) -> dict:
         with self._trava:
