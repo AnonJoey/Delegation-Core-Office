@@ -249,10 +249,11 @@ def _reordenador_no_update() -> dict:
     try:
         from . import busca_hibrida
         from .config import Config
+        from .ranqueamento.rerank import MODELO_PADRAO
         cfg = Config.load()
         if not getattr(cfg, "busca_reordenar", True):
             resultado = "desligado"
-        elif busca_hibrida._modelo_no_cache(getattr(cfg, "busca_reordenador_modelo", "") or busca_hibrida.MODELO_PADRAO):
+        elif busca_hibrida._modelo_no_cache(getattr(cfg, "busca_reordenador_modelo", "") or MODELO_PADRAO):
             resultado = "ja estava"
         else:
             import subprocess
