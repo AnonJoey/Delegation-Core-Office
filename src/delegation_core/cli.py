@@ -1810,6 +1810,46 @@ def cmd_doctor(args):
     sys.exit(1 if result["status"] == "error" else 0)
 
 
+def cmd_recover_notes(args):
+    """Le os blobs do historico, com ou sem o banco, e devolve numa pasta as notas que sumiram do vault.
+
+    So le o historico e o vault. Nao precisa parar o daemon: blob e arquivo
+    imutavel, e o banco e aberto so para leitura.
+    """
+    import json as _json
+    from pathlib import Path
+
+    from rich.console import Console
+
+    from . import historico_vault
+    from .historico.resgate import resgatar
+
+    console = Console()
+    cfg = _graph_config()
+    vault = Path(cfg.vault) if cfg is not None else None
+    origens = [Path(o).expanduser() for o in args.origens]
+    if not origens and cfg is not None:
+        origens = [historico_vault.raiz(cfg)]
+        antiga = historico_vault.pasta_antiga(cfg)
+        if antiga is not None:
+            origens.append(antiga)
+    if not origens:
+        console.print("[yellow]Nothing to read.[/yellow] Pass --from <history folder>")
+        sys.exit(1)
+    if args.write and not args.destino:
+        console.print("[red]✗[/red] --write needs --to <folder>")
+        sys.exit(1)
+    try:
+        r = resgatar(origens, Path(args.destino).expanduser() if args.destino else None,
+                     vault=vault, gravar=args.write)
+    except ValueError as e:
+        console.print(f"[red]✗[/red] {e}")
+        sys.exit(1)
+    console.print_json(_json.dumps(r, ensure_ascii=False))
+    if not args.write:
+        console.print("Dry run. Add --to <folder> --write to write them; nothing goes into the vault.")
+
+
 def cmd_recover_index(args):
     """Poe o indice de lado e deixa o daemon reconstrui-lo na proxima partida.
 
@@ -2199,6 +2239,16 @@ def construir_parser():
                            help="Rebuild the index at this path instead (e.g. out of a "
                                 "cloud-synced vault); saved as index_path in config.json")
     p_recover.add_argument("--yes", action="store_true", help="Do not ask for confirmation")
+    p_resgate = sub.add_parser(
+        "recover-notes",
+        help="Bring back, into a separate folder, the notes the note history kept and the vault lost")
+    p_resgate.add_argument("--from", dest="origens", action="append", default=[],
+                           help="A note-history folder (or a copy of its objetos/ folder). Repeatable. "
+                                "Default: the history in use and the old <vault>/.historico, if any")
+    p_resgate.add_argument("--to", dest="destino", default="",
+                           help="Folder to write the notes into (never inside the vault)")
+    p_resgate.add_argument("--write", action="store_true",
+                           help="Write the files. Without it, only counts what would come back")
     p_registry = sub.add_parser(
         "ingest-registry",
         help="Rebuild ingested_sources.json from the rows of an index")
@@ -2417,6 +2467,7 @@ def main():
         "aferir-busca": cmd_aferir_busca,
         "doctor":   cmd_doctor,
         "recover-index": cmd_recover_index,
+        "recover-notes": cmd_recover_notes,
         "ingest-registry": cmd_ingest_registry,
         "reindex":  cmd_reindex,
         "index-migrate": cmd_index_migrate,
