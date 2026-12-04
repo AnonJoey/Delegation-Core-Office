@@ -133,6 +133,7 @@ def test_reordenador_nunca_baixa_modelo_no_meio_da_busca(cfg, monkeypatch):
 def test_auto_sem_gpu_nao_reordena_em_cpu(cfg, monkeypatch):
     monkeypatch.setattr(busca_hibrida, "_modelo_no_cache", lambda m: True)
     monkeypatch.setattr(busca_hibrida, "_gpu_livre_mb", lambda: 800)
+    monkeypatch.setattr(busca_hibrida, "_mps_disponivel", lambda: False)
     assert REORDENADOR_REAL(cfg) is None
     assert "GPU" in busca_hibrida._estado["motivo_sem_reordenador"]
 
@@ -143,6 +144,14 @@ def test_auto_com_gpu_escolhe_cuda_sem_carregar(cfg, monkeypatch):
     r = REORDENADOR_REAL(cfg)
     assert r.dispositivo == "cuda" and r._ce is None and r.max_caracteres == 2000
     assert REORDENADOR_REAL(cfg) is r  # uma vez por processo
+
+
+def test_auto_num_mac_com_chip_da_apple_escolhe_mps(cfg, monkeypatch):
+    monkeypatch.setattr(busca_hibrida, "_modelo_no_cache", lambda m: True)
+    monkeypatch.setattr(busca_hibrida, "_gpu_livre_mb", lambda: 0)
+    monkeypatch.setattr(busca_hibrida, "_mps_disponivel", lambda: True)
+    r = REORDENADOR_REAL(cfg)
+    assert r is not None and r.dispositivo == "mps" and r._ce is None
 
 
 def test_cpu_forcado_e_respeitado(cfg, monkeypatch):
@@ -306,3 +315,10 @@ def test_nota_que_sumiu_entre_sincronias_nao_derruba_a_busca(cfg, monkeypatch):
     r = busca_hibrida.buscar(v, "embed_device")
     assert "Fixes/lexico.md" not in [h["path"] for h in r]
     assert "Fixes/lexico.md" not in [p for p, _ in busca_hibrida._abrir(cfg).buscar("embed_device", 30)]
+
+
+def test_search_vault_poe_depois_o_acerto_cuja_fonte_sumiu(cfg, monkeypatch):
+    r, _ = _search_vault(monkeypatch, cfg, [_hit("Fixes/sumiu.md", 0.9), _hit("Fixes/denso.md", 0.7)],
+                         scope="all")
+    assert [s["path"] for s in r["sources"]] == ["Fixes/denso.md", "Fixes/sumiu.md"]
+    assert r["sources"][1]["source_missing"] is True and "source_missing" not in r["sources"][0]

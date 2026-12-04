@@ -115,6 +115,7 @@ from . import session as _session
 from . import windows as _windows
 from . import calibracao
 from . import erros
+from . import fonte_ausente
 from . import historico_vault
 from . import busca_hibrida
 from . import referencias_vault
@@ -476,6 +477,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
         return json.dumps(empty)
     if "error" in hits[0]:
         return json.dumps(hits[0])
+    # fonte que sumiu do disco (arquivo ingerido apagado, nota que a nuvem
+    # tirou) vai para o fim, marcada: o texto fica, mas nao passa na frente
+    hits = fonte_ausente.presentes_primeiro(_vault.cfg.vault, hits)
 
     top_sim    = max(h["similarity"] for h in hits)
     confidence = _confidence(top_sim, _vault.cfg.bge_model)

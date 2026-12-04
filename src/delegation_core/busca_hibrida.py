@@ -292,6 +292,15 @@ def _gpu_livre_mb() -> int:
         return 0
 
 
+def _mps_disponivel() -> bool:
+    """GPU da Apple (memoria unificada). Sem torch, ou fora de um Mac com chip da Apple, False."""
+    try:
+        import torch
+        return bool(hasattr(torch.backends, "mps") and torch.backends.mps.is_available())
+    except Exception:
+        return False
+
+
 def reordenador(cfg):
     """O reordenador, carregado uma vez, ou None com o motivo em `_estado`."""
     from .ranqueamento import CrossEncoderReordenador
@@ -309,8 +318,14 @@ def reordenador(cfg):
         return None
     disp = getattr(cfg, "busca_reordenador_dispositivo", "auto") or "auto"
     if disp == "auto":
+        # O "auto" so olhava a CUDA. Num Mac com chip da Apple o reordenador
+        # nunca carregava, a busca ficava densa (R@1 0,433 contra 0,717 com ele)
+        # e transcricao bruta passava na frente da nota curada. O BGE do mesmo
+        # daemon ja usava a GPU da Apple (embeddings.detect_device).
         if _gpu_livre_mb() >= 1500:
             disp = "cuda"
+        elif _mps_disponivel():
+            disp = "mps"
         else:
             _estado["motivo_sem_reordenador"] = "sem 1,5 GB livres na GPU (em CPU custa 5,8 s por busca)"
             return None
