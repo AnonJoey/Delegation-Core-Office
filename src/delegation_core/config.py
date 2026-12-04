@@ -943,6 +943,26 @@ def em_pasta_sincronizada(caminho: Path) -> bool:
     return any(marca in parte for parte in partes for marca in _MARCAS_DE_NUVEM)
 
 
+def raiz_do_historico(cfg) -> Path:
+    """Onde o historico deste vault mora (`Config.historico_path`).
+
+    Mora aqui, e nao em `historico_vault`, porque o doctor tambem precisa
+    saber, e `historico_vault` importa o vault, que importa o doctor."""
+    caminho = getattr(cfg, "historico_path", None)
+    return Path(caminho) if caminho else Path(cfg.vault) / ".historico"
+
+
+def pasta_antiga_do_historico(cfg) -> Path | None:
+    """A `.historico` de dentro do vault, quando o historico mora em outro lugar e ela existe."""
+    antiga = Path(cfg.vault) / ".historico"
+    try:
+        if raiz_do_historico(cfg).resolve() == antiga.resolve():
+            return None
+    except OSError:
+        return None
+    return antiga if antiga.is_dir() else None
+
+
 def caminho_local_do_indice() -> Path:
     """Onde o indice mora quando nao pode morar dentro do vault."""
     return Path(CONFIG_DIR) / "indice"

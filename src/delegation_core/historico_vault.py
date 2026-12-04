@@ -39,19 +39,14 @@ def ligado(cfg) -> bool:
 
 def raiz(cfg) -> Path:
     """Onde o historico deste vault mora (`Config.historico_path`)."""
-    caminho = getattr(cfg, "historico_path", None)
-    return Path(caminho) if caminho else Path(cfg.vault) / ".historico"
+    from .config import raiz_do_historico
+    return raiz_do_historico(cfg)
 
 
 def pasta_antiga(cfg) -> Path | None:
     """A `.historico` de dentro do vault, quando o historico mora em outro lugar e ela existe."""
-    antiga = Path(cfg.vault) / ".historico"
-    try:
-        if raiz(cfg).resolve() == antiga.resolve():
-            return None
-    except OSError:
-        return None
-    return antiga if antiga.is_dir() else None
+    from .config import pasta_antiga_do_historico
+    return pasta_antiga_do_historico(cfg)
 
 
 def _integro(banco: Path) -> bool:

@@ -153,8 +153,7 @@ def _integridade_do_banco_do_historico(raiz: Path) -> tuple[bool, str]:
 def check_historico(cfg) -> dict:
     if not getattr(cfg, "historico_enabled", True):
         return {"check": "note_history", "status": "skip", "detail": "historico_enabled=false"}
-    from .config import em_pasta_sincronizada
-    from .historico_vault import pasta_antiga, raiz as raiz_do_historico
+    from .config import em_pasta_sincronizada, pasta_antiga_do_historico as pasta_antiga, raiz_do_historico
 
     raiz = raiz_do_historico(cfg)
     if not raiz.is_dir():

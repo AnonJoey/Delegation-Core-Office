@@ -818,8 +818,11 @@ def cmd_reindex(args):
     force = getattr(args, "force", False)
     console.print(f"Reindexing [bold]{cfg.vault_path}[/bold]{' (full)' if force else ''} ...")
 
+    # o parametro novo so vai quando a pessoa pede: um daemon de versao anterior
+    # recusaria a chamada inteira por um argumento que ele nao conhece
     aceitar = bool(getattr(args, "accept_mass_removal", False))
-    job = _delegate(cfg, args, "vault_reindex_bg", {"force": force, "accept_mass_removal": aceitar},
+    params = {"force": force, **({"accept_mass_removal": True} if aceitar else {})}
+    job = _delegate(cfg, args, "vault_reindex_bg", params,
                     lambda msg: console.print(f"[dim]{msg}[/dim]"))
     if job is not None:
         console.print(f"[green]✓[/green]  {job.get('result')} notes indexed (by the daemon).")
@@ -827,7 +830,7 @@ def cmd_reindex(args):
 
     from .vault import VaultManager
     vault = VaultManager(cfg)
-    count = vault.reindex_vault(force=force, aceitar_sumico=aceitar)
+    count = vault.reindex_vault(force=force, **({"aceitar_sumico": True} if aceitar else {}))
     console.print(f"[green]✓[/green]  {count} notes indexed.")
 
 
