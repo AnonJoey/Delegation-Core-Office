@@ -309,7 +309,7 @@ Characters of each candidate the cross-encoder reads.
 
 **Type:** `float` · **Default:** `5.0`
 
-Seconds one search may spend reordering on the CPU, model load excluded. Past it, that search still comes back reordered and the cross-encoder is off until the daemon restarts, with the reason in the status. 0 turns the guard off.
+Seconds one search may spend scoring on the CPU with the reduced load that `auto` picks on Apple silicon (model load and note reads excluded). Two searches in a row past it turn the cross-encoder off until the daemon restarts, with the reason in the status; the second still comes back reordered. An explicit `cpu` is never turned off. 0 turns the guard off.
 
 ## busca_razao_lexico_dominante
 

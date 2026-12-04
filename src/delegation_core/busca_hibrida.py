@@ -274,9 +274,40 @@ def buscar_externo_lexico(vault, consulta: str, limite: int = 30) -> list[tuple[
 
 
 def _modelo_no_cache(modelo: str) -> bool:
+    """O modelo inteiro esta no cache: a configuracao E os pesos.
+
+    So o config.json nao basta: o download em segundo plano do update grava ele
+    primeiro, e um download interrompido deixava o modelo "no cache" sem pesos,
+    a busca falhando a cada chamada e o update dizendo "ja estava".
+    """
     try:
         from huggingface_hub import try_to_load_from_cache
-        return isinstance(try_to_load_from_cache(modelo, "config.json"), str)
+        if not isinstance(try_to_load_from_cache(modelo, "config.json"), str):
+            return False
+        return any(isinstance(try_to_load_from_cache(modelo, nome), str)
+                   for nome in ("model.safetensors", "pytorch_model.bin"))
+    except Exception:
+        return False
+
+
+def vai_usar_reordenador(cfg) -> bool:
+    """Se o `reordenador()` pode escolher um dispositivo nesta maquina (sem carregar nada).
+
+    Para decidir o download: em `auto`, com CUDA (a memoria livre muda ate a
+    busca, entao nao e ela que decide aqui) ou com a GPU da Apple.
+    """
+    if not getattr(cfg, "busca_hibrida", True) or not getattr(cfg, "busca_reordenar", True):
+        return False
+    disp = getattr(cfg, "busca_reordenador_dispositivo", "auto") or "auto"
+    if disp != "auto":
+        return True
+    return _tem_cuda() or _mps_disponivel()
+
+
+def _tem_cuda() -> bool:
+    try:
+        import torch
+        return bool(torch.cuda.is_available())
     except Exception:
         return False
 
@@ -475,11 +506,19 @@ def buscar(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars:
         return None
     prazo = float(getattr(cfg, "busca_reordenador_prazo_s", 5.0) or 0)
     gasto = cronometro.gasto
-    if na_cpu_carregado and prazo > 0 and gasto > prazo:
+    # So no perfil reduzido (CPU por escolha nossa): quem pediu `cpu` aceitou o
+    # custo. E so com duas buscas lentas seguidas: uma busca lenta pode ser a
+    # maquina ocupada com outra coisa (um reindex, duas sessoes buscando juntas).
+    reduzido = bool(getattr(reord, "profundidade_max", None))
+    lenta = na_cpu_carregado and reduzido and prazo > 0 and gasto > prazo
+    with _trava:
+        _estado["buscas_lentas_seguidas"] = (_estado.get("buscas_lentas_seguidas", 0) + 1) if lenta else 0
+        seguidas = _estado["buscas_lentas_seguidas"]
+    if lenta and seguidas >= 2:
         # Esta busca ja saiu reordenada; as proximas voltam a densa ate o processo
         # reiniciar, em vez de cada uma levar o mesmo tempo.
-        motivo = (f"na CPU uma busca levou {gasto:.1f} s (limite busca_reordenador_prazo_s = "
-                  f"{prazo:g} s); busca densa ate o daemon reiniciar")
+        motivo = (f"na CPU duas buscas seguidas passaram do limite, a ultima com {gasto:.1f} s "
+                  f"(busca_reordenador_prazo_s = {prazo:g} s); busca densa ate o daemon reiniciar")
         logger.warning("reordenador desligado: %s", motivo)
         with _trava:
             _estado["reordenador"] = None

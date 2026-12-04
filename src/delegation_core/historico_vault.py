@@ -49,17 +49,75 @@ def pasta_antiga(cfg) -> Path | None:
     return pasta_antiga_do_historico(cfg)
 
 
-def _integro(banco: Path) -> bool:
+def _estado_do_banco(banco: Path) -> str:
+    """"ok", "danificado" ou "ilegivel" (nao deu para ler agora: so na nuvem, travado, sem permissao).
+
+    A diferenca importa: banco ilegivel e tentado de novo na proxima abertura;
+    tratado como danificado, ele era deixado de lado para sempre e as versoes
+    antigas perdiam o caminho.
+    """
     import sqlite3
 
     try:
+        with open(banco, "rb") as f:
+            cabecalho = f.read(16)
+    except OSError:
+        return "ilegivel"
+    if cabecalho != b"SQLite format 3\x00":
+        return "danificado"
+    try:
         con = sqlite3.connect(f"file:{banco}?mode=ro", uri=True, timeout=5)
         try:
-            return con.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+            return "ok" if con.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok" else "danificado"
         finally:
             con.close()
-    except sqlite3.Error:
+    except sqlite3.OperationalError:
+        return "ilegivel"
+    except sqlite3.DatabaseError:
+        return "danificado"
+
+
+_COLUNAS = "caminho, sha, tamanho, registrado_em, origem, nota"
+
+
+def _juntar_versoes(antigo: Path, novo: Path) -> int:
+    """Poe no banco novo as versoes do antigo que ele nao tem. Devolve quantas.
+
+    O historico ordena as versoes de uma nota pelo `id`; acrescentar as antigas
+    no fim as faria parecer as mais novas. Por isso a tabela e reescrita em
+    ordem de `registrado_em`, numa transacao so.
+    """
+    import sqlite3
+
+    o = sqlite3.connect(f"file:{antigo}?mode=ro", uri=True, timeout=10)
+    try:
+        antigas = o.execute(f"SELECT {_COLUNAS} FROM versoes ORDER BY id").fetchall()
+    finally:
+        o.close()
+    d = sqlite3.connect(str(novo), timeout=30)
+    try:
+        with d:
+            atuais = d.execute(f"SELECT {_COLUNAS} FROM versoes ORDER BY id").fetchall()
+            ja = {(r[0], r[1], r[3]) for r in atuais}
+            novas = [r for r in antigas if (r[0], r[1], r[3]) not in ja]
+            if not novas:
+                return 0
+            todas = sorted(atuais + novas, key=lambda r: r[3])  # estavel: empate fica na ordem
+            d.execute("DELETE FROM versoes")
+            d.executemany(f"INSERT INTO versoes ({_COLUNAS}) VALUES (?, ?, ?, ?, ?, ?)", todas)
+        return len(novas)
+    finally:
+        d.close()
+
+
+def _banco_ja_tratado(nova: Path) -> bool:
+    import json
+
+    try:
+        banco = json.loads((nova / "trazido-da-pasta-antiga.json").read_text(encoding="utf-8")).get("banco", "")
+    except (OSError, ValueError, AttributeError):
         return False
+    return isinstance(banco, str) and bool(banco) and not banco.startswith("ilegivel")
 
 
 def trazer_da_pasta_antiga(antiga: Path, nova: Path, prazo_s: float = 60.0) -> dict:
@@ -78,6 +136,7 @@ def trazer_da_pasta_antiga(antiga: Path, nova: Path, prazo_s: float = 60.0) -> d
       e o banco novo nasce vazio. Os blobs continuam todos la, e o resgate
       (`recover-notes`) os le sem o banco.
     """
+    import json
     import shutil
     import sqlite3
 
@@ -117,8 +176,26 @@ def trazer_da_pasta_antiga(antiga: Path, nova: Path, prazo_s: float = 60.0) -> d
     banco_antigo = antiga / "versoes.sqlite3"
     banco_novo = nova / "versoes.sqlite3"
     banco = "nao havia"
-    if banco_antigo.is_file() and not banco_novo.exists():
-        if _integro(banco_antigo):
+    if banco_antigo.is_file() and _banco_ja_tratado(nova):
+        banco = json.loads((nova / "trazido-da-pasta-antiga.json").read_text(encoding="utf-8"))["banco"]
+    elif banco_antigo.is_file():
+        for f in sorted(antiga.glob("versoes.sqlite3*")):
+            restante = limite - time.monotonic()
+            if restante > 0:
+                materialize_if_dataless(f, timeout=min(10.0, restante))
+        estado = _estado_do_banco(banco_antigo)
+        if estado == "ilegivel":
+            banco = "ilegivel agora, tenta de novo na proxima abertura"
+        elif estado == "danificado":
+            guarda = nova / "banco-da-pasta-antiga"
+            guarda.mkdir(exist_ok=True)
+            for f in antiga.glob("versoes.sqlite3*"):
+                try:
+                    shutil.copyfile(f, guarda / f.name)
+                except OSError:
+                    pass
+            banco = "danificado, guardado em banco-da-pasta-antiga/"
+        elif not banco_novo.exists():
             origem = sqlite3.connect(f"file:{banco_antigo}?mode=ro", uri=True, timeout=10)
             destino = sqlite3.connect(str(banco_novo))
             try:
@@ -128,17 +205,11 @@ def trazer_da_pasta_antiga(antiga: Path, nova: Path, prazo_s: float = 60.0) -> d
                 destino.close()
                 origem.close()
         else:
-            guarda = nova / "banco-da-pasta-antiga"
-            guarda.mkdir(exist_ok=True)
-            for f in antiga.glob("versoes.sqlite3*"):
-                try:
-                    shutil.copyfile(f, guarda / f.name)
-                except OSError:
-                    pass
-            banco = "danificado, guardado em banco-da-pasta-antiga/"
+            # o banco novo ja existe (uma abertura anterior nao conseguiu ler o
+            # antigo, ou parou no meio): junta em vez de deixar o antigo de fora
+            banco = f"juntado: {_juntar_versoes(banco_antigo, banco_novo)} versoes"
     r = {"de": str(antiga), "para": str(nova), "blobs_copiados": copiados,
          "blobs_que_ja_havia": ja_havia, "blobs_nao_copiados": falhas, "banco": banco}
-    import json
     (nova / "trazido-da-pasta-antiga.json").write_text(json.dumps(r, ensure_ascii=False, indent=2),
                                                        encoding="utf-8")
     logger.warning("historico: versoes trazidas de %s para %s: %s", antiga, nova, r)
@@ -152,7 +223,9 @@ def _precisa_trazer(antiga: Path, nova: Path) -> bool:
     if not marca.is_file():
         return True
     try:
-        return int(json.loads(marca.read_text(encoding="utf-8")).get("blobs_nao_copiados", 0)) > 0
+        dados = json.loads(marca.read_text(encoding="utf-8"))
+        return (int(dados.get("blobs_nao_copiados", 0)) > 0
+                or str(dados.get("banco", "")).startswith("ilegivel"))
     except (OSError, ValueError, TypeError, AttributeError):
         return True
 

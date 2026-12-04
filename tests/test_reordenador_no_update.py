@@ -50,14 +50,18 @@ def test_download_que_levanta_vira_texto(monkeypatch):
 
 # ── passo do update-finish: download destacado, nunca dentro dos 300 s ─────────
 
-def _passo(monkeypatch, *, ligado=True, no_cache=False):
+def _passo(monkeypatch, *, ligado=True, no_cache=False, cuda=True, mps=False, dispositivo="auto",
+           hibrida=True):
     import subprocess
     from types import SimpleNamespace
     from delegation_core import busca_hibrida, cli, config
     lancados = []
     monkeypatch.setattr(config.Config, "load", classmethod(lambda cls: SimpleNamespace(
-        busca_reordenar=ligado, busca_reordenador_modelo="")))
+        busca_reordenar=ligado, busca_reordenador_modelo="", busca_hibrida=hibrida,
+        busca_reordenador_dispositivo=dispositivo, is_configured=lambda: True)))
     monkeypatch.setattr(busca_hibrida, "_modelo_no_cache", lambda m: no_cache)
+    monkeypatch.setattr(busca_hibrida, "_tem_cuda", lambda: cuda)
+    monkeypatch.setattr(busca_hibrida, "_mps_disponivel", lambda: mps)
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: lancados.append((a, k)))
     return cli._reordenador_no_update(), lancados
 
@@ -72,3 +76,27 @@ def test_update_nao_lanca_nada_com_o_modelo_no_cache_ou_desligado(monkeypatch):
     assert _passo(monkeypatch, no_cache=True) == ({"step": "reordenador", "ok": True, "result": "ja estava"}, [])
     r, lancados = _passo(monkeypatch, ligado=False)
     assert r["result"] == "desligado" and lancados == []
+
+
+def test_update_nao_baixa_onde_a_busca_nunca_carregaria_o_reordenador(monkeypatch):
+    """Notebook sem GPU fora do Mac: em auto a busca nunca carrega o reordenador, e
+    o update baixava 2,2 GB a toa a cada vez."""
+    r, lancados = _passo(monkeypatch, cuda=False, mps=False)
+    assert r["result"] == "desligado" and lancados == []
+    r, lancados = _passo(monkeypatch, hibrida=False)
+    assert r["result"] == "desligado" and lancados == []
+    # no Mac (CPU reduzida) e com `cpu` escolhido a mao, baixa
+    assert _passo(monkeypatch, cuda=False, mps=True)[0]["result"] == "baixando em segundo plano"
+    assert _passo(monkeypatch, cuda=False, dispositivo="cpu")[0]["result"] == "baixando em segundo plano"
+
+
+def test_modelo_sem_os_pesos_nao_esta_no_cache(monkeypatch):
+    """Download interrompido: o config.json chega primeiro, os pesos nao."""
+    import huggingface_hub
+    from delegation_core import busca_hibrida as bh
+    no_cache = {"config.json"}
+    monkeypatch.setattr(huggingface_hub, "try_to_load_from_cache",
+                        lambda repo, nome: f"/cache/{nome}" if nome in no_cache else None)
+    assert bh._modelo_no_cache("org/x") is False
+    no_cache.add("model.safetensors")
+    assert bh._modelo_no_cache("org/x") is True

@@ -16,8 +16,9 @@ def _blob(historico, texto):
 
 
 def _cena(tmp_path):
-    vault = tmp_path / "vault"
-    vault.mkdir()
+    # o resgate automatico so roda com o vault numa pasta sincronizada
+    vault = tmp_path / "OneDrive" / "vault"
+    vault.mkdir(parents=True)
     (vault / "viva.md").write_text("# Viva\n\nainda aqui\n", encoding="utf-8")
     historico = tmp_path / "historico"
     historico.mkdir()
@@ -38,7 +39,7 @@ def test_grava_a_nota_perdida_uma_vez(tmp_path):
     assert len(gravadas) == 1
     assert "conteudo antigo" in gravadas[0].read_text(encoding="utf-8")
     assert resgate_automatico.ler_marcador()["gravadas"] == 1
-    assert sorted(p.name for p in (tmp_path / "vault").iterdir()) == ["viva.md"]
+    assert sorted(p.name for p in (tmp_path / "OneDrive" / "vault").iterdir()) == ["viva.md"]
 
     gravadas[0].unlink()
     assert resgate_automatico.rodar(cfg, destino_base=base) is None

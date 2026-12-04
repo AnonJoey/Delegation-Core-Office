@@ -278,7 +278,9 @@ def _reordenador_no_update() -> dict:
         from .config import Config
         from .ranqueamento.rerank import MODELO_PADRAO
         cfg = Config.load()
-        if not getattr(cfg, "busca_reordenar", True):
+        if not cfg.is_configured() or not busca_hibrida.vai_usar_reordenador(cfg):
+            # numa maquina onde a busca nunca o carregaria (CPU sem GPU fora do
+            # Mac, busca hibrida ou reordenador desligados), 2,2 GB a toa
             resultado = "desligado"
         elif busca_hibrida._modelo_no_cache(getattr(cfg, "busca_reordenador_modelo", "") or MODELO_PADRAO):
             resultado = "ja estava"

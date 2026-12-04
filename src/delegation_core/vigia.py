@@ -50,7 +50,7 @@ TAREFAS_PADRAO = [
     # A noturna sozinha levava meses para esvaziar uma fila de mil transcricoes. Esta anda de hora
     # em hora com lote pequeno e prazo, e sai logo quando nao ha pendente.
     {"nome": "digestao-continua", "cron": "27 * * * *", "acao": "digestao",
-     "argumentos": {"maximo": 6, "prazo_s": 900}},
+     "argumentos": {"maximo": 6, "prazo_s": 900, "em_segundo_plano": True}},
     {"nome": "fatos-noturno", "cron": "47 4 * * *", "acao": "fatos", "argumentos": {"maximo": 40}},
     {"nome": "baixar-notas-da-nuvem", "cron": "*/30 * * * *", "acao": "baixar_nuvem",
      "argumentos": {"maximo": 200}},
@@ -443,6 +443,19 @@ class Vigia:
         def digestao(args):
             from . import digestao_vault
             extra = {"prazo_s": float(args["prazo_s"])} if args.get("prazo_s") is not None else {}
+            if args.get("em_segundo_plano"):
+                # A agenda roda uma tarefa por vez: uma digestao de 15 min segurava
+                # os alertas de 10 em 10 min. Numa thread propria ela nao segura
+                # nada; a trava do digerir impede duas ao mesmo tempo.
+                def fundo():
+                    try:
+                        r = digestao_vault.digerir(self.vault, maximo=int(args.get("maximo", 5)), **extra)
+                        logger.info("digestao em segundo plano: %s",
+                                    {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()})
+                    except Exception:  # noqa: BLE001 - a thread nao tem quem a ouca
+                        logger.exception("digestao em segundo plano falhou")
+                threading.Thread(target=fundo, name="digestao", daemon=True).start()
+                return {"em_segundo_plano": True}
             r = digestao_vault.digerir(self.vault, maximo=int(args.get("maximo", 5)), **extra)
             saida = {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()}
             if r.get("falhas"):

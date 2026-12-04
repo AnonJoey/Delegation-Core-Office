@@ -1465,15 +1465,19 @@ def vault_reindex_bg(force: bool = False, accept_mass_removal: bool = False) -> 
     many vanished at once. Held by default (alert sumico_retido): the index may be
     the last copy of their text. Only with the person's yes.
     """
-    import functools
-    fn = functools.partial(_vault.reindex_vault, force=force, aceitar_sumico=accept_mass_removal)
+    # Os argumentos vao para o jobs.submit, nao para um partial: a chave que
+    # junta pedidos iguais e feita deles, e com o partial um reindex com
+    # accept_mass_removal virava "o mesmo" que o incremental ja rodando e a
+    # aceitacao se perdia.
+    fn = _vault.reindex_vault
     mode = "full" if force else "incremental"
     # Keyed by mode, not by task name alone. A full reindex and an incremental
     # one are different jobs by two orders of magnitude — measured here as 642.3s
     # against 1.7s — and sharing a bucket made the median describe neither. This
     # function already knew which one it was launching: `mode` is computed on the
     # line above and returned to the caller. It just was not used for the bucket.
-    job_id = jobs.submit(f"vault_reindex:{mode}", fn)
+    job_id = jobs.submit(f"vault_reindex:{mode}", fn, force=force,
+                         **({"aceitar_sumico": True} if accept_mass_removal else {}))
     return json.dumps({"job_id": job_id, "status": _estado_job(job_id), "mode": mode,
                        "message": f"{mode.capitalize()} reindex started. Call task_status(job_id) to check progress."})
 

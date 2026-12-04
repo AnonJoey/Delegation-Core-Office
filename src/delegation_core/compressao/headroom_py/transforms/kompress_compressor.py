@@ -916,12 +916,12 @@ def _load_kompress_pytorch(
         _load_pytorch_weights(model, model_id, allow_download=allow_download)
 
         if device == "auto":
-            if torch.cuda.is_available():
-                device = "cuda"
-            elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-                device = "mps"
-            else:
-                device = "cpu"
+            # delegation-core: "auto" nao escolhe o MPS. O daemon ja usa a GPU da
+            # Apple para os embeddings, sob uma trava propria (embeddings._TRAVA_MPS)
+            # que este modelo nao conhece, e uso concorrente do MPS e o suspeito das
+            # quedas de Metal medidas num Mac. Quem quiser o MPS pede "mps" ou
+            # HEADROOM_KOMPRESS_BACKEND=pytorch_mps.
+            device = "cuda" if torch.cuda.is_available() else "cpu"
 
         model.to(device)
         model.eval()

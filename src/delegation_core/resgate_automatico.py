@@ -83,6 +83,11 @@ def _contar_blobs(origens: list[Path]) -> int:
 
 def _rodar(cfg, destino_base: Path | None) -> dict | None:
     vault = Path(cfg.vault).expanduser().resolve()
+    # So onde a nuvem perde notas. Fora de pasta sincronizada, nota que sumiu
+    # quase sempre foi apagada de proposito, e o resgate manual (recover-notes)
+    # continua a disposicao.
+    if not config.em_pasta_sincronizada(vault):
+        return None
     # Uma pasta so, sem data: o resgatar nunca sobrescreve, entao uma rodada
     # seguinte so acrescenta o que ainda nao esta la. Com uma pasta por dia,
     # cada update copiava de novo as mesmas notas.

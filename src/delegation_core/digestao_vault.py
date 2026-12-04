@@ -179,6 +179,30 @@ def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
 
 
 def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None) -> dict:
+    """Resume ate `maximo` transcricoes pendentes. Uma digestao por vez nesta maquina.
+
+    A trava e de arquivo, nao de thread: a tarefa horaria, a ferramenta MCP
+    `digest_transcripts` e um laco externo podem chamar ao mesmo tempo, cada um
+    calculava a mesma fila e a mesma transcricao ganhava duas notas de resumo.
+    Quem chega com outra em andamento volta na hora com `em_andamento`.
+    """
+    from . import config
+    from .locking import TravaIndisponivel, arquivo_travado
+
+    # fora do vault (que pode estar numa pasta sincronizada) e pega a parte, para
+    # que uma TravaIndisponivel de dentro da digestao nao vire "em andamento"
+    trava = arquivo_travado(Path(config.CONFIG_DIR) / "digestao", espera=0)
+    try:
+        trava.__enter__()
+    except TravaIndisponivel:
+        return {"em_andamento": True, "feitos": [], "falhas": [], "vazias": []}
+    try:
+        return _digerir(vault, maximo, perguntar, prazo_s)
+    finally:
+        trava.__exit__(None, None, None)
+
+
+def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     from .digestao import resumir
     from .engine import perguntar_local
 

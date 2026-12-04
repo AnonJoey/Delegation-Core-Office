@@ -84,6 +84,25 @@ def _chave(titulo: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", t)).strip()
 
 
+_DATA_FM = re.compile(r"^(?:date|created|criado|data):\s*[\"']?([^\"'\n]+?)[\"']?\s*$", re.M)
+
+
+def _chave_da_nota(texto: str) -> str:
+    """Titulo normalizado mais a data do frontmatter, quando ha.
+
+    So o titulo juntava notas diferentes com o mesmo cabecalho (40 boletins
+    `# Boletim` viravam um). As versoes de uma mesma nota guardam a mesma data
+    de criacao; notas diferentes com o mesmo titulo, em geral, nao. Titulo que
+    nao sobra nada depois de normalizar (escrita nao latina) usa o titulo cru.
+    """
+    titulo = _titulo(texto)
+    chave = _chave(titulo) or titulo.strip().lower()
+    if not chave:
+        return ""
+    m = _DATA_FM.search(texto[:2000]) if texto.startswith("---") else None
+    return f"{chave}|{m.group(1).strip()[:10]}" if m else chave
+
+
 def _nome(titulo: str, sha: str) -> str:
     limpo = re.sub(r"\s+", " ", _INSEGURO.sub(" ", unicodedata.normalize("NFC", titulo))).strip()[:80]
     return f"{limpo or 'sem titulo'} {sha[:8]}.md"
@@ -98,17 +117,25 @@ def _estado_do_vault(vault: Path | None) -> tuple[set[str], set[str], set[str]]:
         return shas, caminhos, titulos
     for f in vault.rglob("*.md"):
         rel = f.relative_to(vault)
-        if any(p.startswith(".") for p in rel.parts):
+        # pasta oculta fica de fora, menos a lixeira: nota apagada de proposito
+        # (vault_forget_note, varredura) nao e nota que a nuvem perdeu
+        # (`.lixeira/<data>/<caminho original>`, como memoria.esquecer grava)
+        ocultas = [p for p in rel.parts if p.startswith(".")]
+        if ocultas and (ocultas != [".lixeira"] or rel.parts[0] != ".lixeira" or len(rel.parts) < 3):
             continue
-        caminhos.add(rel.as_posix())
+        na_lixeira = bool(ocultas)
+        if not na_lixeira:
+            caminhos.add(rel.as_posix())
         try:
             dados = f.read_bytes()
         except OSError:
             continue
         shas.add(hashlib.sha256(dados).hexdigest())
-        chave = _chave(_titulo(dados.decode("utf-8", errors="ignore")))
+        chave = _chave_da_nota(dados.decode("utf-8", errors="replace"))
         if chave:
             titulos.add(chave)
+        if na_lixeira:
+            caminhos.add(Path(*rel.parts[2:]).as_posix())
     return shas, caminhos, titulos
 
 
@@ -141,11 +168,17 @@ def resgatar(origens: list[Path], destino: Path | None = None, vault: Path | Non
 
     atuais_shas, atuais_caminhos, atuais_titulos = _estado_do_vault(vault)
 
-    def ler(sha: str) -> str | None:
+    def ler_bytes(sha: str) -> bytes | None:
+        # bytes como foram guardados: decodificar e regravar como texto dobrava
+        # o CRLF no Windows e jogava fora nota que nao era UTF-8 valido
         try:
-            return zlib.decompress(blobs[sha].read_bytes()).decode("utf-8")
-        except (OSError, zlib.error, UnicodeDecodeError, KeyError):
+            return zlib.decompress(blobs[sha].read_bytes())
+        except (OSError, zlib.error, KeyError):
             return None
+
+    def ler(sha: str) -> str | None:
+        dados = ler_bytes(sha)
+        return None if dados is None else dados.decode("utf-8", errors="replace")
 
     r = {"pastas_lidas": lidas, "blobs": len(blobs), "versoes_no_banco": len(versoes),
          "com_caminho": 0, "sem_caminho": 0, "ja_existem": 0, "versoes_antigas": 0,
@@ -176,7 +209,7 @@ def resgatar(origens: list[Path], destino: Path | None = None, vault: Path | Non
             r["ilegiveis"] += 1
             continue
         titulo = _titulo(texto)
-        chave = _chave(titulo) or sha
+        chave = _chave_da_nota(texto) or sha
         if chave in atuais_titulos:
             r["versoes_antigas"] += 1
             continue
@@ -203,12 +236,12 @@ def resgatar(origens: list[Path], destino: Path | None = None, vault: Path | Non
         if alvo.exists():
             r["ja_no_destino"] += 1
             continue
-        texto = ler(sha)
-        if texto is None:
+        dados = ler_bytes(sha)
+        if dados is None:
             r["ilegiveis"] += 1
             continue
         alvo.parent.mkdir(parents=True, exist_ok=True)
-        alvo.write_text(texto, encoding="utf-8")
+        alvo.write_bytes(dados)
         r["gravadas"] += 1
     r["destino"] = str(destino)
     return r

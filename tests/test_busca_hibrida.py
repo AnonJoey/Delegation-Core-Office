@@ -358,28 +358,50 @@ def _buscar_com(cfg, monkeypatch, duble):
     return busca_hibrida.buscar(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "embed_device", limit=5)
 
 
-def test_busca_lenta_na_cpu_desliga_o_reordenador_e_diz_por_que(cfg, monkeypatch):
+def test_duas_buscas_lentas_seguidas_no_perfil_reduzido_desligam_e_dizem_por_que(cfg, monkeypatch):
     cfg.busca_reordenador_prazo_s = 0.01
-    r = _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.05))
-    assert r is not None  # esta busca ja saiu reordenada
+    lento = _DubleNaCpu(espera=0.05, profundidade_max=10)
+    assert _buscar_com(cfg, monkeypatch, lento) is not None
+    # uma busca lenta so pode ser a maquina ocupada: ainda nao desliga
+    assert not busca_hibrida._estado.get("reordenador_desligado")
+    assert _buscar_com(cfg, monkeypatch, lento) is not None  # esta ainda saiu reordenada
     assert "busca_reordenador_prazo_s" in busca_hibrida._estado["reordenador_desligado"]
     monkeypatch.setattr(busca_hibrida, "_modelo_no_cache", lambda m: True)
     assert REORDENADOR_REAL(cfg) is None
-    assert "na CPU uma busca levou" in busca_hibrida._estado["motivo_sem_reordenador"]
+    assert "duas buscas seguidas" in busca_hibrida._estado["motivo_sem_reordenador"]
+
+
+def test_uma_busca_rapida_no_meio_zera_a_contagem(cfg, monkeypatch):
+    cfg.busca_reordenador_prazo_s = 0.01
+    lento, rapido = _DubleNaCpu(espera=0.05, profundidade_max=10), _DubleNaCpu(profundidade_max=10)
+    for d in (lento, rapido, lento, rapido, lento):
+        _buscar_com(cfg, monkeypatch, d)
+    assert not busca_hibrida._estado.get("reordenador_desligado")
+
+
+def test_cpu_escolhida_a_mao_nunca_desliga(cfg, monkeypatch):
+    """Quem pos `cpu` aceitou o custo da carga cheia (5,8 a 6,5 s medidos no PC)."""
+    cfg.busca_reordenador_prazo_s = 0.01
+    for _ in range(3):
+        _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.05, profundidade_max=None))
+    assert not busca_hibrida._estado.get("reordenador_desligado")
 
 
 def test_busca_rapida_ou_com_a_carga_do_modelo_nao_desliga(cfg, monkeypatch):
     cfg.busca_reordenador_prazo_s = 0.01
-    _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.0))
+    for _ in range(2):
+        _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.0, profundidade_max=10))
     assert not busca_hibrida._estado.get("reordenador_desligado")
     # a primeira busca carrega o modelo: esse tempo nao conta
-    _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.05, carregado=False))
+    for _ in range(2):
+        _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.05, carregado=False, profundidade_max=10))
     assert not busca_hibrida._estado.get("reordenador_desligado")
 
 
 def test_prazo_zero_desliga_a_guarda(cfg, monkeypatch):
     cfg.busca_reordenador_prazo_s = 0
-    _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.05))
+    for _ in range(2):
+        _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.05, profundidade_max=10))
     assert not busca_hibrida._estado.get("reordenador_desligado")
 
 
@@ -401,5 +423,6 @@ def test_nota_lenta_no_disco_nao_conta_contra_o_reordenador(cfg, monkeypatch):
 
     monkeypatch.setattr(busca_hibrida, "ler_nota", lenta)
     cfg.busca_reordenador_prazo_s = 0.04
-    _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.0))
+    for _ in range(2):
+        _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.0, profundidade_max=10))
     assert not busca_hibrida._estado.get("reordenador_desligado")
