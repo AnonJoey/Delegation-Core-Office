@@ -47,6 +47,10 @@ TAREFAS_PADRAO = [
     {"nome": "sonho-noturno", "cron": "23 3 * * *", "acao": "sonho", "argumentos": {"dias": 1}},
     {"nome": "boletim-diario", "cron": "13 7 * * *", "acao": "boletim", "argumentos": {"horas": 24}},
     {"nome": "digestao-noturna", "cron": "37 2 * * *", "acao": "digestao", "argumentos": {"maximo": 5}},
+    # A noturna sozinha levava meses para esvaziar uma fila de mil transcricoes. Esta anda de hora
+    # em hora com lote pequeno e prazo, e sai logo quando nao ha pendente.
+    {"nome": "digestao-continua", "cron": "27 * * * *", "acao": "digestao",
+     "argumentos": {"maximo": 6, "prazo_s": 900}},
     {"nome": "fatos-noturno", "cron": "47 4 * * *", "acao": "fatos", "argumentos": {"maximo": 40}},
     {"nome": "baixar-notas-da-nuvem", "cron": "*/30 * * * *", "acao": "baixar_nuvem",
      "argumentos": {"maximo": 200}},
@@ -429,7 +433,8 @@ class Vigia:
 
         def digestao(args):
             from . import digestao_vault
-            r = digestao_vault.digerir(self.vault, maximo=int(args.get("maximo", 5)))
+            extra = {"prazo_s": float(args["prazo_s"])} if args.get("prazo_s") is not None else {}
+            r = digestao_vault.digerir(self.vault, maximo=int(args.get("maximo", 5)), **extra)
             saida = {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()}
             if r.get("falhas"):
                 # Sem isto a agenda so dizia "falhas: 5", noite apos noite, e o motivo se perdia.

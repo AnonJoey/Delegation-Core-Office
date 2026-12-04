@@ -146,7 +146,7 @@ def test_tarefas_padrao_carregam_sem_erro(base):
     v = vigia.Vigia(base.cfg, VaultFalso(base.cfg), config_dir=base.conf)
     assert v.erros_de_config == [] and set(v.agenda.tarefas) == {
         "historico-horario", "alertas", "reindex-noturno", "podar-historico", "sonho-noturno", "boletim-diario",
-        "digestao-noturna", "fatos-noturno", "baixar-notas-da-nuvem"}
+        "digestao-noturna", "digestao-continua", "fatos-noturno", "baixar-notas-da-nuvem"}
     assert {t.acao for t in v.agenda.tarefas.values()} <= set(v.acoes())
 
 

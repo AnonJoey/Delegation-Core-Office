@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 
 _BRUTA = re.compile(r"transcript|transcri[cç][aã]o", re.IGNORECASE)
@@ -177,7 +178,7 @@ def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
     return {"status": "ok", "path": rel}
 
 
-def digerir(vault, maximo: int = 5, perguntar=None) -> dict:
+def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None) -> dict:
     from .digestao import resumir
     from .engine import perguntar_local
 
@@ -201,8 +202,12 @@ def digerir(vault, maximo: int = 5, perguntar=None) -> dict:
     # So feito e erro real gastam a cota de `maximo`. Nota sem o que resumir custa uma resposta
     # curta do modelo e fica lembrada; o teto de tentativas evita que uma fila toda de vazias
     # prenda a execucao.
+    # prazo_s para o laco entre uma transcricao e outra quando o tempo acaba; a que ja comecou termina.
+    fim = time.monotonic() + prazo_s if prazo_s is not None else None
     for tentativa, p in enumerate(fila):
         if len(feitos) + len(falhas) >= maximo or tentativa >= maximo * 5:
+            break
+        if fim is not None and time.monotonic() >= fim:
             break
         try:
             texto = p.read_text(encoding="utf-8", errors="ignore")
