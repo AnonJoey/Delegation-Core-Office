@@ -1,0 +1,42 @@
+# Experimento, nao CI: roda so neste ramo. Testa num Mac com chip da Apple as
+# hipoteses das quedas de Metal (03 e 04/12/2026) e mede o reordenador na CPU.
+# Ver scripts/experimentos/gpu_apple.py.
+name: experimento-gpu-apple
+on:
+  push:
+    branches: [experimento/gpu-apple]
+  workflow_dispatch:
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    env:
+      HF_HOME: ${{ github.workspace }}/../hf
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Experimento
+        run: |
+          mkdir -p "$RUNNER_TEMP/home-exp"
+          HOME="$RUNNER_TEMP/home-exp" python scripts/experimentos/gpu_apple.py \
+            --modelo BAAI/bge-m3 --segundos 45 --repeticoes 3 \
+            --saida "$RUNNER_TEMP/resultado-${{ matrix.os }}.json"
+      - name: Resultado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultado-${{ matrix.os }}
+          path: ${{ runner.temp }}/resultado-${{ matrix.os }}.json
+          if-no-files-found: warn
