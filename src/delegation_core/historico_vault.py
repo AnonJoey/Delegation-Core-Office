@@ -62,12 +62,16 @@ def _integro(banco: Path) -> bool:
         return False
 
 
-def trazer_da_pasta_antiga(antiga: Path, nova: Path) -> dict:
+def trazer_da_pasta_antiga(antiga: Path, nova: Path, prazo_s: float = 60.0) -> dict:
     """Copia as versoes de `antiga` (dentro do vault) para `nova`. Nunca apaga nada em `antiga`.
 
     - Blob e endereçado pelo conteudo: copia o que falta, e copiar de novo nao
       muda nada. Blob que a nuvem deixou so na nuvem e nao baixou fica contado
       em `blobs_nao_copiados`, e a proxima abertura tenta de novo.
+    - `prazo_s` limita a abertura inteira: quem abre o historico (a tarefa
+      horaria, o boletim, as ferramentas de historico) espera no maximo isso.
+      Sem o limite, cada blob so na nuvem podia segurar a abertura por 5 s, e
+      a abertura seguinte repetia a espera. O que sobra fica para a proxima.
     - Banco integro vem pela API de backup do SQLite, que le um retrato
       consistente mesmo com `-wal` ao lado. Banco danificado nao e usado: os
       arquivos vao para `nova/banco-da-pasta-antiga/`, para um `.recover` a mao,
@@ -79,9 +83,12 @@ def trazer_da_pasta_antiga(antiga: Path, nova: Path) -> dict:
 
     from .extractor import materialize_if_dataless
 
+    import time
+
     nova.mkdir(parents=True, exist_ok=True)
     (nova / "objetos").mkdir(exist_ok=True)
     copiados = ja_havia = falhas = 0
+    limite = time.monotonic() + prazo_s
     objetos = antiga / "objetos"
     for sub in (sorted(objetos.iterdir()) if objetos.is_dir() else ()):
         if not sub.is_dir():
@@ -93,8 +100,12 @@ def trazer_da_pasta_antiga(antiga: Path, nova: Path) -> dict:
             if destino.exists():
                 ja_havia += 1
                 continue
+            restante = limite - time.monotonic()
+            if restante <= 0:
+                falhas += 1  # fica para a proxima abertura
+                continue
             try:
-                if not materialize_if_dataless(arq, timeout=5.0):
+                if not materialize_if_dataless(arq, timeout=min(5.0, restante)):
                     raise OSError("so na nuvem")
                 destino.parent.mkdir(exist_ok=True)
                 tmp = destino.with_name(destino.name + ".tmp")

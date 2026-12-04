@@ -187,9 +187,18 @@ def regra_notas_recuperadas(ctx) -> list[Disparo]:
     """O resgate automatico do update gravou notas do historico numa pasta fora do vault."""
     from . import resgate_automatico
 
+    from datetime import date, timedelta
+
     m = resgate_automatico.ler_marcador()
     if not m or not m.get("gravadas"):
         return []
+    try:
+        # o aviso vale por uma semana depois da rodada que gravou: sem isto ele
+        # ficava aberto para sempre, sem jeito de a pessoa dar por visto
+        if date.fromisoformat(str(m.get("data"))) < date.today() - timedelta(days=7):
+            return []
+    except ValueError:
+        pass
     return [Disparo("vault", (
         f"{m['gravadas']} notas que tinham sumido do vault foram recuperadas do historico em "
         f"{m.get('destino')}. Confira e copie de volta as que quiser; nada foi mexido no vault"), m)]

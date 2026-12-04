@@ -328,6 +328,24 @@ PROFUNDIDADE_CPU = 10
 CARACTERES_CPU = 1000
 
 
+class _Cronometrado:
+    """Repassa ao reordenador e soma o tempo gasto em `pontuar`."""
+
+    def __init__(self, reord):
+        self._reord = reord
+        self.gasto = 0.0
+
+    def pontuar(self, consulta, textos):
+        t0 = time.monotonic()
+        try:
+            return self._reord.pontuar(consulta, textos)
+        finally:
+            self.gasto += time.monotonic() - t0
+
+    def __getattr__(self, nome):
+        return getattr(self._reord, nome)
+
+
 def reordenador(cfg):
     """O reordenador, carregado uma vez, ou None com o motivo em `_estado`."""
     from .ranqueamento import CrossEncoderReordenador
@@ -441,12 +459,14 @@ def buscar(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars:
     profundidade = int(getattr(cfg, "busca_profundidade_rerank", 20))
     if getattr(reord, "profundidade_max", None):
         profundidade = min(profundidade, int(reord.profundidade_max))
-    # guarda da CPU: so conta quando o modelo ja estava carregado (a carga nao e a busca)
+    # guarda da CPU: so conta quando o modelo ja estava carregado (a carga nao e a
+    # busca), e so o tempo da pontuacao: ler as notas do disco fica de fora, porque
+    # uma nota que a nuvem demora a entregar nao e culpa do reordenador
     na_cpu_carregado = getattr(reord, "dispositivo", None) == "cpu" and getattr(reord, "_ce", None) is not None
-    t0 = time.monotonic()
+    cronometro = _Cronometrado(reord)
     try:
         ordem = combinar(query, [h["path"] for h in densos], lexicos, limite=limit,
-                         reordenador=reord, texto_de=texto_de,
+                         reordenador=cronometro, texto_de=texto_de,
                          profundidade_rerank=profundidade,
                          pontos_lexicos=[s for _, s in pontuados],
                          razao_dominante=float(getattr(cfg, "busca_razao_lexico_dominante", 1.5)) or None)
@@ -454,7 +474,7 @@ def buscar(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars:
         logger.warning("reordenacao falhou, busca caiu para densa: %s", e)
         return None
     prazo = float(getattr(cfg, "busca_reordenador_prazo_s", 5.0) or 0)
-    gasto = time.monotonic() - t0
+    gasto = cronometro.gasto
     if na_cpu_carregado and prazo > 0 and gasto > prazo:
         # Esta busca ja saiu reordenada; as proximas voltam a densa ate o processo
         # reiniciar, em vez de cada uma levar o mesmo tempo.

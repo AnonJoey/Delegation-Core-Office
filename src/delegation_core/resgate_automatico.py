@@ -68,32 +68,43 @@ def rodar(cfg, destino_base: Path | None = None) -> dict | None:
         return None
 
 
+def _contar_blobs(origens: list[Path]) -> int:
+    """Quantos blobs distintos as origens guardam, sem abrir nenhum (so lista pastas)."""
+    vistos: set[str] = set()
+    for origem in origens:
+        objetos = origem / "objetos" if (origem / "objetos").is_dir() else None
+        if objetos is None:
+            continue
+        for sub in objetos.iterdir():
+            if sub.is_dir():
+                vistos.update(sub.name + a.name for a in sub.iterdir() if not a.name.endswith(".tmp"))
+    return len(vistos)
+
+
 def _rodar(cfg, destino_base: Path | None) -> dict | None:
     vault = Path(cfg.vault).expanduser().resolve()
-    base = Path(destino_base) if destino_base is not None else Path.home() / NOME_DA_PASTA
-    destino = base / date.today().isoformat()
+    # Uma pasta so, sem data: o resgatar nunca sobrescreve, entao uma rodada
+    # seguinte so acrescenta o que ainda nao esta la. Com uma pasta por dia,
+    # cada update copiava de novo as mesmas notas.
+    destino = Path(destino_base) if destino_base is not None else Path.home() / NOME_DA_PASTA
     d = destino.expanduser().resolve()
     if d == vault or vault in d.parents or d in vault.parents:
         log.info("resgate automatico: destino %s cruza o vault, nao roda", d)
         return None
-
-    previa = resgatar(_origens(cfg), vault=vault, gravar=False)
+    origens = _origens(cfg)
+    blobs = _contar_blobs(origens)
     anterior = ler_marcador()
-    if anterior is not None and anterior.get("blobs") == previa["blobs"]:
+    if anterior is not None and anterior.get("blobs") == blobs:
         return None
-
-    dados = {"data": date.today().isoformat(), "blobs": previa["blobs"],
-             "com_caminho": previa["com_caminho"], "sem_caminho": previa["sem_caminho"],
-             "gravadas": 0, "destino": None}
-    if previa["com_caminho"] + previa["sem_caminho"] == 0:
-        _gravar_marcador(dados)
-        return dados
-
-    r = resgatar(_origens(cfg), destino=destino, vault=vault, gravar=True)
+    # uma leitura so do historico e do vault: o resgatar so cria a pasta se gravar algo
+    r = resgatar(origens, destino=d, vault=vault, gravar=True)
     if r["gravadas"]:
-        leia = destino / "LEIA-ME.txt"
+        leia = d / "LEIA-ME.txt"
         if not leia.exists():
             leia.write_text(LEIA_ME, encoding="utf-8")
-    dados.update(gravadas=r["gravadas"], destino=str(destino))
+    dados = {"data": date.today().isoformat(), "blobs": blobs,
+             "com_caminho": r["com_caminho"], "sem_caminho": r["sem_caminho"],
+             "gravadas": r["gravadas"], "ja_na_pasta": r["ja_no_destino"],
+             "destino": str(d) if d.is_dir() else None}
     _gravar_marcador(dados)
     return dados

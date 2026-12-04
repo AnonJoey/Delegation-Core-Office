@@ -387,3 +387,19 @@ def test_perfil_reduzido_manda_no_maximo_profundidade_max_candidatos(cfg, monkey
     d = _DubleNaCpu(profundidade_max=2)
     _buscar_com(cfg, monkeypatch, d)
     assert 0 < len(d.textos) <= 2
+
+
+def test_nota_lenta_no_disco_nao_conta_contra_o_reordenador(cfg, monkeypatch):
+    """A leitura das notas acontece antes da pontuacao; uma nota que a nuvem demora
+    a entregar desligava o reordenador ate o daemon reiniciar."""
+    import time as _t
+    original = busca_hibrida.ler_nota
+
+    def lenta(caminho):
+        _t.sleep(0.05)
+        return original(caminho)
+
+    monkeypatch.setattr(busca_hibrida, "ler_nota", lenta)
+    cfg.busca_reordenador_prazo_s = 0.04
+    _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.0))
+    assert not busca_hibrida._estado.get("reordenador_desligado")

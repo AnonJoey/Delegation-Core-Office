@@ -249,3 +249,21 @@ def test_banco_danificado_fica_guardado_e_os_blobs_vem_mesmo_assim(vault, tmp_pa
     assert sorted(p.relative_to(nova) for p in (nova / "objetos").rglob("*") if p.is_file()) == blobs
     assert (nova / "banco-da-pasta-antiga" / "versoes.sqlite3").read_bytes().startswith(b"isto nao")
     assert json.loads((nova / "trazido-da-pasta-antiga.json").read_text())["banco"].startswith("danificado")
+
+
+def test_copia_da_pasta_antiga_para_no_prazo_e_deixa_o_resto_para_depois(vault, tmp_path, monkeypatch):
+    """Cada blob so na nuvem esperava 5 s, sem limite para a abertura inteira."""
+    import time as _t
+    from delegation_core import extractor
+
+    blobs = _historico_antigo(vault.cfg.vault)
+    monkeypatch.setattr(extractor, "materialize_if_dataless", lambda arq, timeout=5.0: (_t.sleep(0.05), True)[1])
+    nova = tmp_path / "estado" / "historico"
+    t0 = _t.monotonic()
+    r = historico_vault.trazer_da_pasta_antiga(vault.cfg.vault / ".historico", nova, prazo_s=0.01)
+    assert _t.monotonic() - t0 < 1.0
+    assert r["blobs_copiados"] + r["blobs_nao_copiados"] == len(blobs) and r["blobs_nao_copiados"] >= 1
+    # a abertura seguinte, sem pressa, termina o servico
+    monkeypatch.setattr(extractor, "materialize_if_dataless", lambda arq, timeout=5.0: True)
+    r2 = historico_vault.trazer_da_pasta_antiga(vault.cfg.vault / ".historico", nova)
+    assert r2["blobs_nao_copiados"] == 0 and r2["blobs_copiados"] + r2["blobs_que_ja_havia"] == len(blobs)

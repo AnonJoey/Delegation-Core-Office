@@ -239,6 +239,33 @@ def cmd_update(args):
     return 0 if estado == "ok" else 1
 
 
+def _lancar_destacado(codigo: str) -> None:
+    """Roda `codigo` num Python destacado deste mesmo ambiente; o update nao espera."""
+    import subprocess
+    subprocess.Popen([sys.executable, "-c", codigo], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def _resgate_no_update() -> dict:
+    """Lanca o resgate automatico das notas perdidas; nunca levanta.
+
+    Num processo destacado: o resgate le o historico e o vault inteiros, e num
+    vault no OneDrive isso pode passar dos 300 s que o update-finish tem. O
+    resultado sai no marcador e no alerta `notas_recuperadas`.
+    """
+    try:
+        from .config import Config
+        if not Config.load().is_configured():
+            resultado = "sem configuracao"
+        else:
+            _lancar_destacado("from delegation_core import resgate_automatico; "
+                              "from delegation_core.config import Config; resgate_automatico.rodar(Config.load())")
+            resultado = "em segundo plano"
+    except Exception as e:
+        resultado = f"falhou: {type(e).__name__}: {e}"
+    return {"step": "resgate_automatico", "ok": not resultado.startswith("falhou"), "result": resultado}
+
+
 def _reordenador_no_update() -> dict:
     """Deixa o modelo do reordenador a caminho do cache; nunca levanta.
 
@@ -256,12 +283,8 @@ def _reordenador_no_update() -> dict:
         elif busca_hibrida._modelo_no_cache(getattr(cfg, "busca_reordenador_modelo", "") or MODELO_PADRAO):
             resultado = "ja estava"
         else:
-            import subprocess
-            subprocess.Popen(
-                [sys.executable, "-c", "from delegation_core.busca_hibrida import baixar_reordenador; "
-                 "from delegation_core.config import Config; baixar_reordenador(Config.load())"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                start_new_session=True)
+            _lancar_destacado("from delegation_core.busca_hibrida import baixar_reordenador; "
+                              "from delegation_core.config import Config; baixar_reordenador(Config.load())")
             resultado = "baixando em segundo plano"
     except Exception as e:
         resultado = f"falhou: {type(e).__name__}: {e}"
@@ -278,18 +301,7 @@ def cmd_update_finish(args):
     from . import installer
 
     passos = installer.finish_update(Path(args.root))
-    try:
-        from . import resgate_automatico
-        from .config import Config
-
-        cfg = Config.load()
-        r = resgate_automatico.rodar(cfg) if cfg.is_configured() else None
-        if r and r.get("gravadas"):
-            linha = f"{r['gravadas']} notas recuperadas do historico em {r['destino']}"
-            print(linha)
-            passos.append({"step": "resgate_automatico", "ok": True, "detail": linha})
-    except Exception as e:  # o resgate nunca derruba o update
-        passos.append({"step": "resgate_automatico", "ok": False, "detail": f"{type(e).__name__}: {e}"})
+    passos.append(_resgate_no_update())
     passos.append(_reordenador_no_update())
     print(installer.FINISH_MARKER + json.dumps(passos, default=str))
     return 0
