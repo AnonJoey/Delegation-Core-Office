@@ -239,6 +239,35 @@ def cmd_update(args):
     return 0 if estado == "ok" else 1
 
 
+def _reordenador_no_update() -> dict:
+    """Deixa o modelo do reordenador a caminho do cache; nunca levanta.
+
+    Sem ele no cache a busca fica densa, e ninguem roda um setup a mao. O
+    download vai num processo destacado: o update-finish tem 300 s e o modelo
+    pode levar mais que isso numa rede lenta.
+    """
+    try:
+        from . import busca_hibrida
+        from .config import Config
+        cfg = Config.load()
+        if not getattr(cfg, "busca_reordenar", True):
+            resultado = "desligado"
+        elif busca_hibrida._modelo_no_cache(getattr(cfg, "busca_reordenador_modelo", "") or busca_hibrida.MODELO_PADRAO):
+            resultado = "ja estava"
+        else:
+            import subprocess
+            subprocess.Popen(
+                [sys.executable, "-c", "from delegation_core.busca_hibrida import baixar_reordenador; "
+                 "from delegation_core.config import Config; baixar_reordenador(Config.load())"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True)
+            resultado = "baixando em segundo plano"
+    except Exception as e:
+        resultado = f"falhou: {type(e).__name__}: {e}"
+    print(f"reordenador da busca: {resultado}")
+    return {"step": "reordenador", "ok": not resultado.startswith("falhou"), "result": resultado}
+
+
 def cmd_update_finish(args):
     """Second half of `update`, run by it in the version pip just installed.
 
@@ -260,6 +289,7 @@ def cmd_update_finish(args):
             passos.append({"step": "resgate_automatico", "ok": True, "detail": linha})
     except Exception as e:  # o resgate nunca derruba o update
         passos.append({"step": "resgate_automatico", "ok": False, "detail": f"{type(e).__name__}: {e}"})
+    passos.append(_reordenador_no_update())
     print(installer.FINISH_MARKER + json.dumps(passos, default=str))
     return 0
 

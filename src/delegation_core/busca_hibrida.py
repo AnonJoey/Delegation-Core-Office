@@ -301,6 +301,25 @@ def _mps_disponivel() -> bool:
         return False
 
 
+def baixar_reordenador(cfg) -> str:
+    """Baixa o modelo do reordenador para o cache local, fora de qualquer busca.
+
+    Devolve "desligado", "ja estava", "baixado" ou "falhou: ..."; nunca levanta.
+    """
+    try:
+        if not getattr(cfg, "busca_reordenar", True):
+            return "desligado"
+        from .ranqueamento.rerank import MODELO_PADRAO
+        modelo = getattr(cfg, "busca_reordenador_modelo", "") or MODELO_PADRAO
+        if _modelo_no_cache(modelo):
+            return "ja estava"
+        from huggingface_hub import snapshot_download
+        snapshot_download(repo_id=modelo)
+        return "baixado"
+    except Exception as e:
+        return f"falhou: {type(e).__name__}: {e}"
+
+
 def reordenador(cfg):
     """O reordenador, carregado uma vez, ou None com o motivo em `_estado`."""
     from .ranqueamento import CrossEncoderReordenador
