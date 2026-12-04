@@ -21,4 +21,6 @@ Severities are the values the program reports: `info`, `aviso` (warning) and `cr
 | `processo_parado` | `info` | no wait | An active tracked process has had no update for `alerta_processo_parado_dias` days. |
 | `disco` | `critico` | no wait | The vault's disk has less than 5 GB or less than 5% free. |
 | `segredo_no_vault` | `critico` | no wait | A note changed in the last 2 days contains something that looks like a secret (API key, token, private key). |
+| `sumico_retido` | `critico` | no wait | A reindex held the removal from the index of notes that vanished from disk, because too many vanished at once (`reindex_sumico_minimo`, `reindex_sumico_fracao`). The index may be the last copy of their text: check the cloud client, its recycle bin and `recover-notes`, then release with `delegation-core reindex --accept-mass-removal`. |
+| `notas_so_na_nuvem` | `aviso` | 1800 s | Notes the cloud client left with no copy on this disk (macOS `SF_DATALESS`). Under launchd the daemon cannot download them, so health checks and reindex lose sight of them. Mark the vault folder as always kept on the device. |
 | `grafo_desatualizado` | `info` | no wait | A code graph of a git repository was built 5 or more commits before the repository's HEAD (for a graph of a subfolder, only commits that touch it count). |

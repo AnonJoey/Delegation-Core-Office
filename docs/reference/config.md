@@ -3,7 +3,7 @@
 
 # Configuration keys (`config.json`)
 
-`~/.delegation_core/config.json` accepts **121 keys**. A key that is absent takes the
+`~/.delegation_core/config.json` accepts **124 keys**. A key that is absent takes the
 default below; a key the program does not know is ignored, and `delegation-core doctor`
 reports it. Paths may start with `~`.
 
@@ -28,6 +28,9 @@ reports it. Paths may start with `~`.
 | [`synthesis_lang`](#synthesis_lang) | `str` | `"en"` |
 | [`budget_mode`](#budget_mode) | `str` | `"normal"` |
 | [`historico_enabled`](#historico_enabled) | `bool` | `true` |
+| [`historico_dir`](#historico_dir) | `str` | `""` |
+| [`reindex_sumico_minimo`](#reindex_sumico_minimo) | `int` | `50` |
+| [`reindex_sumico_fracao`](#reindex_sumico_fracao) | `float` | `0.1` |
 | [`busca_hibrida`](#busca_hibrida) | `bool` | `true` |
 | [`busca_reordenar`](#busca_reordenar) | `bool` | `true` |
 | [`busca_reordenador_modelo`](#busca_reordenador_modelo) | `str` | `""` |
@@ -243,9 +246,27 @@ How generation is capped. `normal`: only `max_tokens`. `cpu`: strict caps so a C
 
 **Type:** `bool` · **Default:** `true`
 
-Keeps every version of each note, by content, in `<vault>/.historico`: captured hourly and around relink, maintenance, rename and restore. Enables `vault_note_history`, `vault_note_diff` and `vault_note_restore`.
+Keeps every version of each note, by content: captured hourly and around relink, maintenance, rename and restore. Enables `vault_note_history`, `vault_note_diff` and `vault_note_restore`. Where it lives is `historico_dir`.
 
 Tools behind this key: [`vault_note_diff`](tools.md#vault_note_diff), [`vault_note_history`](tools.md#vault_note_history), [`vault_note_restore`](tools.md#vault_note_restore).
+
+## historico_dir
+
+**Type:** `str` · **Default:** `""`
+
+Folder of the note history. Empty: `<vault>/.historico`, except when the vault sits in a cloud-synced folder (OneDrive, Dropbox, iCloud, Google Drive), where it goes to `~/.delegation_core/historico`, because a sync client copying `versoes.sqlite3` and its `-wal` mid-write corrupts it. On the first open there, the versions found in `<vault>/.historico` are copied over and the old folder is left in place.
+
+## reindex_sumico_minimo
+
+**Type:** `int` · **Default:** `50`
+
+Minimum number of notes vanished from disk in one reindex for the index cleanup to be held (alert `sumico_retido`). Held only when both this and `reindex_sumico_fracao` are reached.
+
+## reindex_sumico_fracao
+
+**Type:** `float` · **Default:** `0.1`
+
+Fraction of the notes in the index that must vanish from disk in one reindex for the cleanup to be held. A single deleted note still leaves the index as before.
 
 ## busca_hibrida
 

@@ -3,7 +3,7 @@
 
 # Command line (`delegation-core`)
 
-**50 commands.** Every command that touches the index hands the work to the
+**51 commands.** Every command that touches the index hands the work to the
 running daemon instead of opening a second copy of it.
 
 | Command | What it does |
@@ -42,6 +42,7 @@ running daemon instead of opening a second copy of it.
 | [`proxy`](#delegation-core-proxy) | API proxy that compresses tool outputs before they reach the model |
 | [`recall`](#delegation-core-recall) | Original output saved when a filter cut it |
 | [`recover-index`](#delegation-core-recover-index) | Move a damaged index aside; the daemon rebuilds it on its next start |
+| [`recover-notes`](#delegation-core-recover-notes) | Bring back, into a separate folder, the notes the note history kept and the vault lost |
 | [`reindex`](#delegation-core-reindex) | Rebuild the search index from vault folders |
 | [`relink`](#delegation-core-relink) | Add wikilinks to notes in a vault subfolder |
 | [`repair-empty-source`](#delegation-core-repair-empty-source) | Find notes synthesised from files that had no extractable text |
@@ -647,6 +648,16 @@ Move a damaged index aside; the daemon rebuilds it on its next start
 | `--index-path` | Rebuild the index at this path instead (e.g. out of a cloud-synced vault); saved as index_path in config.json |
 | `--yes` | Do not ask for confirmation |
 
+## `delegation-core recover-notes`
+
+Bring back, into a separate folder, the notes the note history kept and the vault lost
+
+| Argument | Description |
+|---|---|
+| `--from` | A note-history folder (or a copy of its objetos/ folder). Repeatable. Default: the history in use and the old <vault>/.historico, if any |
+| `--to` | Folder to write the notes into (never inside the vault) |
+| `--write` | Write the files. Without it, only counts what would come back |
+
 ## `delegation-core reindex`
 
 Rebuild the search index from vault folders
@@ -654,6 +665,7 @@ Rebuild the search index from vault folders
 | Argument | Description |
 |---|---|
 | `--force` | Reindex every note, not just those changed since last run (needed to backfill new metadata fields) |
+| `--accept-mass-removal` | Also drop from the index the notes that vanished from disk when there are too many at once (held by default: check the cloud client, its recycle bin and recover-notes first) |
 | `--timeout` | Maximum seconds to wait for daemon job to complete (default 3600s, 0 for unlimited) |
 | `--local` | Do the work in this process instead of handing it to the running daemon |
 

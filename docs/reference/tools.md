@@ -1917,12 +1917,16 @@ read-only tokens: proposing never touches the vault.
 Rebuild the search index in the background. Returns a job_id immediately.
 force=False (default): incremental — only reindexes notes changed since last run.
 force=True: full reindex of every note.
+accept_mass_removal=True: also drop the notes that vanished from disk when too
+many vanished at once. Held by default (alert sumico_retido): the index may be
+the last copy of their text. Only with the person's yes.
 
 **Access:** write
 
 | Parameter | Type | Required | Default |
 |---|---|---|---|
 | `force` | boolean | no | `false` |
+| `accept_mass_removal` | boolean | no | `false` |
 
 ## vault_rename_note
 
