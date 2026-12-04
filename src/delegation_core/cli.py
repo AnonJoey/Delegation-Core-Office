@@ -818,7 +818,8 @@ def cmd_reindex(args):
     force = getattr(args, "force", False)
     console.print(f"Reindexing [bold]{cfg.vault_path}[/bold]{' (full)' if force else ''} ...")
 
-    job = _delegate(cfg, args, "vault_reindex_bg", {"force": force},
+    aceitar = bool(getattr(args, "accept_mass_removal", False))
+    job = _delegate(cfg, args, "vault_reindex_bg", {"force": force, "accept_mass_removal": aceitar},
                     lambda msg: console.print(f"[dim]{msg}[/dim]"))
     if job is not None:
         console.print(f"[green]✓[/green]  {job.get('result')} notes indexed (by the daemon).")
@@ -826,7 +827,7 @@ def cmd_reindex(args):
 
     from .vault import VaultManager
     vault = VaultManager(cfg)
-    count = vault.reindex_vault(force=force)
+    count = vault.reindex_vault(force=force, aceitar_sumico=aceitar)
     console.print(f"[green]✓[/green]  {count} notes indexed.")
 
 
@@ -2269,6 +2270,10 @@ def construir_parser():
     p_reindex.add_argument("--force", action="store_true",
                            help="Reindex every note, not just those changed since last run "
                                 "(needed to backfill new metadata fields)")
+    p_reindex.add_argument("--accept-mass-removal", action="store_true",
+                           help="Also drop from the index the notes that vanished from disk when "
+                                "there are too many at once (held by default: check the cloud "
+                                "client, its recycle bin and recover-notes first)")
     p_reindex.add_argument("--timeout", type=float, default=None,
                            help="Maximum seconds to wait for daemon job to complete (default 3600s, 0 for unlimited)")
     _add_local_flag(p_reindex)

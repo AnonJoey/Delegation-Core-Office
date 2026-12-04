@@ -194,6 +194,13 @@ class Config:
     historico_enabled: bool = True
     historico_dir: str = ""
 
+    # ── reindex: limpeza retida quando notas demais somem de uma vez (sumico.py)
+    # O reindex so apaga do indice os trechos de notas sumidas quando sao menos
+    # que `reindex_sumico_minimo` notas OU menos que `reindex_sumico_fracao` do
+    # que o indice tem. Acima disso segura, registra e o vigia alerta.
+    reindex_sumico_minimo: int = 50
+    reindex_sumico_fracao: float = 0.10
+
     # ── busca hibrida (busca_hibrida.py) ─────────────────────────────────────
     # Lexico BM25 + denso fundidos por RRF e reordenados por cross-encoder,
     # so no search_vault. Sem reordenador disponivel a busca fica densa, porque

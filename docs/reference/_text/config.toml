@@ -304,6 +304,12 @@ description = "Keeps every version of each note, by content: captured hourly and
 [historico_dir]
 description = "Folder of the note history. Empty: `<vault>/.historico`, except when the vault sits in a cloud-synced folder (OneDrive, Dropbox, iCloud, Google Drive), where it goes to `~/.delegation_core/historico`, because a sync client copying `versoes.sqlite3` and its `-wal` mid-write corrupts it. On the first open there, the versions found in `<vault>/.historico` are copied over and the old folder is left in place."
 
+[reindex_sumico_minimo]
+description = "Minimum number of notes vanished from disk in one reindex for the index cleanup to be held (alert `sumico_retido`). Held only when both this and `reindex_sumico_fracao` are reached."
+
+[reindex_sumico_fracao]
+description = "Fraction of the notes in the index that must vanish from disk in one reindex for the cleanup to be held. A single deleted note still leaves the index as before."
+
 # vigia.py
 [agenda_enabled]
 description = "Runs the scheduled tasks and the alert rules inside the daemon. Off, neither runs and their tools are hidden."

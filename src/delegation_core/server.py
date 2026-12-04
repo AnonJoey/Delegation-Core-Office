@@ -1453,13 +1453,16 @@ def run_maintenance_bg() -> str:
 
 
 @mcp.tool()
-def vault_reindex_bg(force: bool = False) -> str:
+def vault_reindex_bg(force: bool = False, accept_mass_removal: bool = False) -> str:
     """Rebuild the search index in the background. Returns a job_id immediately.
     force=False (default): incremental — only reindexes notes changed since last run.
     force=True: full reindex of every note.
+    accept_mass_removal=True: also drop the notes that vanished from disk when too
+    many vanished at once. Held by default (alert sumico_retido): the index may be
+    the last copy of their text. Only with the person's yes.
     """
     import functools
-    fn = functools.partial(_vault.reindex_vault, force=force)
+    fn = functools.partial(_vault.reindex_vault, force=force, aceitar_sumico=accept_mass_removal)
     mode = "full" if force else "incremental"
     # Keyed by mode, not by task name alone. A full reindex and an incremental
     # one are different jobs by two orders of magnitude — measured here as 642.3s

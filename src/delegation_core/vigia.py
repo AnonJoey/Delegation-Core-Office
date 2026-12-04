@@ -163,6 +163,48 @@ def regra_disco(ctx) -> list[Disparo]:
     return []
 
 
+def regra_sumico_retido(ctx) -> list[Disparo]:
+    """O reindex segurou a limpeza do indice porque notas demais sumiram do disco (sumico.py)."""
+    from . import sumico
+
+    e = sumico.ler()
+    if not e:
+        return []
+    return [Disparo("vault", (
+        f"{e.get('notas_sumidas', 0)} notas sumiram do disco de uma vez (de "
+        f"{e.get('notas_no_indice', 0)} no indice) e a limpeza do indice foi retida. Confira a "
+        "lixeira e a copia local da nuvem, e o historico (delegation-core recover-notes), antes de "
+        "soltar com delegation-core reindex --accept-mass-removal"), e)]
+
+
+_SO_NA_NUVEM = 0x40000000  # SF_DATALESS do macOS
+
+
+def regra_notas_so_na_nuvem(ctx) -> list[Disparo]:
+    """Notas que o cliente de nuvem deixou so na nuvem (macOS, SF_DATALESS).
+
+    Sob o launchd o daemon nao consegue baixar o conteudo delas: a checagem de
+    saude as perde de vista e o reindex nao as le. So le o flag do `stat`, sem
+    abrir arquivo, entao custa uma chamada por nota.
+    """
+    from .listagem_vault import notas_do_vault
+
+    raiz = Path(ctx.cfg.vault)
+    so_na_nuvem = []
+    for rel in notas_do_vault(ctx.cfg):
+        try:
+            if getattr((raiz / rel).stat(), "st_flags", 0) & _SO_NA_NUVEM:
+                so_na_nuvem.append(rel)
+        except OSError:
+            continue
+    if not so_na_nuvem:
+        return []
+    return [Disparo("vault", (
+        f"{len(so_na_nuvem)} notas estao so na nuvem, sem copia neste disco. Marque a pasta do vault "
+        "como 'Sempre manter neste dispositivo' no cliente de nuvem"),
+        {"notas": len(so_na_nuvem), "exemplos": so_na_nuvem[:10]})]
+
+
 def regra_segredo_no_vault(ctx) -> list[Disparo]:
     """Nota mudada nos ultimos 2 dias com algo que parece segredo.
 
@@ -267,6 +309,10 @@ def regras_padrao() -> list[Regra]:
         Regra("processo_parado", regra_processo_parado, "info"),
         Regra("disco", regra_disco, "critico"),
         Regra("segredo_no_vault", regra_segredo_no_vault, "critico"),
+        Regra("sumico_retido", regra_sumico_retido, "critico",
+              descricao="o reindex segurou a limpeza: notas demais sumiram do disco de uma vez"),
+        Regra("notas_so_na_nuvem", regra_notas_so_na_nuvem, "aviso", para_s=1800,
+              descricao="notas que o cliente de nuvem deixou sem copia no disco"),
         Regra("grafo_desatualizado", regra_grafo_desatualizado, "info",
               descricao="grafo de codigo varios commits atras do repositorio"),
     ]
