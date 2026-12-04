@@ -146,12 +146,19 @@ def test_auto_com_gpu_escolhe_cuda_sem_carregar(cfg, monkeypatch):
     assert REORDENADOR_REAL(cfg) is r  # uma vez por processo
 
 
-def test_auto_num_mac_com_chip_da_apple_escolhe_mps(cfg, monkeypatch):
+def test_auto_num_mac_com_chip_da_apple_roda_na_cpu_e_nao_na_gpu(cfg, monkeypatch):
+    """A GPU da Apple derrubou o daemon tres vezes: no Mac o reordenador vai para a CPU."""
     monkeypatch.setattr(busca_hibrida, "_modelo_no_cache", lambda m: True)
     monkeypatch.setattr(busca_hibrida, "_gpu_livre_mb", lambda: 0)
     monkeypatch.setattr(busca_hibrida, "_mps_disponivel", lambda: True)
     r = REORDENADOR_REAL(cfg)
-    assert r is not None and r.dispositivo == "mps" and r._ce is None
+    assert r is not None and r.dispositivo == "cpu" and r._ce is None
+
+
+def test_mps_pedido_explicitamente_tambem_vai_para_a_cpu(cfg, monkeypatch):
+    monkeypatch.setattr(busca_hibrida, "_modelo_no_cache", lambda m: True)
+    cfg.busca_reordenador_dispositivo = "mps"
+    assert REORDENADOR_REAL(cfg).dispositivo == "cpu"
 
 
 def test_cpu_forcado_e_respeitado(cfg, monkeypatch):

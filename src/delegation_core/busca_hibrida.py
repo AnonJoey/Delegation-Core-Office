@@ -320,15 +320,21 @@ def reordenador(cfg):
     if disp == "auto":
         # O "auto" so olhava a CUDA. Num Mac com chip da Apple o reordenador
         # nunca carregava, a busca ficava densa (R@1 0,433 contra 0,717 com ele)
-        # e transcricao bruta passava na frente da nota curada. O BGE do mesmo
-        # daemon ja usava a GPU da Apple (embeddings.detect_device).
+        # e transcricao bruta passava na frente da nota curada. Na GPU da Apple
+        # (MPS), porem, um Mac caiu tres vezes em menos de um dia (03 e 04/12/2026)
+        # com falha de Metal dentro do PyTorch, e a queda leva o daemon inteiro.
+        # Entao no Mac o reordenador roda na CPU: busca mais lenta, daemon de pe.
         if _gpu_livre_mb() >= 1500:
             disp = "cuda"
         elif _mps_disponivel():
-            disp = "mps"
+            disp = "cpu"
         else:
             _estado["motivo_sem_reordenador"] = "sem 1,5 GB livres na GPU (em CPU custa 5,8 s por busca)"
             return None
+    if disp == "mps":
+        # pedido explicito de MPS tambem vai para a CPU, pelo mesmo motivo
+        logger.warning("busca_reordenador_dispositivo=mps ignorado: a GPU da Apple derrubou o daemon; usando cpu")
+        disp = "cpu"
     r = CrossEncoderReordenador(modelo=modelo, dispositivo=disp,
                                 max_caracteres=int(getattr(cfg, "busca_caracteres_rerank", 2000)))
     with _trava:
