@@ -153,19 +153,24 @@ def test_auto_num_mac_com_chip_da_apple_roda_na_cpu_e_nao_na_gpu(cfg, monkeypatc
     monkeypatch.setattr(busca_hibrida, "_mps_disponivel", lambda: True)
     r = REORDENADOR_REAL(cfg)
     assert r is not None and r.dispositivo == "cpu" and r._ce is None
+    # na CPU por escolha nossa, le menos: 10 candidatos de 1.000 caracteres
+    assert r.max_caracteres == 1000 and r.profundidade_max == 10
 
 
 def test_mps_pedido_explicitamente_tambem_vai_para_a_cpu(cfg, monkeypatch):
     monkeypatch.setattr(busca_hibrida, "_modelo_no_cache", lambda m: True)
     cfg.busca_reordenador_dispositivo = "mps"
-    assert REORDENADOR_REAL(cfg).dispositivo == "cpu"
+    r = REORDENADOR_REAL(cfg)
+    assert r.dispositivo == "cpu" and r.max_caracteres == 1000 and r.profundidade_max == 10
 
 
 def test_cpu_forcado_e_respeitado(cfg, monkeypatch):
     monkeypatch.setattr(busca_hibrida, "_modelo_no_cache", lambda m: True)
     monkeypatch.setattr(busca_hibrida, "_gpu_livre_mb", lambda: 0)
     cfg.busca_reordenador_dispositivo = "cpu"
-    assert REORDENADOR_REAL(cfg).dispositivo == "cpu"
+    r = REORDENADOR_REAL(cfg)
+    # CPU pedida pela pessoa: perfil inteiro, ela aceitou o custo
+    assert r.dispositivo == "cpu" and r.max_caracteres == 2000 and r.profundidade_max is None
 
 
 # ── ligacao no search_vault ─────────────────────────────────────────────────
@@ -329,3 +334,56 @@ def test_search_vault_poe_depois_o_acerto_cuja_fonte_sumiu(cfg, monkeypatch):
                          scope="all")
     assert [s["path"] for s in r["sources"]] == ["Fixes/denso.md", "Fixes/sumiu.md"]
     assert r["sources"][1]["source_missing"] is True and "source_missing" not in r["sources"][0]
+
+
+# ── guarda da CPU: uma busca lenta demais desliga o reordenador ate reiniciar ──
+
+class _DubleNaCpu(Dublê):
+    dispositivo = "cpu"
+
+    def __init__(self, espera=0.0, carregado=True, profundidade_max=None):
+        super().__init__()
+        self.espera = espera
+        self._ce = object() if carregado else None
+        self.profundidade_max = profundidade_max
+
+    def pontuar(self, consulta, textos):
+        import time as _t
+        _t.sleep(self.espera)
+        return super().pontuar(consulta, textos)
+
+
+def _buscar_com(cfg, monkeypatch, duble):
+    monkeypatch.setattr(busca_hibrida, "reordenador", lambda c: duble)
+    return busca_hibrida.buscar(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "embed_device", limit=5)
+
+
+def test_busca_lenta_na_cpu_desliga_o_reordenador_e_diz_por_que(cfg, monkeypatch):
+    cfg.busca_reordenador_prazo_s = 0.01
+    r = _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.05))
+    assert r is not None  # esta busca ja saiu reordenada
+    assert "busca_reordenador_prazo_s" in busca_hibrida._estado["reordenador_desligado"]
+    monkeypatch.setattr(busca_hibrida, "_modelo_no_cache", lambda m: True)
+    assert REORDENADOR_REAL(cfg) is None
+    assert "na CPU uma busca levou" in busca_hibrida._estado["motivo_sem_reordenador"]
+
+
+def test_busca_rapida_ou_com_a_carga_do_modelo_nao_desliga(cfg, monkeypatch):
+    cfg.busca_reordenador_prazo_s = 0.01
+    _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.0))
+    assert not busca_hibrida._estado.get("reordenador_desligado")
+    # a primeira busca carrega o modelo: esse tempo nao conta
+    _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.05, carregado=False))
+    assert not busca_hibrida._estado.get("reordenador_desligado")
+
+
+def test_prazo_zero_desliga_a_guarda(cfg, monkeypatch):
+    cfg.busca_reordenador_prazo_s = 0
+    _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.05))
+    assert not busca_hibrida._estado.get("reordenador_desligado")
+
+
+def test_perfil_reduzido_manda_no_maximo_profundidade_max_candidatos(cfg, monkeypatch):
+    d = _DubleNaCpu(profundidade_max=2)
+    _buscar_com(cfg, monkeypatch, d)
+    assert 0 < len(d.textos) <= 2

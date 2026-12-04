@@ -138,7 +138,7 @@ description = "Cross-encoder used to reorder results. Empty: `BAAI/bge-reranker-
 
 # busca_hibrida.py
 [busca_reordenador_dispositivo]
-description = "Where the cross-encoder runs. `auto` uses the GPU when 1.5 GB is free at load time and otherwise turns reordering off (on CPU it cost about 5.8 s per query). `cuda` or `cpu` force one."
+description = "Where the cross-encoder runs. `auto` uses CUDA when 1.5 GB is free at load time; on Apple silicon it runs on the CPU with a reduced load (10 candidates of 1,000 characters), never on the Apple GPU, where one Mac crashed three times with a Metal failure; elsewhere it turns reordering off (on CPU the full load cost about 5.8 s per query). `mps` is run on the CPU the same way. `cuda` or `cpu` force one, with the full load."
 
 # busca_hibrida.py
 [busca_profundidade_rerank]
@@ -147,6 +147,10 @@ description = "How many fused candidates the cross-encoder reorders."
 # busca_hibrida.py
 [busca_caracteres_rerank]
 description = "Characters of each candidate the cross-encoder reads."
+
+# busca_hibrida.py
+[busca_reordenador_prazo_s]
+description = "Seconds one search may spend reordering on the CPU, model load excluded. Past it, that search still comes back reordered and the cross-encoder is off until the daemon restarts, with the reason in the status. 0 turns the guard off."
 
 # busca_hibrida.py
 [busca_razao_lexico_dominante]

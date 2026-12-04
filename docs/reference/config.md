@@ -3,7 +3,7 @@
 
 # Configuration keys (`config.json`)
 
-`~/.delegation_core/config.json` accepts **124 keys**. A key that is absent takes the
+`~/.delegation_core/config.json` accepts **125 keys**. A key that is absent takes the
 default below; a key the program does not know is ignored, and `delegation-core doctor`
 reports it. Paths may start with `~`.
 
@@ -37,6 +37,7 @@ reports it. Paths may start with `~`.
 | [`busca_reordenador_dispositivo`](#busca_reordenador_dispositivo) | `str` | `"auto"` |
 | [`busca_profundidade_rerank`](#busca_profundidade_rerank) | `int` | `20` |
 | [`busca_caracteres_rerank`](#busca_caracteres_rerank) | `int` | `2000` |
+| [`busca_reordenador_prazo_s`](#busca_reordenador_prazo_s) | `float` | `5.0` |
 | [`busca_razao_lexico_dominante`](#busca_razao_lexico_dominante) | `float` | `1.5` |
 | [`agenda_enabled`](#agenda_enabled) | `bool` | `true` |
 | [`agenda_tarefas`](#agenda_tarefas) | `list \| None` | `null` |
@@ -290,7 +291,7 @@ Cross-encoder used to reorder results. Empty: `BAAI/bge-reranker-v2-m3`. The mod
 
 **Type:** `str` · **Default:** `"auto"`
 
-Where the cross-encoder runs. `auto` uses the GPU when 1.5 GB is free at load time and otherwise turns reordering off (on CPU it cost about 5.8 s per query). `cuda` or `cpu` force one.
+Where the cross-encoder runs. `auto` uses CUDA when 1.5 GB is free at load time; on Apple silicon it runs on the CPU with a reduced load (10 candidates of 1,000 characters), never on the Apple GPU, where one Mac crashed three times with a Metal failure; elsewhere it turns reordering off (on CPU the full load cost about 5.8 s per query). `mps` is run on the CPU the same way. `cuda` or `cpu` force one, with the full load.
 
 ## busca_profundidade_rerank
 
@@ -303,6 +304,12 @@ How many fused candidates the cross-encoder reorders.
 **Type:** `int` · **Default:** `2000`
 
 Characters of each candidate the cross-encoder reads.
+
+## busca_reordenador_prazo_s
+
+**Type:** `float` · **Default:** `5.0`
+
+Seconds one search may spend reordering on the CPU, model load excluded. Past it, that search still comes back reordered and the cross-encoder is off until the daemon restarts, with the reason in the status. 0 turns the guard off.
 
 ## busca_razao_lexico_dominante
 

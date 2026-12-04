@@ -211,6 +211,10 @@ class Config:
     busca_reordenador_dispositivo: str = "auto"
     busca_profundidade_rerank: int = 20
     busca_caracteres_rerank: int = 2000
+    # Reordenador na CPU: uma busca que passe disto desliga o reordenador ate o
+    # processo reiniciar (0 desliga a guarda). Num Mac virtual da CI, 30
+    # candidatos de 2.000 caracteres levaram 58 s por busca na CPU (04/12/2026).
+    busca_reordenador_prazo_s: float = 5.0
     # O primeiro lexico vai para o topo quando seu BM25 for >= 1,5x o segundo:
     # acerto exato (frase copiada, identificador) que o reordenador desmontava.
     # Validado em amostra nova: frase R@1 0,300 -> 0,483, parafrase inalterada.

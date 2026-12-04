@@ -320,6 +320,14 @@ def baixar_reordenador(cfg) -> str:
         return f"falhou: {type(e).__name__}: {e}"
 
 
+#: Quando o reordenador vai para a CPU por escolha nossa (Mac com chip da Apple),
+#: ele le menos: 10 candidatos de 1.000 caracteres. Medido na CPU de um PC em
+#: 04/12/2026: 30 x 2.000 = 8,7 s por busca, 15 x 1.000 = 2,2 s, 10 x 800 = 1,1 s.
+#: A perda de qualidade dessa reducao nao foi medida.
+PROFUNDIDADE_CPU = 10
+CARACTERES_CPU = 1000
+
+
 def reordenador(cfg):
     """O reordenador, carregado uma vez, ou None com o motivo em `_estado`."""
     from .ranqueamento import CrossEncoderReordenador
@@ -328,6 +336,9 @@ def reordenador(cfg):
     with _trava:
         if _estado["reordenador"] is not None:
             return _estado["reordenador"]
+        if _estado.get("reordenador_desligado"):
+            _estado["motivo_sem_reordenador"] = _estado["reordenador_desligado"]
+            return None
     if not getattr(cfg, "busca_reordenar", True):
         _estado["motivo_sem_reordenador"] = "busca_reordenar=false"
         return None
@@ -346,16 +357,20 @@ def reordenador(cfg):
         if _gpu_livre_mb() >= 1500:
             disp = "cuda"
         elif _mps_disponivel():
-            disp = "cpu"
+            disp = "cpu_reduzido"
         else:
             _estado["motivo_sem_reordenador"] = "sem 1,5 GB livres na GPU (em CPU custa 5,8 s por busca)"
             return None
     if disp == "mps":
         # pedido explicito de MPS tambem vai para a CPU, pelo mesmo motivo
         logger.warning("busca_reordenador_dispositivo=mps ignorado: a GPU da Apple derrubou o daemon; usando cpu")
-        disp = "cpu"
-    r = CrossEncoderReordenador(modelo=modelo, dispositivo=disp,
-                                max_caracteres=int(getattr(cfg, "busca_caracteres_rerank", 2000)))
+        disp = "cpu_reduzido"
+    caracteres = int(getattr(cfg, "busca_caracteres_rerank", 2000))
+    profundidade = None
+    if disp == "cpu_reduzido":
+        disp, caracteres, profundidade = "cpu", min(caracteres, CARACTERES_CPU), PROFUNDIDADE_CPU
+    r = CrossEncoderReordenador(modelo=modelo, dispositivo=disp, max_caracteres=caracteres)
+    r.profundidade_max = profundidade
     with _trava:
         _estado["reordenador"] = r
         _estado["motivo_sem_reordenador"] = ""
@@ -423,15 +438,33 @@ def buscar(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars:
                 textos[rel] = por_caminho.get(rel, {}).get("snippet", "")
         return textos[rel]
 
+    profundidade = int(getattr(cfg, "busca_profundidade_rerank", 20))
+    if getattr(reord, "profundidade_max", None):
+        profundidade = min(profundidade, int(reord.profundidade_max))
+    # guarda da CPU: so conta quando o modelo ja estava carregado (a carga nao e a busca)
+    na_cpu_carregado = getattr(reord, "dispositivo", None) == "cpu" and getattr(reord, "_ce", None) is not None
+    t0 = time.monotonic()
     try:
         ordem = combinar(query, [h["path"] for h in densos], lexicos, limite=limit,
                          reordenador=reord, texto_de=texto_de,
-                         profundidade_rerank=int(getattr(cfg, "busca_profundidade_rerank", 20)),
+                         profundidade_rerank=profundidade,
                          pontos_lexicos=[s for _, s in pontuados],
                          razao_dominante=float(getattr(cfg, "busca_razao_lexico_dominante", 1.5)) or None)
     except Exception as e:  # noqa: BLE001
         logger.warning("reordenacao falhou, busca caiu para densa: %s", e)
         return None
+    prazo = float(getattr(cfg, "busca_reordenador_prazo_s", 5.0) or 0)
+    gasto = time.monotonic() - t0
+    if na_cpu_carregado and prazo > 0 and gasto > prazo:
+        # Esta busca ja saiu reordenada; as proximas voltam a densa ate o processo
+        # reiniciar, em vez de cada uma levar o mesmo tempo.
+        motivo = (f"na CPU uma busca levou {gasto:.1f} s (limite busca_reordenador_prazo_s = "
+                  f"{prazo:g} s); busca densa ate o daemon reiniciar")
+        logger.warning("reordenador desligado: %s", motivo)
+        with _trava:
+            _estado["reordenador"] = None
+            _estado["reordenador_desligado"] = motivo
+            _estado["motivo_sem_reordenador"] = motivo
 
     saida = []
     for rel in ordem:
