@@ -257,6 +257,21 @@ def _is_out_of_memory(exc: BaseException) -> bool:
     return any(tag in text for tag in ("cuda", "gpu", "hip", "mps", "device"))
 
 
+#: Serializa todo trabalho de torch na GPU da Apple (MPS) neste processo. Um Mac
+#: caiu tres vezes com falha de Metal dentro do PyTorch, e o daemon roda agenda,
+#: buscas do MCP e reindex em threads diferentes: duas chamadas simultaneas no
+#: MPS sao a hipotese principal (nao medida). CPU e CUDA nao passam por aqui.
+_TRAVA_MPS = threading.Lock()
+
+
+def _com_trava(dispositivo, fn, *a, **k):
+    """Chama `fn(*a, **k)`; com dispositivo "mps", segurando `_TRAVA_MPS`."""
+    if str(dispositivo or "").lower() == "mps":
+        with _TRAVA_MPS:
+            return fn(*a, **k)
+    return fn(*a, **k)
+
+
 class EmbedderSentenceTransformer:
     """Embedder do BGE sobre sentence-transformers, sem depender do ChromaDB.
 
@@ -321,7 +336,8 @@ class EmbedderSentenceTransformer:
         # path that is about to run a transformer.
         if self.max_seq_length and getattr(self._model, "max_seq_length", None) != self.max_seq_length:
             self._model.max_seq_length = self.max_seq_length
-        vectors = self._model.encode(
+        vectors = _com_trava(
+            self.device, self._model.encode,
             documents,
             convert_to_numpy=True,
             normalize_embeddings=self.normalize_embeddings,
@@ -355,7 +371,7 @@ class EmbedderSentenceTransformer:
                 "until it restarts. Lower embed_batch_size or embed_max_seq_length, "
                 "or free the accelerator, to avoid this.", self.device, e,
             )
-            self._model.to("cpu")
+            _com_trava(self.device, self._model.to, "cpu")
             self.device = "cpu"
             try:
                 import torch

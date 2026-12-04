@@ -196,3 +196,74 @@ def test_restaurar_guarda_a_edicao_que_nenhuma_varredura_viu(vault):
     historico_vault.restaurar(vault, "Fixes/a.md", 1)
     textos = [historico_vault.abrir(vault.cfg).texto("Fixes/a.md", n) for n in (1, 2, 3)]
     assert "edicao que ninguem fotografou\n" in textos
+
+
+# ── o historico sai da pasta sincronizada ───────────────────────────────────
+
+
+def test_historico_de_vault_na_nuvem_mora_na_pasta_de_estado(tmp_path):
+    from delegation_core import config as config_mod
+
+    nuvem = config_mod.Config(vault_path=str(tmp_path / "OneDrive - Empresa" / "vault"))
+    local = config_mod.Config(vault_path=str(tmp_path / "vault"))
+    fixo = config_mod.Config(vault_path=str(tmp_path / "OneDrive - Empresa" / "vault"),
+                             historico_dir=str(tmp_path / "meu-historico"))
+    assert nuvem.historico_path == config_mod.CONFIG_DIR / "historico"
+    assert local.historico_path == tmp_path / "vault" / ".historico"
+    assert fixo.historico_path == tmp_path / "meu-historico"
+
+
+def _historico_antigo(raiz_vault):
+    from delegation_core.historico import Historico
+
+    h = Historico(raiz_vault / ".historico")
+    h.registrar("Decisions/sumiu.md", "a decisao que a nuvem perdeu\n")
+    h.registrar("Decisions/sumiu.md", "a decisao, revista\n")
+    h.registrar("Fixes/a.md", "versao original\n")
+    h.fechar()
+    return sorted(p.relative_to(raiz_vault / ".historico")
+                  for p in (raiz_vault / ".historico" / "objetos").rglob("*") if p.is_file())
+
+
+def test_abrir_traz_as_versoes_da_pasta_antiga_e_nao_apaga_nada(vault, tmp_path):
+    blobs = _historico_antigo(vault.cfg.vault)
+    nova = tmp_path / "estado" / "historico"
+    vault.cfg.historico_path = nova
+    h = historico_vault.abrir(vault.cfg)
+    assert h.texto("Decisions/sumiu.md") == "a decisao, revista\n"
+    assert h.texto("Decisions/sumiu.md", 2) == "a decisao que a nuvem perdeu\n"
+    assert all((vault.cfg.vault / ".historico" / b).exists() for b in blobs)
+    marca = json.loads((nova / "trazido-da-pasta-antiga.json").read_text())
+    assert marca["blobs_copiados"] == len(blobs) and marca["banco"] == "copiado"
+
+
+def test_banco_danificado_fica_guardado_e_os_blobs_vem_mesmo_assim(vault, tmp_path):
+    blobs = _historico_antigo(vault.cfg.vault)
+    for f in (vault.cfg.vault / ".historico").glob("versoes.sqlite3*"):
+        f.unlink()
+    (vault.cfg.vault / ".historico" / "versoes.sqlite3").write_bytes(b"isto nao e um banco" * 100)
+    nova = tmp_path / "estado" / "historico"
+    vault.cfg.historico_path = nova
+    h = historico_vault.abrir(vault.cfg)
+    assert h.estatisticas()["versoes"] == 0
+    assert sorted(p.relative_to(nova) for p in (nova / "objetos").rglob("*") if p.is_file()) == blobs
+    assert (nova / "banco-da-pasta-antiga" / "versoes.sqlite3").read_bytes().startswith(b"isto nao")
+    assert json.loads((nova / "trazido-da-pasta-antiga.json").read_text())["banco"].startswith("danificado")
+
+
+def test_copia_da_pasta_antiga_para_no_prazo_e_deixa_o_resto_para_depois(vault, tmp_path, monkeypatch):
+    """Cada blob so na nuvem esperava 5 s, sem limite para a abertura inteira."""
+    import time as _t
+    from delegation_core import extractor
+
+    blobs = _historico_antigo(vault.cfg.vault)
+    monkeypatch.setattr(extractor, "materialize_if_dataless", lambda arq, timeout=5.0: (_t.sleep(0.05), True)[1])
+    nova = tmp_path / "estado" / "historico"
+    t0 = _t.monotonic()
+    r = historico_vault.trazer_da_pasta_antiga(vault.cfg.vault / ".historico", nova, prazo_s=0.01)
+    assert _t.monotonic() - t0 < 1.0
+    assert r["blobs_copiados"] + r["blobs_nao_copiados"] == len(blobs) and r["blobs_nao_copiados"] >= 1
+    # a abertura seguinte, sem pressa, termina o servico
+    monkeypatch.setattr(extractor, "materialize_if_dataless", lambda arq, timeout=5.0: True)
+    r2 = historico_vault.trazer_da_pasta_antiga(vault.cfg.vault / ".historico", nova)
+    assert r2["blobs_nao_copiados"] == 0 and r2["blobs_copiados"] + r2["blobs_que_ja_havia"] == len(blobs)

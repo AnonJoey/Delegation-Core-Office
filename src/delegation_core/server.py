@@ -115,6 +115,7 @@ from . import session as _session
 from . import windows as _windows
 from . import calibracao
 from . import erros
+from . import fonte_ausente
 from . import historico_vault
 from . import busca_hibrida
 from . import referencias_vault
@@ -476,6 +477,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
         return json.dumps(empty)
     if "error" in hits[0]:
         return json.dumps(hits[0])
+    # fonte que sumiu do disco (arquivo ingerido apagado, nota que a nuvem
+    # tirou) vai para o fim, marcada: o texto fica, mas nao passa na frente
+    hits = fonte_ausente.presentes_primeiro(_vault.cfg.vault, hits)
 
     top_sim    = max(h["similarity"] for h in hits)
     confidence = _confidence(top_sim, _vault.cfg.bge_model)
@@ -1453,20 +1457,27 @@ def run_maintenance_bg() -> str:
 
 
 @mcp.tool()
-def vault_reindex_bg(force: bool = False) -> str:
+def vault_reindex_bg(force: bool = False, accept_mass_removal: bool = False) -> str:
     """Rebuild the search index in the background. Returns a job_id immediately.
     force=False (default): incremental — only reindexes notes changed since last run.
     force=True: full reindex of every note.
+    accept_mass_removal=True: also drop the notes that vanished from disk when too
+    many vanished at once. Held by default (alert sumico_retido): the index may be
+    the last copy of their text. Only with the person's yes.
     """
-    import functools
-    fn = functools.partial(_vault.reindex_vault, force=force)
+    # Os argumentos vao para o jobs.submit, nao para um partial: a chave que
+    # junta pedidos iguais e feita deles, e com o partial um reindex com
+    # accept_mass_removal virava "o mesmo" que o incremental ja rodando e a
+    # aceitacao se perdia.
+    fn = _vault.reindex_vault
     mode = "full" if force else "incremental"
     # Keyed by mode, not by task name alone. A full reindex and an incremental
     # one are different jobs by two orders of magnitude — measured here as 642.3s
     # against 1.7s — and sharing a bucket made the median describe neither. This
     # function already knew which one it was launching: `mode` is computed on the
     # line above and returned to the caller. It just was not used for the bucket.
-    job_id = jobs.submit(f"vault_reindex:{mode}", fn)
+    job_id = jobs.submit(f"vault_reindex:{mode}", fn, force=force,
+                         **({"aceitar_sumico": True} if accept_mass_removal else {}))
     return json.dumps({"job_id": job_id, "status": _estado_job(job_id), "mode": mode,
                        "message": f"{mode.capitalize()} reindex started. Call task_status(job_id) to check progress."})
 

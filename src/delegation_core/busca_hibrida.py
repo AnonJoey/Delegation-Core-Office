@@ -274,9 +274,40 @@ def buscar_externo_lexico(vault, consulta: str, limite: int = 30) -> list[tuple[
 
 
 def _modelo_no_cache(modelo: str) -> bool:
+    """O modelo inteiro esta no cache: a configuracao E os pesos.
+
+    So o config.json nao basta: o download em segundo plano do update grava ele
+    primeiro, e um download interrompido deixava o modelo "no cache" sem pesos,
+    a busca falhando a cada chamada e o update dizendo "ja estava".
+    """
     try:
         from huggingface_hub import try_to_load_from_cache
-        return isinstance(try_to_load_from_cache(modelo, "config.json"), str)
+        if not isinstance(try_to_load_from_cache(modelo, "config.json"), str):
+            return False
+        return any(isinstance(try_to_load_from_cache(modelo, nome), str)
+                   for nome in ("model.safetensors", "pytorch_model.bin"))
+    except Exception:
+        return False
+
+
+def vai_usar_reordenador(cfg) -> bool:
+    """Se o `reordenador()` pode escolher um dispositivo nesta maquina (sem carregar nada).
+
+    Para decidir o download: em `auto`, com CUDA (a memoria livre muda ate a
+    busca, entao nao e ela que decide aqui) ou com a GPU da Apple.
+    """
+    if not getattr(cfg, "busca_hibrida", True) or not getattr(cfg, "busca_reordenar", True):
+        return False
+    disp = getattr(cfg, "busca_reordenador_dispositivo", "auto") or "auto"
+    if disp != "auto":
+        return True
+    return _tem_cuda() or _mps_disponivel()
+
+
+def _tem_cuda() -> bool:
+    try:
+        import torch
+        return bool(torch.cuda.is_available())
     except Exception:
         return False
 
@@ -292,6 +323,60 @@ def _gpu_livre_mb() -> int:
         return 0
 
 
+def _mps_disponivel() -> bool:
+    """GPU da Apple (memoria unificada). Sem torch, ou fora de um Mac com chip da Apple, False."""
+    try:
+        import torch
+        return bool(hasattr(torch.backends, "mps") and torch.backends.mps.is_available())
+    except Exception:
+        return False
+
+
+def baixar_reordenador(cfg) -> str:
+    """Baixa o modelo do reordenador para o cache local, fora de qualquer busca.
+
+    Devolve "desligado", "ja estava", "baixado" ou "falhou: ..."; nunca levanta.
+    """
+    try:
+        if not getattr(cfg, "busca_reordenar", True):
+            return "desligado"
+        from .ranqueamento.rerank import MODELO_PADRAO
+        modelo = getattr(cfg, "busca_reordenador_modelo", "") or MODELO_PADRAO
+        if _modelo_no_cache(modelo):
+            return "ja estava"
+        from huggingface_hub import snapshot_download
+        snapshot_download(repo_id=modelo)
+        return "baixado"
+    except Exception as e:
+        return f"falhou: {type(e).__name__}: {e}"
+
+
+#: Quando o reordenador vai para a CPU por escolha nossa (Mac com chip da Apple),
+#: ele le menos: 10 candidatos de 1.000 caracteres. Medido na CPU de um PC em
+#: 04/12/2026: 30 x 2.000 = 8,7 s por busca, 15 x 1.000 = 2,2 s, 10 x 800 = 1,1 s.
+#: A perda de qualidade dessa reducao nao foi medida.
+PROFUNDIDADE_CPU = 10
+CARACTERES_CPU = 1000
+
+
+class _Cronometrado:
+    """Repassa ao reordenador e soma o tempo gasto em `pontuar`."""
+
+    def __init__(self, reord):
+        self._reord = reord
+        self.gasto = 0.0
+
+    def pontuar(self, consulta, textos):
+        t0 = time.monotonic()
+        try:
+            return self._reord.pontuar(consulta, textos)
+        finally:
+            self.gasto += time.monotonic() - t0
+
+    def __getattr__(self, nome):
+        return getattr(self._reord, nome)
+
+
 def reordenador(cfg):
     """O reordenador, carregado uma vez, ou None com o motivo em `_estado`."""
     from .ranqueamento import CrossEncoderReordenador
@@ -300,6 +385,9 @@ def reordenador(cfg):
     with _trava:
         if _estado["reordenador"] is not None:
             return _estado["reordenador"]
+        if _estado.get("reordenador_desligado"):
+            _estado["motivo_sem_reordenador"] = _estado["reordenador_desligado"]
+            return None
     if not getattr(cfg, "busca_reordenar", True):
         _estado["motivo_sem_reordenador"] = "busca_reordenar=false"
         return None
@@ -309,13 +397,29 @@ def reordenador(cfg):
         return None
     disp = getattr(cfg, "busca_reordenador_dispositivo", "auto") or "auto"
     if disp == "auto":
+        # O "auto" so olhava a CUDA. Num Mac com chip da Apple o reordenador
+        # nunca carregava, a busca ficava densa (R@1 0,433 contra 0,717 com ele)
+        # e transcricao bruta passava na frente da nota curada. Na GPU da Apple
+        # (MPS), porem, um Mac caiu tres vezes em menos de um dia (03 e 04/12/2026)
+        # com falha de Metal dentro do PyTorch, e a queda leva o daemon inteiro.
+        # Entao no Mac o reordenador roda na CPU: busca mais lenta, daemon de pe.
         if _gpu_livre_mb() >= 1500:
             disp = "cuda"
+        elif _mps_disponivel():
+            disp = "cpu_reduzido"
         else:
             _estado["motivo_sem_reordenador"] = "sem 1,5 GB livres na GPU (em CPU custa 5,8 s por busca)"
             return None
-    r = CrossEncoderReordenador(modelo=modelo, dispositivo=disp,
-                                max_caracteres=int(getattr(cfg, "busca_caracteres_rerank", 2000)))
+    if disp == "mps":
+        # pedido explicito de MPS tambem vai para a CPU, pelo mesmo motivo
+        logger.warning("busca_reordenador_dispositivo=mps ignorado: a GPU da Apple derrubou o daemon; usando cpu")
+        disp = "cpu_reduzido"
+    caracteres = int(getattr(cfg, "busca_caracteres_rerank", 2000))
+    profundidade = None
+    if disp == "cpu_reduzido":
+        disp, caracteres, profundidade = "cpu", min(caracteres, CARACTERES_CPU), PROFUNDIDADE_CPU
+    r = CrossEncoderReordenador(modelo=modelo, dispositivo=disp, max_caracteres=caracteres)
+    r.profundidade_max = profundidade
     with _trava:
         _estado["reordenador"] = r
         _estado["motivo_sem_reordenador"] = ""
@@ -383,15 +487,43 @@ def buscar(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars:
                 textos[rel] = por_caminho.get(rel, {}).get("snippet", "")
         return textos[rel]
 
+    profundidade = int(getattr(cfg, "busca_profundidade_rerank", 20))
+    if getattr(reord, "profundidade_max", None):
+        profundidade = min(profundidade, int(reord.profundidade_max))
+    # guarda da CPU: so conta quando o modelo ja estava carregado (a carga nao e a
+    # busca), e so o tempo da pontuacao: ler as notas do disco fica de fora, porque
+    # uma nota que a nuvem demora a entregar nao e culpa do reordenador
+    na_cpu_carregado = getattr(reord, "dispositivo", None) == "cpu" and getattr(reord, "_ce", None) is not None
+    cronometro = _Cronometrado(reord)
     try:
         ordem = combinar(query, [h["path"] for h in densos], lexicos, limite=limit,
-                         reordenador=reord, texto_de=texto_de,
-                         profundidade_rerank=int(getattr(cfg, "busca_profundidade_rerank", 20)),
+                         reordenador=cronometro, texto_de=texto_de,
+                         profundidade_rerank=profundidade,
                          pontos_lexicos=[s for _, s in pontuados],
                          razao_dominante=float(getattr(cfg, "busca_razao_lexico_dominante", 1.5)) or None)
     except Exception as e:  # noqa: BLE001
         logger.warning("reordenacao falhou, busca caiu para densa: %s", e)
         return None
+    prazo = float(getattr(cfg, "busca_reordenador_prazo_s", 5.0) or 0)
+    gasto = cronometro.gasto
+    # So no perfil reduzido (CPU por escolha nossa): quem pediu `cpu` aceitou o
+    # custo. E so com duas buscas lentas seguidas: uma busca lenta pode ser a
+    # maquina ocupada com outra coisa (um reindex, duas sessoes buscando juntas).
+    reduzido = bool(getattr(reord, "profundidade_max", None))
+    lenta = na_cpu_carregado and reduzido and prazo > 0 and gasto > prazo
+    with _trava:
+        _estado["buscas_lentas_seguidas"] = (_estado.get("buscas_lentas_seguidas", 0) + 1) if lenta else 0
+        seguidas = _estado["buscas_lentas_seguidas"]
+    if lenta and seguidas >= 2:
+        # Esta busca ja saiu reordenada; as proximas voltam a densa ate o processo
+        # reiniciar, em vez de cada uma levar o mesmo tempo.
+        motivo = (f"na CPU duas buscas seguidas passaram do limite, a ultima com {gasto:.1f} s "
+                  f"(busca_reordenador_prazo_s = {prazo:g} s); busca densa ate o daemon reiniciar")
+        logger.warning("reordenador desligado: %s", motivo)
+        with _trava:
+            _estado["reordenador"] = None
+            _estado["reordenador_desligado"] = motivo
+            _estado["motivo_sem_reordenador"] = motivo
 
     saida = []
     for rel in ordem:

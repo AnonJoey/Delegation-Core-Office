@@ -153,9 +153,17 @@ def _integridade_do_banco_do_historico(raiz: Path) -> tuple[bool, str]:
 def check_historico(cfg) -> dict:
     if not getattr(cfg, "historico_enabled", True):
         return {"check": "note_history", "status": "skip", "detail": "historico_enabled=false"}
-    raiz = Path(cfg.vault) / ".historico"
+    from .config import em_pasta_sincronizada, pasta_antiga_do_historico as pasta_antiga, raiz_do_historico
+
+    raiz = raiz_do_historico(cfg)
     if not raiz.is_dir():
         return {"check": "note_history", "status": "ok", "detail": "no snapshot yet (first one runs on the next pass)"}
+    if em_pasta_sincronizada(raiz):
+        return {"check": "note_history", "status": "warn",
+                "detail": f"the note history lives in a synced folder ({raiz})",
+                "fix": ("a sync client copying versoes.sqlite3 and its -wal mid-write corrupts it. Leave "
+                        "historico_dir empty (it then goes to ~/.delegation_core/historico) or point it at "
+                        "a local folder")}
     t0 = time.monotonic()
     disco = sum(f.stat().st_size for f in (raiz / "objetos").rglob("*") if f.is_file()) if (raiz / "objetos").is_dir() else 0
     mb = disco / 1e6
@@ -174,6 +182,10 @@ def check_historico(cfg) -> dict:
                         "damages it. The blobs in .historico/objetos are safe to sync")}
     status = "warn" if mb > 1000 else "ok"
     r = {"check": "note_history", "status": status, "detail": f"{mb:.0f} MB of note versions, database integrity ok"}
+    antiga = pasta_antiga(cfg)
+    if antiga is not None:
+        r["detail"] += (f"; an older copy is still at {antiga} (its versions were copied here on first open, "
+                        "see trazido-da-pasta-antiga.json; removing it is your call)")
     if status == "warn":
         r["fix"] = "schedule_run('podar-historico') keeps the newest 50 versions per note"
     r["detail"] += f" (measured in {time.monotonic() - t0:.1f} s)"

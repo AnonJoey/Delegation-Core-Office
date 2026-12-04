@@ -186,9 +186,20 @@ class Config:
     budget_mode: str = "normal"
 
     # ── historico das notas (historico_vault.py) ─────────────────────────────
-    # Guarda cada versao de nota por conteudo em <vault>/.historico, antes e
-    # depois de relink, manutencao e rename. false desliga sem deixar rastro.
+    # Guarda cada versao de nota por conteudo, antes e depois de relink,
+    # manutencao e rename, e de hora em hora. false desliga sem deixar rastro.
+    # Mora em <vault>/.historico, menos com o vault numa pasta sincronizada
+    # (OneDrive, Dropbox, iCloud...): ai vai para a pasta de estado, como o
+    # indice (ver `historico_path`). `historico_dir` fixa outro lugar.
     historico_enabled: bool = True
+    historico_dir: str = ""
+
+    # ── reindex: limpeza retida quando notas demais somem de uma vez (sumico.py)
+    # O reindex so apaga do indice os trechos de notas sumidas quando sao menos
+    # que `reindex_sumico_minimo` notas OU menos que `reindex_sumico_fracao` do
+    # que o indice tem. Acima disso segura, registra e o vigia alerta.
+    reindex_sumico_minimo: int = 50
+    reindex_sumico_fracao: float = 0.10
 
     # ── busca hibrida (busca_hibrida.py) ─────────────────────────────────────
     # Lexico BM25 + denso fundidos por RRF e reordenados por cross-encoder,
@@ -200,6 +211,10 @@ class Config:
     busca_reordenador_dispositivo: str = "auto"
     busca_profundidade_rerank: int = 20
     busca_caracteres_rerank: int = 2000
+    # Reordenador na CPU: uma busca que passe disto desliga o reordenador ate o
+    # processo reiniciar (0 desliga a guarda). Num Mac virtual da CI, 30
+    # candidatos de 2.000 caracteres levaram 58 s por busca na CPU (04/12/2026).
+    busca_reordenador_prazo_s: float = 5.0
     # O primeiro lexico vai para o topo quando seu BM25 for >= 1,5x o segundo:
     # acerto exato (frase copiada, identificador) que o reordenador desmontava.
     # Validado em amostra nova: frase R@1 0,300 -> 0,483, parafrase inalterada.
@@ -664,6 +679,25 @@ class Config:
         return novo
 
     @property
+    def historico_path(self) -> Path:
+        """Pasta do historico de versoes das notas.
+
+        Com o vault numa pasta sincronizada, fica na pasta de estado desta
+        maquina. O banco `versoes.sqlite3` e estado por maquina: um cliente de
+        nuvem que copia o arquivo e o `-wal` no meio da escrita o corrompe. Num
+        Mac com o vault no OneDrive isso aconteceu em 03/12/2026, e o banco foi
+        recriado vazio. Fora da nuvem, o historico tambem vira a copia local das
+        notas que a nuvem perder. Quem ja tinha historico dentro do vault tem as
+        versoes trazidas na primeira abertura (`historico_vault.abrir`), e a
+        pasta antiga fica onde esta.
+        """
+        if str(self.historico_dir or "").strip():
+            return Path(self.historico_dir).expanduser()
+        if em_pasta_sincronizada(self.vault):
+            return Path(CONFIG_DIR) / "historico"
+        return self.vault / ".historico"
+
+    @property
     def index_dir(self) -> Path:
         """A pasta do indice que esta em uso, qualquer que seja o backend."""
         return self.sqlite_path if self.usa_sqlite else self.chroma_path
@@ -911,6 +945,26 @@ _MARCAS_DE_NUVEM = (
 def em_pasta_sincronizada(caminho: Path) -> bool:
     partes = [p.lower() for p in Path(caminho).expanduser().parts]
     return any(marca in parte for parte in partes for marca in _MARCAS_DE_NUVEM)
+
+
+def raiz_do_historico(cfg) -> Path:
+    """Onde o historico deste vault mora (`Config.historico_path`).
+
+    Mora aqui, e nao em `historico_vault`, porque o doctor tambem precisa
+    saber, e `historico_vault` importa o vault, que importa o doctor."""
+    caminho = getattr(cfg, "historico_path", None)
+    return Path(caminho) if caminho else Path(cfg.vault) / ".historico"
+
+
+def pasta_antiga_do_historico(cfg) -> Path | None:
+    """A `.historico` de dentro do vault, quando o historico mora em outro lugar e ela existe."""
+    antiga = Path(cfg.vault) / ".historico"
+    try:
+        if raiz_do_historico(cfg).resolve() == antiga.resolve():
+            return None
+    except OSError:
+        return None
+    return antiga if antiga.is_dir() else None
 
 
 def caminho_local_do_indice() -> Path:

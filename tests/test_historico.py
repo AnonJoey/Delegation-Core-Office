@@ -140,7 +140,7 @@ def test_podar_mantem_as_mais_novas_e_apaga_blob_orfao(h):
     for i in range(5):
         h.registrar("a.md", f"versao {i}")
     r = h.podar(manter_por_nota=2)
-    assert r == {"versoes_apagadas": 3, "blobs_apagados": 3}
+    assert r == {"versoes_apagadas": 3, "blobs_apagados": 3, "blobs_sem_versao_mantidos": 0}
     assert [h.texto("a.md", n) for n in (1, 2)] == ["versao 4", "versao 3"]
 
 
@@ -150,6 +150,28 @@ def test_podar_nao_apaga_blob_compartilhado(h):
     h.registrar("b.md", "comum")
     h.podar(manter_por_nota=1)
     assert h.texto("b.md") == "comum"
+
+
+def test_podar_nao_apaga_blob_que_o_banco_nao_cita(tmp_path):
+    """Banco recriado vazio: as versoes antigas ficam no disco e a poda nao as toca."""
+    raiz = tmp_path / "hist"
+    velho = Historico(raiz)
+    for i in range(3):
+        velho.registrar("perdida.md", f"conteudo que so existe aqui {i}")
+    velho.fechar()
+    blobs_antes = sorted(p for p in (raiz / "objetos").rglob("*") if p.is_file())
+    assert len(blobs_antes) == 3
+    for f in raiz.glob("versoes.sqlite3*"):
+        f.unlink()
+    novo = Historico(raiz)
+    try:
+        novo.registrar("viva.md", "a")
+        novo.registrar("viva.md", "b")
+        r = novo.podar(manter_por_nota=1)
+        assert r == {"versoes_apagadas": 1, "blobs_apagados": 1, "blobs_sem_versao_mantidos": 3}
+        assert all(p.exists() for p in blobs_antes)
+    finally:
+        novo.fechar()
 
 
 def test_estatisticas(h):

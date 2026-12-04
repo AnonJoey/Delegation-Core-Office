@@ -47,7 +47,13 @@ TAREFAS_PADRAO = [
     {"nome": "sonho-noturno", "cron": "23 3 * * *", "acao": "sonho", "argumentos": {"dias": 1}},
     {"nome": "boletim-diario", "cron": "13 7 * * *", "acao": "boletim", "argumentos": {"horas": 24}},
     {"nome": "digestao-noturna", "cron": "37 2 * * *", "acao": "digestao", "argumentos": {"maximo": 5}},
+    # A noturna sozinha levava meses para esvaziar uma fila de mil transcricoes. Esta anda de hora
+    # em hora com lote pequeno e prazo, e sai logo quando nao ha pendente.
+    {"nome": "digestao-continua", "cron": "27 * * * *", "acao": "digestao",
+     "argumentos": {"maximo": 6, "prazo_s": 900, "em_segundo_plano": True}},
     {"nome": "fatos-noturno", "cron": "47 4 * * *", "acao": "fatos", "argumentos": {"maximo": 40}},
+    {"nome": "baixar-notas-da-nuvem", "cron": "*/30 * * * *", "acao": "baixar_nuvem",
+     "argumentos": {"maximo": 200}},
 ]
 
 SENTINELAS = ("no_auto_reindex",)
@@ -163,6 +169,69 @@ def regra_disco(ctx) -> list[Disparo]:
     return []
 
 
+def regra_sumico_retido(ctx) -> list[Disparo]:
+    """O reindex segurou a limpeza do indice porque notas demais sumiram do disco (sumico.py)."""
+    from . import sumico
+
+    e = sumico.ler()
+    if not e:
+        return []
+    return [Disparo("vault", (
+        f"{e.get('notas_sumidas', 0)} notas sumiram do disco de uma vez (de "
+        f"{e.get('notas_no_indice', 0)} no indice) e a limpeza do indice foi retida. Confira a "
+        "lixeira e a copia local da nuvem, e o historico (delegation-core recover-notes), antes de "
+        "soltar com delegation-core reindex --accept-mass-removal"), e)]
+
+
+def regra_notas_recuperadas(ctx) -> list[Disparo]:
+    """O resgate automatico do update gravou notas do historico numa pasta fora do vault."""
+    from . import resgate_automatico
+
+    from datetime import date, timedelta
+
+    m = resgate_automatico.ler_marcador()
+    if not m or not m.get("gravadas"):
+        return []
+    try:
+        # o aviso vale por uma semana depois da rodada que gravou: sem isto ele
+        # ficava aberto para sempre, sem jeito de a pessoa dar por visto
+        if date.fromisoformat(str(m.get("data"))) < date.today() - timedelta(days=7):
+            return []
+    except ValueError:
+        pass
+    return [Disparo("vault", (
+        f"{m['gravadas']} notas que tinham sumido do vault foram recuperadas do historico em "
+        f"{m.get('destino')}. Confira e copie de volta as que quiser; nada foi mexido no vault"), m)]
+
+
+_SO_NA_NUVEM = 0x40000000  # SF_DATALESS do macOS
+
+
+def regra_notas_so_na_nuvem(ctx) -> list[Disparo]:
+    """Notas que o cliente de nuvem deixou so na nuvem (macOS, SF_DATALESS).
+
+    Sob o launchd o daemon nao consegue baixar o conteudo delas: a checagem de
+    saude as perde de vista e o reindex nao as le. So le o flag do `stat`, sem
+    abrir arquivo, entao custa uma chamada por nota.
+    """
+    from .listagem_vault import notas_do_vault
+
+    raiz = Path(ctx.cfg.vault)
+    so_na_nuvem = []
+    for rel in notas_do_vault(ctx.cfg):
+        try:
+            if getattr((raiz / rel).stat(), "st_flags", 0) & _SO_NA_NUVEM:
+                so_na_nuvem.append(rel)
+        except OSError:
+            continue
+    if not so_na_nuvem:
+        return []
+    return [Disparo("vault", (
+        f"{len(so_na_nuvem)} notas estao so na nuvem, sem copia neste disco. Marque a pasta do vault "
+        "como 'Sempre manter neste dispositivo' no cliente de nuvem"),
+        {"notas": len(so_na_nuvem), "exemplos": so_na_nuvem[:10]})]
+
+
 def regra_segredo_no_vault(ctx) -> list[Disparo]:
     """Nota mudada nos ultimos 2 dias com algo que parece segredo.
 
@@ -267,6 +336,12 @@ def regras_padrao() -> list[Regra]:
         Regra("processo_parado", regra_processo_parado, "info"),
         Regra("disco", regra_disco, "critico"),
         Regra("segredo_no_vault", regra_segredo_no_vault, "critico"),
+        Regra("sumico_retido", regra_sumico_retido, "critico",
+              descricao="o reindex segurou a limpeza: notas demais sumiram do disco de uma vez"),
+        Regra("notas_so_na_nuvem", regra_notas_so_na_nuvem, "aviso", para_s=1800,
+              descricao="notas que o cliente de nuvem deixou sem copia no disco"),
+        Regra("notas_recuperadas", regra_notas_recuperadas, "aviso",
+              descricao="o update recuperou do historico notas que o vault perdeu"),
         Regra("grafo_desatualizado", regra_grafo_desatualizado, "info",
               descricao="grafo de codigo varios commits atras do repositorio"),
     ]
@@ -367,7 +442,21 @@ class Vigia:
 
         def digestao(args):
             from . import digestao_vault
-            r = digestao_vault.digerir(self.vault, maximo=int(args.get("maximo", 5)))
+            extra = {"prazo_s": float(args["prazo_s"])} if args.get("prazo_s") is not None else {}
+            if args.get("em_segundo_plano"):
+                # A agenda roda uma tarefa por vez: uma digestao de 15 min segurava
+                # os alertas de 10 em 10 min. Numa thread propria ela nao segura
+                # nada; a trava do digerir impede duas ao mesmo tempo.
+                def fundo():
+                    try:
+                        r = digestao_vault.digerir(self.vault, maximo=int(args.get("maximo", 5)), **extra)
+                        logger.info("digestao em segundo plano: %s",
+                                    {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()})
+                    except Exception:  # noqa: BLE001 - a thread nao tem quem a ouca
+                        logger.exception("digestao em segundo plano falhou")
+                threading.Thread(target=fundo, name="digestao", daemon=True).start()
+                return {"em_segundo_plano": True}
+            r = digestao_vault.digerir(self.vault, maximo=int(args.get("maximo", 5)), **extra)
             saida = {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()}
             if r.get("falhas"):
                 # Sem isto a agenda so dizia "falhas: 5", noite apos noite, e o motivo se perdia.
@@ -378,9 +467,13 @@ class Vigia:
             from . import fatos_vault
             return fatos_vault.extrair_pendentes(self.vault, maximo=int(args.get("maximo", 40)))
 
+        def baixar_nuvem(args):
+            from . import notas_na_nuvem
+            return notas_na_nuvem.baixar(Path(self.cfg.vault), maximo=int(args.get("maximo", 200)))
+
         return {"historico": historico, "podar_historico": podar, "reindex": reindex,
                 "alertas": alertas, "lexico": lexico, "sonho": sonho, "boletim": boletim,
-                "digestao": digestao, "fatos": fatos}
+                "digestao": digestao, "fatos": fatos, "baixar_nuvem": baixar_nuvem}
 
     def rodar(self, nome: str, agora: datetime | None = None) -> dict:
         t = self.agenda.tarefas.get(nome)

@@ -1,0 +1,76 @@
+"""O reindex segura a limpeza do indice quando notas demais somem do disco de uma vez.
+
+Num vault no OneDrive, as notas anteriores a uma data sumiram do disco, e o
+reindex seguinte apagou os trechos delas do indice: a ultima copia do texto.
+Uma nota apagada de proposito continua saindo do indice como antes.
+"""
+from __future__ import annotations
+
+import pytest
+
+from delegation_core import sumico, vault as vault_mod, vigia
+from delegation_core.config import Config
+from delegation_core.vault import VaultManager
+
+from tests.test_reindex_por_conteudo import _Embedder
+
+
+@pytest.fixture
+def vm(tmp_path, monkeypatch):
+    raiz = tmp_path / "v"
+    (raiz / "Decisions").mkdir(parents=True)
+    for i in range(20):
+        (raiz / "Decisions" / f"d{i:02d}.md").write_text(
+            f"---\ntitle: Decisao {i}\n---\nconteudo da decisao numero {i}\n", encoding="utf-8")
+    cfg = Config(vault_path=str(raiz), vault_folders=["Decisions"], index_backend="sqlite",
+                 embed_device="cpu", reindex_sumico_minimo=5, reindex_sumico_fracao=0.2)
+    monkeypatch.setattr(vault_mod, "make_bge_embedding_function", lambda *a, **k: _Embedder())
+    v = VaultManager(cfg)
+    v.reindex_vault(force=True)
+    sumico.limpar()
+    yield v
+
+
+def _caminhos(v):
+    return {m["path"] for m in (v._paged_get(include=["metadatas"]).get("metadatas") or [])}
+
+
+def test_uma_nota_apagada_sai_do_indice_como_antes(vm):
+    (vm.cfg.vault / "Decisions" / "d00.md").unlink()
+    vm.reindex_vault()
+    assert "Decisions/d00.md" not in _caminhos(vm)
+    assert sumico.ler() is None
+
+
+def test_sumico_em_massa_fica_no_indice_e_vira_alerta(vm):
+    for i in range(10):
+        (vm.cfg.vault / "Decisions" / f"d{i:02d}.md").unlink()
+    vm.reindex_vault()
+    assert {f"Decisions/d{i:02d}.md" for i in range(10)} <= _caminhos(vm)
+    e = sumico.ler()
+    assert e["notas_sumidas"] == 10 and e["notas_no_indice"] == 20
+    disparos = vigia.regra_sumico_retido(None)
+    assert disparos and "10 notas sumiram" in disparos[0].mensagem
+
+
+def test_aceitar_solta_a_limpeza_e_apaga_o_aviso(vm):
+    for i in range(10):
+        (vm.cfg.vault / "Decisions" / f"d{i:02d}.md").unlink()
+    vm.reindex_vault()
+    vm.reindex_vault(aceitar_sumico=True)
+    assert not ({f"Decisions/d{i:02d}.md" for i in range(10)} & _caminhos(vm))
+    assert sumico.ler() is None and vigia.regra_sumico_retido(None) == []
+
+
+def test_notas_que_voltam_desfazem_o_aviso(vm, tmp_path):
+    guardadas = {}
+    for i in range(10):
+        p = vm.cfg.vault / "Decisions" / f"d{i:02d}.md"
+        guardadas[p] = p.read_text(encoding="utf-8")
+        p.unlink()
+    vm.reindex_vault()
+    assert sumico.ler() is not None
+    for p, texto in guardadas.items():
+        p.write_text(texto, encoding="utf-8")
+    vm.reindex_vault()
+    assert sumico.ler() is None

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 
 _BRUTA = re.compile(r"transcript|transcri[cç][aã]o", re.IGNORECASE)
@@ -177,7 +178,31 @@ def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
     return {"status": "ok", "path": rel}
 
 
-def digerir(vault, maximo: int = 5, perguntar=None) -> dict:
+def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None) -> dict:
+    """Resume ate `maximo` transcricoes pendentes. Uma digestao por vez nesta maquina.
+
+    A trava e de arquivo, nao de thread: a tarefa horaria, a ferramenta MCP
+    `digest_transcripts` e um laco externo podem chamar ao mesmo tempo, cada um
+    calculava a mesma fila e a mesma transcricao ganhava duas notas de resumo.
+    Quem chega com outra em andamento volta na hora com `em_andamento`.
+    """
+    from . import config
+    from .locking import TravaIndisponivel, arquivo_travado
+
+    # fora do vault (que pode estar numa pasta sincronizada) e pega a parte, para
+    # que uma TravaIndisponivel de dentro da digestao nao vire "em andamento"
+    trava = arquivo_travado(Path(config.CONFIG_DIR) / "digestao", espera=0)
+    try:
+        trava.__enter__()
+    except TravaIndisponivel:
+        return {"em_andamento": True, "feitos": [], "falhas": [], "vazias": []}
+    try:
+        return _digerir(vault, maximo, perguntar, prazo_s)
+    finally:
+        trava.__exit__(None, None, None)
+
+
+def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     from .digestao import resumir
     from .engine import perguntar_local
 
@@ -201,8 +226,12 @@ def digerir(vault, maximo: int = 5, perguntar=None) -> dict:
     # So feito e erro real gastam a cota de `maximo`. Nota sem o que resumir custa uma resposta
     # curta do modelo e fica lembrada; o teto de tentativas evita que uma fila toda de vazias
     # prenda a execucao.
+    # prazo_s para o laco entre uma transcricao e outra quando o tempo acaba; a que ja comecou termina.
+    fim = time.monotonic() + prazo_s if prazo_s is not None else None
     for tentativa, p in enumerate(fila):
         if len(feitos) + len(falhas) >= maximo or tentativa >= maximo * 5:
+            break
+        if fim is not None and time.monotonic() >= fim:
             break
         try:
             texto = p.read_text(encoding="utf-8", errors="ignore")
