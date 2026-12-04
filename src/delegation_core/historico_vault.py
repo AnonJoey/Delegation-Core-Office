@@ -37,17 +37,141 @@ def ligado(cfg) -> bool:
     return bool(getattr(cfg, "historico_enabled", True))
 
 
+def raiz(cfg) -> Path:
+    """Onde o historico deste vault mora (`Config.historico_path`)."""
+    caminho = getattr(cfg, "historico_path", None)
+    return Path(caminho) if caminho else Path(cfg.vault) / ".historico"
+
+
+def pasta_antiga(cfg) -> Path | None:
+    """A `.historico` de dentro do vault, quando o historico mora em outro lugar e ela existe."""
+    antiga = Path(cfg.vault) / ".historico"
+    try:
+        if raiz(cfg).resolve() == antiga.resolve():
+            return None
+    except OSError:
+        return None
+    return antiga if antiga.is_dir() else None
+
+
+def _integro(banco: Path) -> bool:
+    import sqlite3
+
+    try:
+        con = sqlite3.connect(f"file:{banco}?mode=ro", uri=True, timeout=5)
+        try:
+            return con.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return False
+
+
+def trazer_da_pasta_antiga(antiga: Path, nova: Path) -> dict:
+    """Copia as versoes de `antiga` (dentro do vault) para `nova`. Nunca apaga nada em `antiga`.
+
+    - Blob e endereçado pelo conteudo: copia o que falta, e copiar de novo nao
+      muda nada. Blob que a nuvem deixou so na nuvem e nao baixou fica contado
+      em `blobs_nao_copiados`, e a proxima abertura tenta de novo.
+    - Banco integro vem pela API de backup do SQLite, que le um retrato
+      consistente mesmo com `-wal` ao lado. Banco danificado nao e usado: os
+      arquivos vao para `nova/banco-da-pasta-antiga/`, para um `.recover` a mao,
+      e o banco novo nasce vazio. Os blobs continuam todos la, e o resgate
+      (`recover-notes`) os le sem o banco.
+    """
+    import shutil
+    import sqlite3
+
+    from .extractor import materialize_if_dataless
+
+    nova.mkdir(parents=True, exist_ok=True)
+    (nova / "objetos").mkdir(exist_ok=True)
+    copiados = ja_havia = falhas = 0
+    objetos = antiga / "objetos"
+    for sub in (sorted(objetos.iterdir()) if objetos.is_dir() else ()):
+        if not sub.is_dir():
+            continue
+        for arq in sub.iterdir():
+            if arq.name.endswith(".tmp"):
+                continue
+            destino = nova / "objetos" / sub.name / arq.name
+            if destino.exists():
+                ja_havia += 1
+                continue
+            try:
+                if not materialize_if_dataless(arq, timeout=5.0):
+                    raise OSError("so na nuvem")
+                destino.parent.mkdir(exist_ok=True)
+                tmp = destino.with_name(destino.name + ".tmp")
+                shutil.copyfile(arq, tmp)
+                tmp.replace(destino)
+                copiados += 1
+            except OSError:
+                falhas += 1
+    banco_antigo = antiga / "versoes.sqlite3"
+    banco_novo = nova / "versoes.sqlite3"
+    banco = "nao havia"
+    if banco_antigo.is_file() and not banco_novo.exists():
+        if _integro(banco_antigo):
+            origem = sqlite3.connect(f"file:{banco_antigo}?mode=ro", uri=True, timeout=10)
+            destino = sqlite3.connect(str(banco_novo))
+            try:
+                origem.backup(destino)
+                banco = "copiado"
+            finally:
+                destino.close()
+                origem.close()
+        else:
+            guarda = nova / "banco-da-pasta-antiga"
+            guarda.mkdir(exist_ok=True)
+            for f in antiga.glob("versoes.sqlite3*"):
+                try:
+                    shutil.copyfile(f, guarda / f.name)
+                except OSError:
+                    pass
+            banco = "danificado, guardado em banco-da-pasta-antiga/"
+    r = {"de": str(antiga), "para": str(nova), "blobs_copiados": copiados,
+         "blobs_que_ja_havia": ja_havia, "blobs_nao_copiados": falhas, "banco": banco}
+    import json
+    (nova / "trazido-da-pasta-antiga.json").write_text(json.dumps(r, ensure_ascii=False, indent=2),
+                                                       encoding="utf-8")
+    logger.warning("historico: versoes trazidas de %s para %s: %s", antiga, nova, r)
+    return r
+
+
+def _precisa_trazer(antiga: Path, nova: Path) -> bool:
+    import json
+
+    marca = nova / "trazido-da-pasta-antiga.json"
+    if not marca.is_file():
+        return True
+    try:
+        return int(json.loads(marca.read_text(encoding="utf-8")).get("blobs_nao_copiados", 0)) > 0
+    except (OSError, ValueError, TypeError, AttributeError):
+        return True
+
+
 def abrir(cfg):
-    """O Historico deste vault, um por processo. None se desligado."""
+    """O Historico deste vault, um por processo. None se desligado.
+
+    Na primeira abertura com o historico fora do vault, traz as versoes da
+    `.historico` antiga de dentro dele (`trazer_da_pasta_antiga`).
+    """
     if not ligado(cfg):
         return None
     from .historico import Historico
 
-    raiz = Path(cfg.vault) / ".historico"
-    chave = str(raiz)
+    pasta = raiz(cfg)
+    chave = str(pasta)
     with _TRAVA:
         if chave not in _INSTANCIAS:
-            _INSTANCIAS[chave] = Historico(raiz)
+            antiga = pasta_antiga(cfg)
+            if antiga is not None and _precisa_trazer(antiga, pasta):
+                try:
+                    trazer_da_pasta_antiga(antiga, pasta)
+                except Exception as e:  # noqa: BLE001 - trazer e protecao, nao pode impedir abrir
+                    logger.warning("historico: nao trouxe as versoes de %s: %s", antiga, e)
+            _INSTANCIAS[chave] = Historico(pasta)
         return _INSTANCIAS[chave]
 
 

@@ -299,7 +299,10 @@ description = "Folders outside the vault whose `.md` files are valid targets of 
 
 # historico_vault.py
 [historico_enabled]
-description = "Keeps every version of each note, by content, in `<vault>/.historico`: captured hourly and around relink, maintenance, rename and restore. Enables `vault_note_history`, `vault_note_diff` and `vault_note_restore`."
+description = "Keeps every version of each note, by content: captured hourly and around relink, maintenance, rename and restore. Enables `vault_note_history`, `vault_note_diff` and `vault_note_restore`. Where it lives is `historico_dir`."
+
+[historico_dir]
+description = "Folder of the note history. Empty: `<vault>/.historico`, except when the vault sits in a cloud-synced folder (OneDrive, Dropbox, iCloud, Google Drive), where it goes to `~/.delegation_core/historico`, because a sync client copying `versoes.sqlite3` and its `-wal` mid-write corrupts it. On the first open there, the versions found in `<vault>/.historico` are copied over and the old folder is left in place."
 
 # vigia.py
 [agenda_enabled]

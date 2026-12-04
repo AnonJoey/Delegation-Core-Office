@@ -186,9 +186,13 @@ class Config:
     budget_mode: str = "normal"
 
     # ── historico das notas (historico_vault.py) ─────────────────────────────
-    # Guarda cada versao de nota por conteudo em <vault>/.historico, antes e
-    # depois de relink, manutencao e rename. false desliga sem deixar rastro.
+    # Guarda cada versao de nota por conteudo, antes e depois de relink,
+    # manutencao e rename, e de hora em hora. false desliga sem deixar rastro.
+    # Mora em <vault>/.historico, menos com o vault numa pasta sincronizada
+    # (OneDrive, Dropbox, iCloud...): ai vai para a pasta de estado, como o
+    # indice (ver `historico_path`). `historico_dir` fixa outro lugar.
     historico_enabled: bool = True
+    historico_dir: str = ""
 
     # ── busca hibrida (busca_hibrida.py) ─────────────────────────────────────
     # Lexico BM25 + denso fundidos por RRF e reordenados por cross-encoder,
@@ -662,6 +666,25 @@ class Config:
         if not (novo / "indice.db").exists() and (legado / "indice.db").exists():
             return legado
         return novo
+
+    @property
+    def historico_path(self) -> Path:
+        """Pasta do historico de versoes das notas.
+
+        Com o vault numa pasta sincronizada, fica na pasta de estado desta
+        maquina. O banco `versoes.sqlite3` e estado por maquina: um cliente de
+        nuvem que copia o arquivo e o `-wal` no meio da escrita o corrompe. Num
+        Mac com o vault no OneDrive isso aconteceu em 03/12/2026, e o banco foi
+        recriado vazio. Fora da nuvem, o historico tambem vira a copia local das
+        notas que a nuvem perder. Quem ja tinha historico dentro do vault tem as
+        versoes trazidas na primeira abertura (`historico_vault.abrir`), e a
+        pasta antiga fica onde esta.
+        """
+        if str(self.historico_dir or "").strip():
+            return Path(self.historico_dir).expanduser()
+        if em_pasta_sincronizada(self.vault):
+            return Path(CONFIG_DIR) / "historico"
+        return self.vault / ".historico"
 
     @property
     def index_dir(self) -> Path:
