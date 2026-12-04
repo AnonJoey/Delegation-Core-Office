@@ -228,3 +228,25 @@ def test_o_repo_nao_pode_ficar_atras_da_copia_instalada(hook):
     """
     fonte = HOOK.read_text(encoding="utf-8")
     assert "_SEGREDOS" in fonte and "def _redigir" in fonte
+
+
+def test_toda_forma_que_o_pacote_conhece_some_no_hook(hook):
+    """Deriva: cada amostra de `test_segredos.AMOSTRAS` tem de sumir aqui tambem.
+
+    Em 03/12/2026 a chave do Google passou pelo hook porque a lista dele era
+    outra, e o alerta do vigia (que usa a do pacote) a acusou depois de gravada.
+    """
+    caminho = Path(__file__).resolve().parent / "test_segredos.py"
+    spec = importlib.util.spec_from_file_location("_amostras_de_segredo", caminho)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for tipo, segredo in mod.AMOSTRAS.items():
+        texto, n = hook._redigir(f"colado na conversa: {segredo} fim")
+        assert segredo not in texto, f"{tipo} passou intacto pelo hook"
+        assert n >= 1, tipo
+
+
+def test_chave_do_google_numa_url(hook):
+    chave = "AIza" + "Sy" + "Q" * 33
+    texto, n = hook._redigir(f'<script src="https://maps.example/api/js?key={chave}&v=3"></script>')
+    assert chave not in texto and n == 1

@@ -324,6 +324,38 @@ _SEGREDOS = [
 ]
 
 
+_PADROES_DO_PACOTE: list = []
+
+
+def _padroes_do_pacote():
+    """`segredos/padroes.py`, carregado pelo caminho do arquivo.
+
+    A lista acima e o piso deste hook, mas o pacote tem a sua (`segredos`), que
+    o vigia usa para dar o alerta de segredo no vault. As duas andavam
+    separadas: em 03/12/2026 uma chave do Google entrou numa transcricao, o
+    vigia acusou, e este hook nao a tinha coberto porque a lista dele nao
+    conhecia o prefixo `AIza`. O arquivo do pacote so usa `re`, entao carregar
+    ele direto nao paga o import do resto do pacote. Se nao estiver ao lado
+    (hook copiado sozinho), fica o piso.
+    """
+    if not _PADROES_DO_PACOTE:
+        caminho = Path(__file__).resolve().parents[1] / "segredos" / "padroes.py"
+        mod = None
+        try:
+            import importlib.util
+
+            spec = importlib.util.spec_from_file_location("_padroes_de_segredo_do_hook", caminho)
+            if spec is not None and spec.loader is not None and caminho.is_file():
+                mod = importlib.util.module_from_spec(spec)
+                sys.modules[spec.name] = mod
+                spec.loader.exec_module(mod)
+        except Exception as e:  # noqa: BLE001 - o export nunca pode falhar por isto
+            sys.stderr.write(f"session_export: secret patterns of the package unavailable: {e}\n")
+            mod = None
+        _PADROES_DO_PACOTE.append(mod)
+    return _PADROES_DO_PACOTE[0]
+
+
 def _redigir(texto):
     """Strip credential-shaped strings. Returns the text and how many it removed.
 
@@ -331,11 +363,18 @@ def _redigir(texto):
     nobody anything: a transcript that had a token in it is a transcript whose
     token needs rotating, and the person can only act on that if the note says
     so.
+
+    First this hook's own list, then the package's (`segredos.PADROES`) for
+    whatever shape only the package knows.
     """
     total = 0
     for rx, marca in _SEGREDOS:
         texto, n = rx.subn(marca, texto)
         total += n
+    pacote = _padroes_do_pacote()
+    if pacote is not None:
+        texto, contagem = pacote.redigir(texto)
+        total += sum(contagem.values())
     return texto, total
 
 
