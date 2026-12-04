@@ -5,3 +5,8 @@
 *.cmd -text
 *.sh text eol=lf
 *.command text eol=lf
+# O LICENSE e o NOTICE sao textos oficiais conferidos por hash (tests/test_licenca.py).
+# Com autocrlf, o runner do Windows os baixava em CRLF e o hash mudava: o master
+# ficou vermelho no Windows desde 29/11/2026.
+LICENSE text eol=lf
+NOTICE text eol=lf
