@@ -48,6 +48,8 @@ TAREFAS_PADRAO = [
     {"nome": "boletim-diario", "cron": "13 7 * * *", "acao": "boletim", "argumentos": {"horas": 24}},
     {"nome": "digestao-noturna", "cron": "37 2 * * *", "acao": "digestao", "argumentos": {"maximo": 5}},
     {"nome": "fatos-noturno", "cron": "47 4 * * *", "acao": "fatos", "argumentos": {"maximo": 40}},
+    {"nome": "baixar-notas-da-nuvem", "cron": "*/30 * * * *", "acao": "baixar_nuvem",
+     "argumentos": {"maximo": 200}},
 ]
 
 SENTINELAS = ("no_auto_reindex",)
@@ -438,9 +440,13 @@ class Vigia:
             from . import fatos_vault
             return fatos_vault.extrair_pendentes(self.vault, maximo=int(args.get("maximo", 40)))
 
+        def baixar_nuvem(args):
+            from . import notas_na_nuvem
+            return notas_na_nuvem.baixar(Path(self.cfg.vault), maximo=int(args.get("maximo", 200)))
+
         return {"historico": historico, "podar_historico": podar, "reindex": reindex,
                 "alertas": alertas, "lexico": lexico, "sonho": sonho, "boletim": boletim,
-                "digestao": digestao, "fatos": fatos}
+                "digestao": digestao, "fatos": fatos, "baixar_nuvem": baixar_nuvem}
 
     def rodar(self, nome: str, agora: datetime | None = None) -> dict:
         t = self.agenda.tarefas.get(nome)

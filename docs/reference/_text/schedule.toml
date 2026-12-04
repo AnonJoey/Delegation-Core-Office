@@ -24,3 +24,6 @@ description = "Summarizes up to `maximo` raw transcripts that have no curated se
 
 [fatos-noturno]
 description = "Extracts facts from up to `maximo` notes still waiting for extraction (needs `fatos_enabled` and the local model)."
+
+[baixar-notas-da-nuvem]
+description = "On macOS, asks the cloud provider (files on demand) to download up to `maximo` notes that exist on disk only as empty placeholders, so search and reindex can read them again. Does nothing on other systems."
