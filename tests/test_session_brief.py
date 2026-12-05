@@ -81,6 +81,9 @@ def _rodar(hook, mod_vault, capsys, monkeypatch, tmp_path):
     monkeypatch.setattr(hook, "CONFIG_PATH", cfg)
     # o atencao.json real da maquina nao entra nestes testes
     monkeypatch.setattr(hook, "ATENCAO_PATH", tmp_path / "sem-atencao.json")
+    # nem os processos nem o ~/.claude.json da maquina
+    monkeypatch.setattr(hook, "PROCESSOS_PATH", tmp_path / "sem-processos.json")
+    monkeypatch.setattr(hook, "CLAUDE_JSON_PATH", tmp_path / "sem-claude.json")
     monkeypatch.setattr(hook, "_trigger_reindex", lambda: False)
     monkeypatch.setattr(hook, "_trigger_maintenance", lambda: False)
     hook.main()

@@ -46,6 +46,7 @@ import platform
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # subprocess so expoe estas constantes no Windows; os valores sao os da API do Win32.
 CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
@@ -68,6 +69,14 @@ ATENCAO_PATH = Path.home() / ".delegation_core" / "atencao.json"
 ATENCAO_MAX_IDADE = 24 * 3600  # daemon parado ha um dia: o arquivo e velho demais para valer
 ATENCAO_MAX_ITENS = 8
 ATENCAO_MAX_VISTAS = 500
+
+#: O registro de processos do daemon (o mesmo arquivo do ProcessTracker) e a config do Claude Code, onde o
+#: instalador grava o endereco do MCP. Os dois so sao lidos; o hook continua so com a stdlib.
+PROCESSOS_PATH = Path.home() / ".delegation_core" / "processes.json"
+CLAUDE_JSON_PATH = Path.home() / ".claude.json"
+PROCESSOS_MAX = 8
+PROCESSO_TEXTO_MAX = 100
+_HOSTS_LOCAIS = {"", "127.0.0.1", "localhost", "::1"}
 
 
 def _detached_popen_kwargs() -> dict:
@@ -248,6 +257,80 @@ def _atencao(state: dict, now: float) -> list[str]:
     return linhas
 
 
+def _daemon_remoto() -> str:
+    """O host do daemon quando o MCP do Claude Code aponta para outra maquina; "" quando e local ou nao se sabe.
+
+    O registro de processos e um arquivo do daemon. Com o daemon em outra maquina, o processes.json desta
+    para de mudar no dia da troca, e lista-lo mostraria como abertos processos que ja andaram ou fecharam.
+    """
+    dados = _load_json(CLAUDE_JSON_PATH)
+    servidores = dados.get("mcpServers") if isinstance(dados, dict) else None
+    entrada = servidores.get("delegation-core") if isinstance(servidores, dict) else None
+    url = str(entrada.get("url") or "") if isinstance(entrada, dict) else ""
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+    return "" if host in _HOSTS_LOCAIS else host
+
+
+def _curto(texto, limite: int = PROCESSO_TEXTO_MAX) -> str:
+    texto = " ".join(str(texto or "").split())
+    return texto if len(texto) <= limite else texto[: limite - 3].rstrip() + "..."
+
+
+def _processos_abertos() -> list[str]:
+    """Os processos ativos do registro, para a sessao retomar o trabalho de onde ele parou.
+
+    Este hook tambem roda quando o Claude Code resume o contexto (SessionStart com source=compact). Sem esta
+    secao, o que o modelo recebia nesse momento era so a lista de notas mexidas: os processos abertos em
+    sessoes anteriores, ou no comeco da mesma sessao, so voltavam se alguem pedisse process_list. O guia curto
+    tambem nao mandava ler os processos no inicio. Foi assim que "o Delegation Core esquece o que estava
+    fazendo" (reuniao de 05/12/2026); medido na propria sessao em que a queixa chegou: depois do resumo, o
+    brief trouxe uma nota e nenhum dos quatro processos ativos.
+    """
+    remoto = _daemon_remoto()
+    if remoto:
+        return [
+            "## Open processes (delegation-core)",
+            "",
+            f"The daemon runs on {remoto}, so its process registry is not on this machine. "
+            'Call `process_list(status="active")` before resuming earlier work.',
+        ]
+    try:
+        dados = json.loads(PROCESSOS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(dados, list):
+        return []
+    processos = [p for p in dados if isinstance(p, dict)]
+    ativos = [p for p in processos if p.get("status") == "active"]
+    if not ativos:
+        return []
+    pausados = sum(1 for p in processos if p.get("status") == "paused")
+    ativos.sort(key=lambda p: str(p.get("updated") or ""), reverse=True)
+    linhas = [
+        "## Open processes (delegation-core)",
+        "",
+        "Work started earlier and not finished. Resume from `process_get(id)` (steps and notes), "
+        "not from memory, and `process_update` as each step finishes:",
+    ]
+    for p in ativos[:PROCESSOS_MAX]:
+        passos = [s for s in (p.get("steps") or []) if isinstance(s, dict)]
+        feitos = sum(1 for s in passos if s.get("done"))
+        proximo = next((s.get("description") for s in passos if not s.get("done")), "")
+        linha = (f"- `{p.get('id', '')}` {_curto(p.get('name'))} "
+                 f"({feitos}/{len(passos)} steps, updated {str(p.get('updated') or '')[:10]})")
+        if proximo:
+            linha += f"; next: {_curto(proximo)}"
+        linhas.append(linha)
+    if len(ativos) > PROCESSOS_MAX:
+        linhas.append(f'- ...and {len(ativos) - PROCESSOS_MAX} more: `process_list(status="active")`')
+    if pausados:
+        linhas.append(f'- {pausados} paused: `process_list(status="paused")`')
+    return linhas
+
+
 def _resumo_em_niveis(config: dict, vault, soltas) -> str:
     """O trecho de cada nota recente, em vez do caminho so, quando `resumo_niveis_enabled`. "" se desligado ou se falhar."""
     if not config.get("resumo_niveis_enabled") or not soltas:
@@ -339,6 +422,12 @@ def main():
 
     if atencao:
         print("\n".join(atencao))
+
+    # Antes dos retornos abaixo: depois de um resumo de contexto o vault costuma estar parado, e e justamente
+    # quando a sessao mais precisa saber o que ficou aberto.
+    processos = _processos_abertos()
+    if processos:
+        print("\n".join(processos) + "\n")
 
     if first_run:
         if inbox_count:
