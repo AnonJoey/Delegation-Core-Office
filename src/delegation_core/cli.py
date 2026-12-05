@@ -239,6 +239,61 @@ def cmd_update(args):
     return 0 if estado == "ok" else 1
 
 
+def _lancar_destacado(codigo: str) -> None:
+    """Roda `codigo` num Python destacado deste mesmo ambiente; o update nao espera."""
+    import subprocess
+    subprocess.Popen([sys.executable, "-c", codigo], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def _resgate_no_update() -> dict:
+    """Lanca o resgate automatico das notas perdidas; nunca levanta.
+
+    Num processo destacado: o resgate le o historico e o vault inteiros, e num
+    vault no OneDrive isso pode passar dos 300 s que o update-finish tem. O
+    resultado sai no marcador e no alerta `notas_recuperadas`.
+    """
+    try:
+        from .config import Config
+        if not Config.load().is_configured():
+            resultado = "sem configuracao"
+        else:
+            _lancar_destacado("from delegation_core import resgate_automatico; "
+                              "from delegation_core.config import Config; resgate_automatico.rodar(Config.load())")
+            resultado = "em segundo plano"
+    except Exception as e:
+        resultado = f"falhou: {type(e).__name__}: {e}"
+    return {"step": "resgate_automatico", "ok": not resultado.startswith("falhou"), "result": resultado}
+
+
+def _reordenador_no_update() -> dict:
+    """Deixa o modelo do reordenador a caminho do cache; nunca levanta.
+
+    Sem ele no cache a busca fica densa, e ninguem roda um setup a mao. O
+    download vai num processo destacado: o update-finish tem 300 s e o modelo
+    pode levar mais que isso numa rede lenta.
+    """
+    try:
+        from . import busca_hibrida
+        from .config import Config
+        from .ranqueamento.rerank import MODELO_PADRAO
+        cfg = Config.load()
+        if not cfg.is_configured() or not busca_hibrida.vai_usar_reordenador(cfg):
+            # numa maquina onde a busca nunca o carregaria (CPU sem GPU fora do
+            # Mac, busca hibrida ou reordenador desligados), 2,2 GB a toa
+            resultado = "desligado"
+        elif busca_hibrida._modelo_no_cache(getattr(cfg, "busca_reordenador_modelo", "") or MODELO_PADRAO):
+            resultado = "ja estava"
+        else:
+            _lancar_destacado("from delegation_core.busca_hibrida import baixar_reordenador; "
+                              "from delegation_core.config import Config; baixar_reordenador(Config.load())")
+            resultado = "baixando em segundo plano"
+    except Exception as e:
+        resultado = f"falhou: {type(e).__name__}: {e}"
+    print(f"reordenador da busca: {resultado}")
+    return {"step": "reordenador", "ok": not resultado.startswith("falhou"), "result": resultado}
+
+
 def cmd_update_finish(args):
     """Second half of `update`, run by it in the version pip just installed.
 
@@ -248,6 +303,8 @@ def cmd_update_finish(args):
     from . import installer
 
     passos = installer.finish_update(Path(args.root))
+    passos.append(_resgate_no_update())
+    passos.append(_reordenador_no_update())
     print(installer.FINISH_MARKER + json.dumps(passos, default=str))
     return 0
 
@@ -818,7 +875,11 @@ def cmd_reindex(args):
     force = getattr(args, "force", False)
     console.print(f"Reindexing [bold]{cfg.vault_path}[/bold]{' (full)' if force else ''} ...")
 
-    job = _delegate(cfg, args, "vault_reindex_bg", {"force": force},
+    # o parametro novo so vai quando a pessoa pede: um daemon de versao anterior
+    # recusaria a chamada inteira por um argumento que ele nao conhece
+    aceitar = bool(getattr(args, "accept_mass_removal", False))
+    params = {"force": force, **({"accept_mass_removal": True} if aceitar else {})}
+    job = _delegate(cfg, args, "vault_reindex_bg", params,
                     lambda msg: console.print(f"[dim]{msg}[/dim]"))
     if job is not None:
         console.print(f"[green]✓[/green]  {job.get('result')} notes indexed (by the daemon).")
@@ -826,7 +887,7 @@ def cmd_reindex(args):
 
     from .vault import VaultManager
     vault = VaultManager(cfg)
-    count = vault.reindex_vault(force=force)
+    count = vault.reindex_vault(force=force, **({"aceitar_sumico": True} if aceitar else {}))
     console.print(f"[green]✓[/green]  {count} notes indexed.")
 
 
@@ -1810,6 +1871,46 @@ def cmd_doctor(args):
     sys.exit(1 if result["status"] == "error" else 0)
 
 
+def cmd_recover_notes(args):
+    """Le os blobs do historico, com ou sem o banco, e devolve numa pasta as notas que sumiram do vault.
+
+    So le o historico e o vault. Nao precisa parar o daemon: blob e arquivo
+    imutavel, e o banco e aberto so para leitura.
+    """
+    import json as _json
+    from pathlib import Path
+
+    from rich.console import Console
+
+    from . import historico_vault
+    from .historico.resgate import resgatar
+
+    console = Console()
+    cfg = _graph_config()
+    vault = Path(cfg.vault) if cfg is not None else None
+    origens = [Path(o).expanduser() for o in args.origens]
+    if not origens and cfg is not None:
+        origens = [historico_vault.raiz(cfg)]
+        antiga = historico_vault.pasta_antiga(cfg)
+        if antiga is not None:
+            origens.append(antiga)
+    if not origens:
+        console.print("[yellow]Nothing to read.[/yellow] Pass --from <history folder>")
+        sys.exit(1)
+    if args.write and not args.destino:
+        console.print("[red]✗[/red] --write needs --to <folder>")
+        sys.exit(1)
+    try:
+        r = resgatar(origens, Path(args.destino).expanduser() if args.destino else None,
+                     vault=vault, gravar=args.write)
+    except ValueError as e:
+        console.print(f"[red]✗[/red] {e}")
+        sys.exit(1)
+    console.print_json(_json.dumps(r, ensure_ascii=False))
+    if not args.write:
+        console.print("Dry run. Add --to <folder> --write to write them; nothing goes into the vault.")
+
+
 def cmd_recover_index(args):
     """Poe o indice de lado e deixa o daemon reconstrui-lo na proxima partida.
 
@@ -2199,6 +2300,16 @@ def construir_parser():
                            help="Rebuild the index at this path instead (e.g. out of a "
                                 "cloud-synced vault); saved as index_path in config.json")
     p_recover.add_argument("--yes", action="store_true", help="Do not ask for confirmation")
+    p_resgate = sub.add_parser(
+        "recover-notes",
+        help="Bring back, into a separate folder, the notes the note history kept and the vault lost")
+    p_resgate.add_argument("--from", dest="origens", action="append", default=[],
+                           help="A note-history folder (or a copy of its objetos/ folder). Repeatable. "
+                                "Default: the history in use and the old <vault>/.historico, if any")
+    p_resgate.add_argument("--to", dest="destino", default="",
+                           help="Folder to write the notes into (never inside the vault)")
+    p_resgate.add_argument("--write", action="store_true",
+                           help="Write the files. Without it, only counts what would come back")
     p_registry = sub.add_parser(
         "ingest-registry",
         help="Rebuild ingested_sources.json from the rows of an index")
@@ -2219,6 +2330,10 @@ def construir_parser():
     p_reindex.add_argument("--force", action="store_true",
                            help="Reindex every note, not just those changed since last run "
                                 "(needed to backfill new metadata fields)")
+    p_reindex.add_argument("--accept-mass-removal", action="store_true",
+                           help="Also drop from the index the notes that vanished from disk when "
+                                "there are too many at once (held by default: check the cloud "
+                                "client, its recycle bin and recover-notes first)")
     p_reindex.add_argument("--timeout", type=float, default=None,
                            help="Maximum seconds to wait for daemon job to complete (default 3600s, 0 for unlimited)")
     _add_local_flag(p_reindex)
@@ -2417,6 +2532,7 @@ def main():
         "aferir-busca": cmd_aferir_busca,
         "doctor":   cmd_doctor,
         "recover-index": cmd_recover_index,
+        "recover-notes": cmd_recover_notes,
         "ingest-registry": cmd_ingest_registry,
         "reindex":  cmd_reindex,
         "index-migrate": cmd_index_migrate,

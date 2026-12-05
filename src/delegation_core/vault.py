@@ -913,7 +913,7 @@ class VaultManager:
             return self.collection.get(**kwargs)
 
     @uses_index
-    def reindex_vault(self, force: bool = False) -> int:
+    def reindex_vault(self, force: bool = False, aceitar_sumico: bool = False) -> int:
         """Reindex markdown notes in configured vault folders.
 
         force=False (default): skips notes whose mtime matches the last recorded
@@ -921,7 +921,10 @@ class VaultManager:
         force=True: re-indexes every note regardless of mtime.
 
         Also removes orphan ChromaDB rows whose vault path no longer exists on
-        disk. Externally ingested rows are never touched.
+        disk. Externally ingested rows are never touched. When too many notes
+        vanished at once (`sumico.passou_do_limite`), the removal is held and
+        recorded instead, unless `aceitar_sumico`: the index may be the last
+        copy of their text.
         """
         self._ensure_ready()
         if not self.collection:
@@ -1032,6 +1035,25 @@ class VaultManager:
                         continue
                     orphans.append(i)
                     orphan_bases.add(base)
+                from . import sumico
+
+                notas_no_indice = len({
+                    _CHUNK_SUFFIX_RE.sub("", i) for pos, i in enumerate(existing_ids)
+                    if str(((existing_metas[pos] if pos < len(existing_metas) else None) or {})
+                           .get("is_external", "")).lower() != "true"})
+                if (orphan_bases and not aceitar_sumico and sumico.passou_do_limite(
+                        len(orphan_bases), notas_no_indice,
+                        getattr(self.cfg, "reindex_sumico_minimo", 50),
+                        getattr(self.cfg, "reindex_sumico_fracao", 0.10))):
+                    sumico.registrar(len(orphan_bases), notas_no_indice, sorted(orphan_bases))
+                    logger.warning(
+                        "Reindex HELD the removal of %d notes that vanished from disk (of %d in the "
+                        "index): too many at once. Check the cloud client and its recycle bin, then "
+                        "run `delegation-core reindex --accept-mass-removal`", len(orphan_bases),
+                        notas_no_indice)
+                    orphans, orphan_bases = [], set()
+                else:
+                    sumico.limpar()
                 if orphans:
                     # Delete in batches of 5000 to prevent SQLite variable limits
                     batch_size = 5000
