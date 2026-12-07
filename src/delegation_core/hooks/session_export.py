@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-session_export.py — Claude Code SessionEnd hook.
+session_export.py: Claude Code SessionEnd hook.
 
 Fires automatically when a Claude Code session closes.
 Reads the session transcript JSONL, formats it as markdown,
@@ -41,7 +41,7 @@ def _yaml_quote_scalar(value: str) -> str:
     """Double-quote a string for safe use as a YAML frontmatter scalar value.
 
     An unquoted scalar containing ": " (colon-space) is ambiguous/invalid YAML
-    (Obsidian and any strict frontmatter parser will choke on it) — quote
+    (Obsidian and any strict frontmatter parser will choke on it), so quote
     unconditionally so titles are safe regardless of content. Duplicated from
     delegation_core.notes.yaml_quote_scalar rather than imported: the hooks
     stay stdlib-only, so a session end never pays for the package's imports.
@@ -143,7 +143,7 @@ def _resolve_sessions_dir(vault: Path, config: dict) -> Path:
     """Pick the vault's session folder using its configured casing.
 
     Hardcoding ``vault / "sessions"`` created a second, lowercase folder beside
-    the configured ``Sessions/`` on every vault set up with Capitalized names —
+    the configured ``Sessions/`` on every vault set up with Capitalized names,
     and because indexing, health accounting and search all iterate
     ``vault_folders``, every transcript written there was invisible: not in
     ChromaDB, not searchable, not counted. Resolved case-insensitively against
@@ -163,7 +163,7 @@ def _trigger_reindex() -> bool:
     Since v0.11 that command hands the work to the running HTTP daemon rather
     than opening its own ChromaDB, so this no longer starts a second writer
     against an index the daemon holds open, nor a second copy of BGE on the GPU
-    — see daemon.py. It still does the work in-process when no daemon answers,
+    (see daemon.py). It still does the work in-process when no daemon answers,
     which is what keeps this hook working on a machine without the service.
 
     Guarded: skips immediately if the `no_auto_reindex` sentry file exists.
@@ -270,7 +270,7 @@ def _parse_transcript(transcript_path: str) -> list[dict]:
                     continue
 
                 if len(text) > MAX_TEXT_LENGTH:
-                    text = text[:MAX_TEXT_LENGTH] + "\n\n*[truncated — full text in source transcript]*"
+                    text = text[:MAX_TEXT_LENGTH] + "\n\n*[truncated: full text in source transcript]*"
 
                 messages.append({"role": role, "text": text, "ts": ts})
 
@@ -285,7 +285,7 @@ def _session_date(messages: list[dict]) -> str:
 
     Not "today": a session resumed across midnight, or exported the morning
     after, would otherwise be dated by when the export ran rather than by when
-    the conversation happened — and, while the filename carried that date, it
+    the conversation happened; and, while the filename carried that date, it
     also produced a second note for a session already in the vault.
     """
     for m in messages:
@@ -406,7 +406,7 @@ def _format_markdown(
     client: str = "claude",
 ) -> str:
     date_str = _session_date(messages)
-    time_str = datetime.now().strftime("%H:%M")
+    exportado = datetime.now()
     short_id = session_id[:8]
 
     topic = _topic(messages)
@@ -418,7 +418,7 @@ def _format_markdown(
         # every transcript this hook writes lands in the vault.
         f"title: {_yaml_quote_scalar(f'Raw transcript - {topic}')}",
         f"date: {date_str}",
-        f"exported_at: {datetime.now().isoformat(timespec='seconds')}",
+        f"exported_at: {exportado.isoformat(timespec='seconds')}",
         f"session_id: {session_id}",
         f"cwd: {cwd}",
         f"messages: {len(messages)}",
@@ -429,8 +429,10 @@ def _format_markdown(
     lines.extend([
         "---",
         "",
-        f"# Session transcript — {short_id}",
-        f"*Exported automatically at {date_str} {time_str}*  ",
+        f"# Session transcript: {short_id}",
+        # The export moment, whole. It used to join the date the session STARTED
+        # with the time of the export, which dated a 02/12 export "2026-12-01 14:00".
+        f"*Exported automatically at {exportado:%Y-%m-%d %H:%M} (session started {date_str})*  ",
         f"*Working directory: `{cwd}`*",
         "",
         "> This is a verbatim raw transcript. For the curated summary, see the",
@@ -487,7 +489,7 @@ def main(raw: str | None = None, client: str = "claude") -> int:
         return 0
     vault_path = config.get("vault_path", "")
     if not vault_path:
-        sys.stderr.write("session_export: delegation-core not configured — skipping export\n")
+        sys.stderr.write("session_export: delegation-core not configured, skipping export\n")
         return 0
 
     vault = Path(vault_path).expanduser()
@@ -501,11 +503,11 @@ def main(raw: str | None = None, client: str = "claude") -> int:
 
     messages = _parse_transcript(transcript_path)
     if not messages:
-        sys.stderr.write("session_export: no messages found in transcript — skipping\n")
+        sys.stderr.write("session_export: no messages found in transcript, skipping\n")
         return 0
 
     short_id = session_id[:8]
-    # The session id alone — no date prefix. The name has to be STABLE across
+    # The session id alone, no date prefix. The name has to be STABLE across
     # exports of the same session, and a date makes it change the moment a
     # session is resumed on another day. Combined with the old "skip if it
     # exists" guard, that produced a fresh partial copy per day instead of one
