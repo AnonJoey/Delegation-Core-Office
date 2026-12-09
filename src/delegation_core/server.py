@@ -461,6 +461,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     desde, ate = facetas.data_valida(since) if since else "", facetas.data_valida(until) if until else ""
     if desde is None or ate is None:
         return json.dumps(erros.entrada_invalida("since/until must be dates like 2026-09-20"))
+    if desde and ate and desde > ate:
+        # Faixa invertida nao acha nada, e a nota da busca vazia mandava alargar o escopo.
+        return json.dumps(erros.entrada_invalida(f"since ({desde}) is after until ({ate}): swap them"))
     pedir = limit if not (desde or ate) else min(max(limit * 5, 30), 100)
     pedir_final = pedir
     pedir = ranqueamento_vault.candidatos(_vault.cfg, pedir)  # autoridade: le mais para poder reordenar
@@ -486,10 +489,15 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     if not hits:
         empty = {"query": query, "summary": "No results above similarity threshold.",
                  "sources": [], "scope": scope_used}
-        if scope_used != "all":
-            empty["note"] = (f"Searched scope={scope_used!r}"
-                             + (f", graph={graph!r}" if graph else "")
-                             + " — retry with scope='all' to widen.")
+        # Todo filtro que estreitou a busca entra na nota, nao so o escopo. 09/12/2026, daemon do
+        # servidor gss: client desconhecido voltava vazio com "retry with scope='all'", e o indice
+        # dali nao tem cliente nenhum, entao alargar o escopo nunca traria nada.
+        filtros = [f"scope={scope_used!r}"] if scope_used != "all" else []
+        filtros += [f"{nome}={valor!r}" for nome, valor in
+                    (("graph", graph), ("client", client), ("folder", folder), ("since", desde), ("until", ate)) if valor]
+        if filtros:
+            empty["note"] = (f"Searched with {', '.join(filtros)}: drop or widen one of them to search more"
+                             + (" (vault_stats() lists the clients in the index)" if client else "") + ".")
         return json.dumps(empty)
     if "error" in hits[0]:
         return json.dumps(hits[0])
