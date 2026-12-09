@@ -314,6 +314,12 @@ def _vault_subfolder_error(folder: str) -> str | None:
     return None
 
 
+# Os escopos que `VaultManager.search` filtra. Fora desta lista ela nao filtra nada, isto e,
+# busca tudo; por isso a ferramenta recusa em vez de responder como se tivesse filtrado
+# (09/12/2026: scope='files' devolveu notas do vault com "scope": "files" na resposta).
+ESCOPOS_DE_BUSCA = ("notes", "external", "notes+external", "generated", "all")
+
+
 def _default_scope() -> str:
     """The scope to search when the caller did not name one.
 
@@ -336,8 +342,13 @@ def _default_scope() -> str:
         configured = (getattr(_vault.cfg, "default_search_scope", "") or "").strip()
     except Exception:
         configured = ""
+    if configured.lower() in ESCOPOS_DE_BUSCA:
+        return configured.lower()
     if configured:
-        return configured
+        # Valor que a busca nao conhece filtraria nada, isto e, buscaria tudo. Segue o que o
+        # vault decide, e o capabilities mostra o valor recusado em `detail`.
+        logger.warning("default_search_scope %r is not a search scope (%s); using the vault default",
+                       configured, ", ".join(ESCOPOS_DE_BUSCA))
     try:
         health = _vault.get_health_summary()
         total = health.get("total_notes") or 0
@@ -434,7 +445,10 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     snippet_chars caps snippet length (0 = default); lower it when you only need
     titles and paths, since in agent mode every snippet is spent from your context.
     """
-    scope = scope or _default_scope()
+    scope = (scope or _default_scope()).strip().lower()
+    if scope not in ESCOPOS_DE_BUSCA:
+        return json.dumps(erros.entrada_invalida(
+            f"Invalid scope '{scope}'. Valid: {', '.join(ESCOPOS_DE_BUSCA)}"))
     # Facetas (facetas.py): pasta vai para o `where` da busca; data filtra
     # depois, sobre uma busca maior, porque a data da nota nao esta no indice.
     if folder:
@@ -1673,12 +1687,14 @@ async def capabilities() -> str:
         total = health.get("total_notes") or 0
         gerados = health.get("generated_notes") or 0
         configurado = (getattr(_vault.cfg, "default_search_scope", "") or "").strip()
+        aceito = configurado.lower() in ESCOPOS_DE_BUSCA
         escopo = {
             "resolved": _default_scope(),
-            "source": "config" if configurado else "vault-composition",
-            "detail": (f"default_search_scope={configurado!r} in config.json"
-                       if configurado else
-                       f"{gerados} generated of {total} notes"),
+            "source": "config" if aceito else "vault-composition",
+            "detail": (f"default_search_scope={configurado!r} in config.json" if aceito else
+                       f"{gerados} generated of {total} notes"
+                       + (f"; default_search_scope={configurado!r} in config.json is not a search scope"
+                          if configurado else "")),
         }
     except Exception as e:
         escopo = {"resolved": "notes", "source": "fallback", "detail": str(e)}
@@ -2698,8 +2714,11 @@ def status_card_save(name: str, query: str, scope: str = "", limit: int = 5, fol
     ("open incidents", "client X decisions") costs nothing when nothing moved.
     """
     from . import cartoes
+    if scope and scope.strip().lower() not in ESCOPOS_DE_BUSCA:
+        return json.dumps(erros.entrada_invalida(
+            f"Invalid scope '{scope}'. Valid: {', '.join(ESCOPOS_DE_BUSCA)}"))
     try:
-        return json.dumps({"status": "ok", "card": cartoes.salvar(name, query, scope, limit, folder)})
+        return json.dumps({"status": "ok", "card": cartoes.salvar(name, query, scope.strip().lower(), limit, folder)})
     except ValueError as e:
         return json.dumps(erros.entrada_invalida(str(e)))
 
