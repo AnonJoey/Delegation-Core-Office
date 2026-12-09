@@ -1011,10 +1011,20 @@ class IngestManager:
         registry = _load_registry()
         sources_status = {}
         missing_sources = []
+        missing_files = []
         for src, info in registry.items():
             exists = Path(src).exists()
             entry = dict(info) if isinstance(info, dict) else {"last_indexed": str(info)}
             entry["exists"] = exists
+            # Arquivo apagado dentro de uma fonte que existe: reingerir a fonte nao tira as linhas dele (so
+            # passa pelos arquivos que ainda estao no disco), e o conteudo segue respondendo buscas. Medido no
+            # servidor gss em 09/12/2026: 19 dos 4.842 arquivos das 11 fontes, todas existindo, entao o
+            # `missing_sources` nao dizia nada; conferir os 4.842 levou 93 ms. So relata: apagar e do dono.
+            if exists and isinstance(entry.get("files"), dict):
+                sumidos = [f for f in entry["files"] if not Path(f).exists()]
+                if sumidos:
+                    entry["missing_file_count"] = len(sumidos)
+                    missing_files.extend(sumidos)
             if not detalhe and isinstance(entry.get("files"), dict):
                 entry["file_count"] = len(entry.pop("files"))
             if not exists:
@@ -1045,7 +1055,16 @@ class IngestManager:
             "configured_sources": configured_status,
             "configured_source_count": len(configured_status),
         }
+        dicas = []
         if missing_sources:
             res["missing_sources"] = missing_sources
-            res["hint"] = "Some ingested source folders no longer exist on disk. Run ingest_forget(<source>) to clean them."
+            dicas.append("Some ingested source folders no longer exist on disk. Run ingest_forget(<source>) to clean them.")
+        if missing_files:
+            res["missing_file_count"] = len(missing_files)
+            res["missing_files"] = missing_files[:20]
+            dicas.append(f"{len(missing_files)} ingested files were deleted from sources that still exist; their text "
+                         "still answers searches, and re-ingesting the source does not remove it. "
+                         "Run ingest_forget(<file>) for each one that should be forgotten.")
+        if dicas:
+            res["hint"] = " ".join(dicas)
         return res

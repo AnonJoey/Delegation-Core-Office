@@ -271,3 +271,88 @@ def test_forget_acha_a_fonte_registrada_por_um_caminho_com_link_simbolico(cfg, t
     assert result["removed_chunks"] == 2
     assert sorted(vault.collection.deleted) == ["ida", "volta"]
     assert json.loads(registro.read_text()) == {}
+
+
+def test_status_relata_arquivo_apagado_dentro_de_fonte_que_existe(cfg, tmp_path):
+    """09/12/2026, servidor gss: 19 arquivos apagados dentro de 11 fontes que existem; missing_sources vazio."""
+    manager = IngestManager(FakeVault(cfg))
+    src = tmp_path / "docs"
+    src.mkdir()
+    for nome in ("fica.md", "some.md"):
+        (src / nome).write_text(f"# {nome}\n" + "texto " * 40, encoding="utf-8")
+    manager.ingest(str(src))
+    (src / "some.md").unlink()
+
+    status = manager.status()
+    chave = str(src.resolve())
+    assert status["sources"][chave]["exists"] is True
+    assert status["sources"][chave]["missing_file_count"] == 1
+    assert status["missing_file_count"] == 1
+    assert [p.endswith("some.md") for p in status["missing_files"]] == [True]
+    assert "missing_sources" not in status
+    assert "ingest_forget(<file>)" in status["hint"]
+
+
+def test_status_sem_arquivo_sumido_nao_traz_a_chave_nem_a_dica(cfg, tmp_path):
+    manager = IngestManager(FakeVault(cfg))
+    src = tmp_path / "docs"
+    src.mkdir()
+    (src / "fica.md").write_text("# fica\n" + "texto " * 40, encoding="utf-8")
+    manager.ingest(str(src))
+    status = manager.status()
+    assert "missing_files" not in status and "hint" not in status
+    assert "missing_file_count" not in status["sources"][str(src.resolve())]
+
+
+def test_status_lista_no_maximo_20_arquivos_sumidos_e_conta_todos(cfg, tmp_path):
+    manager = IngestManager(FakeVault(cfg))
+    src = tmp_path / "docs"
+    src.mkdir()
+    for i in range(25):
+        (src / f"n{i}.md").write_text(f"# nota {i}\n" + "texto " * 40, encoding="utf-8")
+    manager.ingest(str(src))
+    for i in range(23):
+        (src / f"n{i}.md").unlink()
+    status = manager.status()
+    assert status["missing_file_count"] == 23 and len(status["missing_files"]) == 20
+
+
+def test_fonte_inteira_sumida_fica_so_em_missing_sources(cfg, tmp_path):
+    """Sem a fonte, listar cada arquivo dela repetiria o que missing_sources ja diz."""
+    import shutil
+    manager = IngestManager(FakeVault(cfg))
+    src = tmp_path / "docs"
+    src.mkdir()
+    for i in range(3):
+        (src / f"n{i}.md").write_text(f"# nota {i}\n" + "texto " * 40, encoding="utf-8")
+    manager.ingest(str(src))
+    shutil.rmtree(src)
+    status = manager.status()
+    assert status["missing_sources"] == [str(src.resolve())]
+    assert "missing_files" not in status
+
+
+class _VaultQueGuarda(FakeVault):
+    """Guarda no indice falso o que a ingestao grava, com o id que ela escolhe."""
+
+    def index_note(self, content, metadata, doc_id=""):
+        super().index_note(content, metadata, doc_id)
+        self.collection.rows[doc_id] = dict(metadata)
+
+
+def test_reingerir_a_fonte_nao_tira_as_linhas_do_arquivo_apagado(cfg, tmp_path):
+    """O que a dica do status afirma: reingerir nao basta, e preciso o ingest_forget(<arquivo>)."""
+    src = tmp_path / "docs"
+    src.mkdir()
+    for nome in ("fica.md", "some.md"):
+        (src / nome).write_text(f"# {nome}\n" + "texto " * 40, encoding="utf-8")
+    some = str((src / "some.md").resolve())
+    vault = _VaultQueGuarda(cfg)
+    manager = IngestManager(vault)
+    manager.ingest(str(src))
+    linhas_do_some = {i for i, m in vault.collection.rows.items() if m.get("path") == some}
+    assert linhas_do_some
+    (src / "some.md").unlink()
+    manager.ingest(str(src))
+    assert linhas_do_some <= set(vault.collection.rows)
+    assert manager.status()["missing_files"] == [some]

@@ -1595,7 +1595,9 @@ def ingest_status(detalhe: bool = False) -> str:
     """Return the ingestion registry: which external paths have been indexed and when.
 
     Each source reports its `file_count`. Pass detalhe=True for the per-file list,
-    which on a large source is hundreds of KB."""
+    which on a large source is hundreds of KB. Files deleted on disk inside a source
+    that still exists come back in `missing_files` (first 20) and `missing_file_count`:
+    their text still answers searches until ingest_forget(<file>)."""
     return json.dumps(_ingest.status(detalhe=detalhe))
 
 
