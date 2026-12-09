@@ -1074,7 +1074,7 @@
    "arquivo": "server.py",
    "classe": "leitura",
    "nome": "process_list",
-   "resumo": "List tracked processes. status: active|paused|done|cancelled|all."
+   "resumo": "List tracked processes. status: active|paused|done|cancelled|all (case does not matter)."
   },
   {
    "arquivo": "server.py",
@@ -1296,7 +1296,7 @@
    "arquivo": "server.py",
    "classe": "leitura",
    "nome": "vault_list_notes",
-   "resumo": "List notes in a vault folder sorted newest-first. Returns title, date, path, size."
+   "resumo": "List notes in a vault folder sorted newest-first by the note's date (from the file"
   },
   {
    "arquivo": "server.py",
@@ -1423,11 +1423,11 @@
   {
    "arquivos": 123,
    "caminho": "",
-   "linhas": 32634,
+   "linhas": 32743,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 32634
+    "autoral": 32743
    }
   },
   {
@@ -1674,11 +1674,11 @@
   {
    "arquivos": 2,
    "caminho": "segredos/",
-   "linhas": 73,
+   "linhas": 84,
    "nome": "segredos",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 73
+    "autoral": 84
    }
   }
  ],
@@ -1777,12 +1777,12 @@
    "escrita": 50,
    "leitura": 68
   },
-  "linhas": 86039,
-  "linhas_autorais": 40048,
+  "linhas": 86159,
+  "linhas_autorais": 40168,
   "modulos": 26,
   "testes": {
-   "arquivos": 335,
-   "funcoes": 3336
+   "arquivos": 342,
+   "funcoes": 3380
   }
  },
  "versao": "0.17.0"

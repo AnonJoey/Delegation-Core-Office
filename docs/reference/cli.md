@@ -562,7 +562,7 @@ List tracked processes
 
 | Argument | Description |
 |---|---|
-| `--status` | active\|paused\|done\|cancelled\|allDefault: `"active"`. |
+| `--status` | active\|paused\|done\|cancelled\|all (one of: `active`, `paused`, `done`, `cancelled`, `all`)Default: `"active"`. |
 | `--query` | only processes whose name, description or notes contain this text |
 
 ### `delegation-core process update`

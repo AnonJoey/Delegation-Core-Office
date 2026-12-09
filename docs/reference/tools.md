@@ -954,7 +954,9 @@ Original files are never touched.
 Return the ingestion registry: which external paths have been indexed and when.
 
 Each source reports its `file_count`. Pass detalhe=True for the per-file list,
-which on a large source is hundreds of KB.
+which on a large source is hundreds of KB. Files deleted on disk inside a source
+that still exists come back in `missing_files` (first 20) and `missing_file_count`:
+their text still answers searches until ingest_forget(<file>).
 
 **Access:** read
 
@@ -1193,7 +1195,7 @@ Get full details of a tracked process including all steps, notes, and history.
 
 ## process_list
 
-List tracked processes. status: active|paused|done|cancelled|all.
+List tracked processes. status: active|paused|done|cancelled|all (case does not matter).
 
 **Access:** read
 
@@ -1248,8 +1250,8 @@ unless proxy_enabled is set; then point ANTHROPIC_BASE_URL at it.
 ## question_list
 
 Open questions, most severe first. status: open (open + investigating),
-answered, wont_answer or all. Evidence notes that no longer exist are
-listed under missing_evidence.
+investigating, answered, wont_answer or all (case does not matter). Evidence
+notes that no longer exist are listed under missing_evidence.
 
 **Access:** read
 
@@ -1464,7 +1466,9 @@ scope narrows what is searched — 'notes' (hand-written only),
 'generated' (graph_build wiki articles), 'external' (ingest_folder'd files),
 'notes+external' (everything except generated articles), 'all' (everything).
 graph='<name>' restricts to one built code graph.
-Each hit carries its 'kind'.
+Each hit carries its 'kind'. An external hit whose file was deleted from disk
+carries source_missing=true: its text comes only from the index, and
+ingest_forget(<file>) removes it.
 
 Leaving scope unset picks it per vault rather than shipping one answer for
 every machine. A vault carrying code graphs is mostly not the user's writing
@@ -1770,7 +1774,9 @@ No parameters.
 
 ## vault_list_notes
 
-List notes in a vault folder sorted newest-first. Returns title, date, path, size.
+List notes in a vault folder sorted newest-first by the note's date (from the file
+name, else its frontmatter, else the file's modification time). Returns title, date,
+path, size. A `limit` below 1 counts as 1.
 
 `count` is how many were returned; `total` is how many the folder holds.
 When `truncated` is true you are seeing only the newest `limit` — raise the
