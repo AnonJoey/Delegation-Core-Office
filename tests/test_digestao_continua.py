@@ -34,6 +34,8 @@ def _preparar(monkeypatch, tmp_path, n):
         fila.append(p)
     monkeypatch.setattr(digestao_vault, "pendentes", lambda cfg: list(fila))
     monkeypatch.setattr(digestao_vault, "_vazias_conhecidas", lambda cfg: {})
+    monkeypatch.setattr(digestao_vault, "_falhas_conhecidas", lambda cfg: {})
+    monkeypatch.setattr(digestao_vault, "_lembrar_falhas", lambda cfg, falhas: None)
     monkeypatch.setattr(digestao_vault, "_gravar", lambda vault, titulo, corpo, data: {"path": titulo})
     chamadas = []
 
