@@ -714,6 +714,13 @@ class IngestManager:
         skipped_duplicate: list[str] = []
         linhas_repetidas = 0
         trechos_velhos = 0
+        # O mesmo `redigir_segredos` que cobre a nota antes de gravar (notewriter._proteger): o trecho
+        # ingerido tambem vira resultado de busca. Medido no servidor gss em 09/12/2026: o texto de um
+        # client_secret OAuth do Google, de um .json de ~/Downloads, estava no indice, e a ingestao era
+        # o unico caminho que escreve no indice sem passar pelo pacote `segredos`.
+        # `proteger` le o `redigir_segredos` e devolve o texto como esta quando ele esta desligado.
+        from .segredos import proteger
+        segredos_cobertos: dict[str, int] = {}
         dedup = DeduplicadorDeTexto() if getattr(self._cfg, "ingest_dedup_repeated_text", True) else None
         # Arquivos de texto pulados por nao terem mudado ainda contam como "ja visto"
         # para os que vierem depois. So sao lidos quando algum arquivo de texto
@@ -793,6 +800,10 @@ class IngestManager:
                         new_cached_files[f_str] = [f_mtime, f_size, "duplicate"]
                         trechos_velhos += self._apagar_trechos_que_sobraram(f_str, set())
                         continue
+
+                content, cobertos = proteger(self._cfg, content)
+                for tipo, n in cobertos.items():
+                    segredos_cobertos[tipo] = segredos_cobertos.get(tipo, 0) + n
 
                 chunks = chunk_text(content, max_chars=max_chars, overlap=overlap)
                 # Ingested files are the bulk of a real index (92.8% of rows on
@@ -896,6 +907,9 @@ class IngestManager:
             result["duplicate_files"] = skipped_duplicate[:20]
         if trechos_velhos:
             result["stale_chunks_removed"] = trechos_velhos
+        if segredos_cobertos:
+            # So a contagem por tipo: o segredo nao volta na resposta.
+            result["secrets_redacted"] = segredos_cobertos
         if configured_match is not None:
             result["configured_source"] = configured_source.get("name") or source_key
         if excluded:

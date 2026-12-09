@@ -47,6 +47,9 @@ PADROES: tuple[Padrao, ...] = (
     Padrao("github", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}")),
     Padrao("github_fino", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{40,}")),
     Padrao("google", re.compile(r"\bAIza[0-9A-Za-z_-]{35}")),
+    # Segredo de cliente OAuth do Google (o client_secret do .json baixado do console). Achado no indice
+    # do servidor gss em 09/12/2026, num arquivo ingerido: nenhum padrao daqui o cobria.
+    Padrao("google_oauth", re.compile(r"\bGOCSPX-[A-Za-z0-9_-]{20,}")),
     Padrao("aws", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     Padrao("slack", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
     Padrao("clickup", re.compile(r"\bpk_[0-9]+_[A-Z0-9]{20,}")),
@@ -85,6 +88,16 @@ def redigir(texto: str, extras: tuple[str, ...] = ()) -> tuple[str, dict[str, in
             return inteiro.replace(alvo, _cobrir(p.tipo, alvo)) if p.grupo else _cobrir(p.tipo, alvo)
         saida = p.regex.sub(troca, saida)
     return saida, contagem
+
+
+def proteger(cfg, texto: str) -> tuple[str, dict[str, int]]:
+    """`redigir` com o que a config manda: nada se `redigir_segredos` estiver desligado, e o
+    `server_token` como segredo conhecido. Le o cfg por getattr para o pacote seguir sem
+    importar nada do nucleo (a ingestao e a escrita de nota chamam daqui)."""
+    if not getattr(cfg, "redigir_segredos", True):
+        return texto, {}
+    token = getattr(cfg, "server_token", "") or ""
+    return redigir(texto, (token,) if token else ())
 
 
 def achar(texto: str, extras: tuple[str, ...] = ()) -> dict[str, int]:
