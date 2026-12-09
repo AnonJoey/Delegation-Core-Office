@@ -1,8 +1,9 @@
 """Liga `referencias/` ao vault: caminho morto por nota, na busca e numa ferramenta.
 
 - `marcar_mortas(cfg, hits)`: poe `dead_refs` nos acertos da busca que citam
-  caminho que nao existe mais. So `stat`, sem busca por nome: a busca nao
-  pode ficar mais lenta por isso. Cache por (caminho, mtime) da nota.
+  caminho que nao existe mais, e `source_missing` no acerto de arquivo ingerido
+  que saiu do disco. So `stat`, sem busca por nome: a busca nao pode ficar mais
+  lenta por isso. Cache por (caminho, mtime) da nota.
 - `da_nota` / `varrer`: o relatorio completo, com sugestao de onde o arquivo
   esta agora (plocate, se houver).
 
@@ -94,6 +95,12 @@ def marcar_mortas(cfg, hits: list[dict]) -> None:
     for h in hits:
         try:
             p = h.get("path") or ""
+            # Arquivo ingerido apagado do disco: o texto ainda vem do indice, mas o caminho nao abre.
+            # Medido em 09/12/2026 no daemon do servidor gss: dois dos cinco acertos de uma busca
+            # com scope='external' eram arquivos ja apagados, sem marca nenhuma.
+            if h.get("kind") == "external" and Path(p).is_absolute() and not Path(p).exists():
+                h["source_missing"] = True
+                continue
             if p.endswith(".md"):
                 m = mortas(cfg, p)
                 if m:

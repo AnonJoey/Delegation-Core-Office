@@ -418,7 +418,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     'generated' (graph_build wiki articles), 'external' (ingest_folder'd files),
     'notes+external' (everything except generated articles), 'all' (everything).
     graph='<name>' restricts to one built code graph.
-    Each hit carries its 'kind'.
+    Each hit carries its 'kind'. An external hit whose file was deleted from disk
+    carries source_missing=true: its text comes only from the index, and
+    ingest_forget(<file>) removes it.
 
     Leaving scope unset picks it per vault rather than shipping one answer for
     every machine. A vault carrying code graphs is mostly not the user's writing
