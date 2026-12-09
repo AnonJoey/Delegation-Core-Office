@@ -1100,7 +1100,7 @@ class VaultManager:
         return sum(1 for _ in folder_path.rglob("*.md"))
 
     def list_notes(self, folder: str, limit: int = 20) -> list[dict]:
-        """List notes in a folder (including subfolders) sorted newest-first by mtime.
+        """List notes in a folder (including subfolders), newest note date first (facetas.data_do_arquivo).
 
         rglob, not glob: reindex_vault() already made this exact fix (see its own
         comment) because a non-recursive glob silently omits subfolder notes. This
@@ -1111,7 +1111,8 @@ class VaultManager:
         folder_path = self.cfg.vault / folder
         if not folder_path.exists():
             return []
-        files = sorted(folder_path.rglob("*.md"), key=lambda f: f.stat().st_mtime, reverse=True)
+        from .facetas import data_do_arquivo  # pela data da nota: o mtime muda com o sync e a manutencao
+        files = sorted(folder_path.rglob("*.md"), key=lambda f: (data_do_arquivo(f), f.stat().st_mtime), reverse=True)
         return [self._note_row(f) for f in files[:limit]]
 
     def _note_row(self, f: Path) -> dict:

@@ -1138,7 +1138,9 @@ async def run_maintenance(ctx: Context | None = None) -> str:
 
 @mcp.tool()
 def vault_list_notes(folder: str, limit: int = 20) -> str:
-    """List notes in a vault folder sorted newest-first. Returns title, date, path, size.
+    """List notes in a vault folder sorted newest-first by the note's date (from the file
+    name, else its frontmatter, else the file's modification time). Returns title, date,
+    path, size. A `limit` below 1 counts as 1.
 
     `count` is how many were returned; `total` is how many the folder holds.
     When `truncated` is true you are seeing only the newest `limit` — raise the
@@ -1148,7 +1150,9 @@ def vault_list_notes(folder: str, limit: int = 20) -> str:
     if not resolved_folder:
         return json.dumps(erros.entrada_invalida(f"Invalid folder '{folder}'. Valid: {_vault.cfg.vault_folders}"))
     folder = resolved_folder
-    notes = _vault.list_notes(folder, limit=limit)
+    # Como em search_vault, handoff_list e memory_list: abaixo de 1 vira 1. Antes, limit=-1 era
+    # uma fatia do Python e devolvia todas menos a ultima (28 de 29 em Tools, gss, 09/12/2026).
+    notes = _vault.list_notes(folder, limit=max(1, limit))
     total = _vault.count_notes(folder)
     return json.dumps({"folder": folder, "count": len(notes), "total": total,
                        "truncated": total > len(notes), "notes": notes})
@@ -1164,7 +1168,7 @@ def vault_find_notes(query: str, limit: int = 30) -> str:
     did not return it in the top 3. Results are ranked: exact stem, prefix,
     substring, then anywhere in the path.
     """
-    results = _vault.find_notes(query, limit=limit)
+    results = _vault.find_notes(query, limit=max(1, limit))  # abaixo de 1 vira 1, como em vault_list_notes
     return json.dumps({"query": query, "count": len(results), "results": results})
 
 

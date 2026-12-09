@@ -40,6 +40,23 @@ def data_da_nota(rel: str, cabeca: str, mtime: float) -> str:
     return datetime.fromtimestamp(mtime).strftime("%Y-%m-%d")
 
 
+def data_do_arquivo(p: Path) -> str:
+    """`data_da_nota` lendo do disco. O cabecalho so e lido quando o nome nao traz a data: no
+    servidor gss (09/12/2026), ler os 77.886 de Reference sem data no nome levou 1,09 s."""
+    try:
+        mtime = p.stat().st_mtime
+    except OSError:
+        return ""
+    cabeca = ""
+    if not _DATA_NOME.search(p.name):
+        try:
+            with p.open(encoding="utf-8", errors="ignore") as f:
+                cabeca = f.read(600)
+        except OSError:
+            pass
+    return data_da_nota(p.name, cabeca, mtime)
+
+
 def data_valida(texto: str) -> str | None:
     """'2026-09-20' volta igual; qualquer outra coisa, None."""
     try:
