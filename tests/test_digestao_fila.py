@@ -185,3 +185,40 @@ def test_a_chave_digere_e_o_wikilink_nao_sofrem_a_troca_do_travessao(vault):
     novo = next(f for f in r["feitos"] if f["transcricao"] == f"{stem}.md")
     texto = (vault.cfg.vault / novo["resumo"]).read_text(encoding="utf-8")
     assert f"digere: {stem}" in texto and f"[[{stem}]]" in texto
+
+
+def _modelo_que_quebra_em(marca):
+    base = modelo()
+
+    def perguntar(system, prompt):
+        if marca in prompt:
+            raise RuntimeError("llama.cpp answered with an empty message (finish_reason='tool_calls')")
+        return base(system, prompt)
+    return perguntar
+
+
+def test_transcricao_que_sempre_falha_sai_da_fila(vault):
+    """Medido em 06/12/2026: 9 transcricoes falhavam em todo lote e ocupavam 9 das 20 vagas."""
+    s = vault.cfg.vault / "Sessions"
+    ruim = s / "2026-09-09-transcript-ruim.md"
+    ruim.write_text(FALA + "\nQUEBRA\n")
+    for _ in range(digestao_vault.LIMITE_FALHAS):
+        assert ruim in digestao_vault.pendentes(vault.cfg)
+        r = digestao_vault.digerir(vault, maximo=2, perguntar=_modelo_que_quebra_em("QUEBRA"))
+        assert r["feitos"], r
+        for f in r["feitos"]:  # as boas saem da fila; deixa outras boas para a proxima volta
+            (s / f["transcricao"]).unlink()
+        (s / f"2026-09-0{len(list(s.iterdir())) % 9}-transcript-boa{_}.md").write_text(FALA)
+    assert ruim not in digestao_vault.pendentes(vault.cfg)
+    assert digestao_vault.travadas(vault.cfg) == [ruim.name]
+    ruim.write_text(FALA + "\nmudou\n")  # arquivo mudou: volta a ser tentada
+    assert ruim in digestao_vault.pendentes(vault.cfg)
+
+
+def test_modelo_fora_do_ar_nao_tira_ninguem_da_fila(vault):
+    def quebra(system, prompt):
+        raise ConnectionError("llama fora")
+    for _ in range(digestao_vault.LIMITE_FALHAS + 1):
+        digestao_vault.digerir(vault, maximo=2, perguntar=quebra)
+    assert digestao_vault.travadas(vault.cfg) == []
+    assert len(digestao_vault.pendentes(vault.cfg)) == 4
