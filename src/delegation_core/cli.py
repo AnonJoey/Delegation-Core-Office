@@ -2484,7 +2484,9 @@ def construir_parser():
     p_proc_create.add_argument("--steps", default="", help="Comma-separated step descriptions")
 
     p_proc_list = process_sub.add_parser("list", help="List tracked processes")
-    p_proc_list.add_argument("--status", default="active", help="active|paused|done|cancelled|all")
+    p_proc_list.add_argument("--status", default="active", type=str.lower,
+                             choices=["active", "paused", "done", "cancelled", "all"],
+                             help="active|paused|done|cancelled|all")
     p_proc_list.add_argument("--query", default="", help="only processes whose name, description or notes contain this text")
 
     p_proc_update = process_sub.add_parser("update", help="Update a tracked process")

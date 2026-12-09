@@ -137,7 +137,7 @@ from .localworker import LocalTaskWorker
 from .organizer import heal as _heal_notes
 from .organizer import relink_folder as _relink_folder
 from .organizer import run as _run_maintenance
-from .tracker import ProcessTracker
+from .tracker import VALID_STATUSES as _STATUS_DE_PROCESSO, ProcessTracker
 from fastmcp import Context
 from . import progresso as _progresso
 from .vault import VaultManager, resolve_vault_folder
@@ -1075,9 +1075,14 @@ def local_task_list(status: str = "", limit: int = 20) -> str:
     "cancelled") or omit it for everything. Use this to see what the other
     connected agents have put in the line before adding to it.
     """
+    status = (status or "").strip().lower()
+    if status and status not in _localqueue.STATES:
+        # Mesmo defeito do process_list: o filtro desconhecido devolvia a fila vazia calado.
+        return json.dumps(erros.entrada_invalida(
+            f"Invalid status '{status}'. Valid: {', '.join(_localqueue.STATES)}, or empty for all"))
     return json.dumps({
         "queue": _localqueue.stats(),
-        "tasks": _localqueue.list_tasks(status=status, limit=limit),
+        "tasks": _localqueue.list_tasks(status=status, limit=max(1, limit)),  # abaixo de 1 vira 1
     })
 
 
@@ -2526,7 +2531,13 @@ def process_create(name: str, description: str = "", steps: str = "",
 
 @mcp.tool()
 def process_list(status: str = "active", query: str = "") -> str:
-    """List tracked processes. status: active|paused|done|cancelled|all."""
+    """List tracked processes. status: active|paused|done|cancelled|all (case does not matter)."""
+    status = (status or "active").strip().lower()
+    if status != "all" and status not in _STATUS_DE_PROCESSO:
+        # Um status que o registro nao conhece filtrava tudo e respondia count 0, igual a
+        # "nao ha processo aberto": process_list(status="Active") no daemon, 09/12/2026.
+        return json.dumps(erros.entrada_invalida(
+            f"Invalid status '{status}'. Valid: active, paused, done, cancelled, all"))
     processes = _tracker.list_processes(status=status, query=query)
     return json.dumps({
         "status_filter": status, "query": query, "count": len(processes),
@@ -2904,10 +2915,15 @@ def question_resolve(question_id: str, expected_revision: int, answer: str, evid
 def question_list(status: str = "open", topic: str = "") -> str:
     """
     Open questions, most severe first. status: open (open + investigating),
-    answered, wont_answer or all. Evidence notes that no longer exist are
-    listed under missing_evidence.
+    investigating, answered, wont_answer or all (case does not matter). Evidence
+    notes that no longer exist are listed under missing_evidence.
     """
     from . import perguntas
+    status = (status or "open").strip().lower()
+    if status != "all" and status not in perguntas.ESTADOS:
+        # Mesmo defeito do process_list: o filtro desconhecido devolvia count 0 calado.
+        return json.dumps(erros.entrada_invalida(
+            f"Invalid status '{status}'. Valid: open, investigating, answered, wont_answer, all"))
     itens = perguntas.listar(status, topic, raiz=_vault.cfg.vault)
     return json.dumps({"status_filter": status, "count": len(itens), "questions": itens}, ensure_ascii=False)
 
