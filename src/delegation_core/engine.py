@@ -45,6 +45,45 @@ class EmptyAnswer(RuntimeError):
     """
 
 
+
+class ServidorTravado(RuntimeError):
+    """O servidor do modelo aceitou o pedido e nao respondeu, nem a um pedido de 1 token.
+
+    Tipo proprio porque quem processa uma fila (a digestao) tem que parar a fila
+    inteira, e nao passar para o proximo item: o proximo esperaria o mesmo prazo
+    no mesmo servidor parado.
+    """
+
+
+# Prazo de leitura de um pedido ao modelo local. Era 3600 s fixo, por tentativa,
+# com 3 tentativas: num Mac em 09 e 10/12/2026 o mlx_lm.server travou (aceitava
+# conexao, /health 200, nenhuma resposta) e a digestao ficou 21 horas parada, uma
+# hora por tentativa, segurando a fila do modelo para todas as outras ferramentas.
+# O /health nao ve a trava: no mlx_lm.server 0.32.2 ele so confere se a thread de
+# geracao esta viva.
+_PRAZO_TETO_S = 3600.0       # o de antes; sem velocidade medida, nada muda
+_PRAZO_PISO_S = 120.0
+_PRAZO_FOLGA_S = 60.0
+_PRAZO_FATOR = 3.0
+_CHARS_POR_TOKEN = 3.0       # menos caracteres por token do que o real: mais tokens, mais prazo
+_SONDA_TETO_S = 600.0
+
+
+def _prazo_de_leitura(tok_sec: float, tokens_resposta: int, chars_prompt: int) -> float:
+    """Quanto esperar pela resposta de um pedido, a partir da velocidade medida.
+
+    Conta o prompt como se cada token dele custasse o mesmo que um token gerado.
+    Processar o prompt e sempre mais rapido que gerar, entao isto ja e um teto
+    folgado; o fator 3 cobre a geracao mais lenta com contexto longo. Sem
+    velocidade medida, o prazo de antes.
+    """
+    if not tok_sec or tok_sec <= 0:
+        return _PRAZO_TETO_S
+    tokens = chars_prompt / _CHARS_POR_TOKEN + max(0, tokens_resposta)
+    prazo = _PRAZO_FOLGA_S + _PRAZO_FATOR * tokens / tok_sec
+    return min(_PRAZO_TETO_S, max(_PRAZO_PISO_S, prazo))
+
+
 # Normal-mode per-task token defaults
 _TASK_BUDGETS: dict[str, int] = {
     "classify":       15,
@@ -459,11 +498,15 @@ class DelegationEngine:
         if not getattr(self.cfg, "llama_enable_thinking", False):
             payload["chat_template_kwargs"] = {"enable_thinking": False}
 
+        prazo = _prazo_de_leitura(calibracao.ler(self.cfg.tok_sec), effective_tokens,
+                                  len(prompt) + len(system))
+        prazo_da_vez = prazo
         for attempt in range(1, max_retries + 1):
             try:
                 r = await self._async_client.post(
                     f"{self.cfg.llama_url}/v1/chat/completions",
                     json=payload,
+                    timeout=httpx.Timeout(prazo_da_vez, connect=10.0),
                 )
                 if r.status_code == 200:
                     return self._answer_of(r.json())
@@ -473,7 +516,18 @@ class DelegationEngine:
                     continue
                 r.raise_for_status()
             except httpx.TimeoutException:
-                logger.warning("Inference timeout. Retry %d/%d", attempt, max_retries)
+                logger.warning("Inference timeout after %.0fs. Retry %d/%d",
+                               prazo_da_vez, attempt, max_retries)
+                sonda = min(prazo, _SONDA_TETO_S)
+                if not await self._servidor_responde(sonda):
+                    raise ServidorTravado(
+                        f"the local model server is stuck: no answer to a {task!r} request "
+                        f"in {prazo_da_vez:.0f}s, nor to a 1-token test request in {sonda:.0f}s. "
+                        "Restart the server (an mlx_lm.server kept by launchd: "
+                        "launchctl kickstart -k gui/$(id -u)/<its label>)."
+                    )
+                # Vivo e so lento: as proximas tentativas esperam como antes.
+                prazo_da_vez = _PRAZO_TETO_S
                 await asyncio.sleep(retry_delay)
             except EmptyAnswer:
                 # Not transient. The server answered, in time, with nothing —
@@ -489,6 +543,31 @@ class DelegationEngine:
                 await asyncio.sleep(retry_delay)
 
         raise RuntimeError("Exhausted retries without success.")
+
+    async def _servidor_responde(self, prazo: float) -> bool:
+        """Um pedido de 1 token: qualquer resposta HTTP quer dizer que o servidor anda.
+
+        Roda depois de um pedido que estourou o prazo, para separar "lento" de
+        "parado". O mlx_lm.server junta pedidos num lote, entao a sonda nao espera
+        o pedido abandonado terminar; mesmo num servidor de uma vaga, `prazo` e o
+        tempo que um pedido inteiro deveria levar.
+        """
+        corpo = {
+            "model": getattr(self.cfg, "modelo_no_pedido", "local"),
+            "messages": [{"role": "user", "content": "ok"}],
+            "max_tokens": 1,
+            "temperature": 0.0,
+        }
+        if not getattr(self.cfg, "llama_enable_thinking", False):
+            corpo["chat_template_kwargs"] = {"enable_thinking": False}
+        try:
+            await self._async_client.post(
+                f"{self.cfg.llama_url}/v1/chat/completions", json=corpo,
+                timeout=httpx.Timeout(prazo, connect=10.0),
+            )
+            return True
+        except httpx.HTTPError:
+            return False
 
     # ── private ──────────────────────────────────────────────────────────────
 
