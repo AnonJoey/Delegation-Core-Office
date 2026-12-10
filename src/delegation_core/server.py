@@ -232,7 +232,23 @@ async def _lifespan(_server):
                 await task
 
 
-mcp = FastMCP("delegation-core", lifespan=_lifespan)
+#: O que todo cliente MCP recebe no `initialize`. Ate 10/12/2026 o servidor
+#: nao mandava instrucao nenhuma: o protocolo "procure no vault antes de
+#: responder" so existia no CLAUDE.md de quem usa o Claude Code, e qualquer
+#: outro cliente (Claude Desktop, um conector, outra maquina sem o CLAUDE.md)
+#: recebia so a lista de ferramentas e respondia de memoria. Relato de um
+#: usuario em 10/12: o Claude resumiu um livro so pelo indice, sem abrir o PDF
+#: do vault, e tratou como cliente a empresa em que o usuario trabalha.
+INSTRUCOES_DO_SERVIDOR = """\
+This server is the user's own memory: their notes, meeting transcripts, documents and books, with search over all of it.
+
+1. Search before you answer. Before the first substantive answer in a conversation, and before answering about any person, company, project, document or book, call `ask_vault` (a fact) or `search_vault` (a topic). Do it unprompted: the user should never have to tell you that the material is in the vault. Answer from your own memory only after the vault came back without it, and say that it did.
+2. Who the user is comes from the vault, not from assumptions: their role, the company they work for, and how they relate to each organization. A company the user works for or directs is not their client; call an organization a client only when a note says so.
+3. Name the notes you used. When a note contradicts what you remember, the note wins.
+4. When the user decides or corrects something, save it with `write_note` (new topic) or `vault_update_note` (existing note), so the next conversation starts from it.
+"""
+
+mcp = FastMCP("delegation-core", instructions=INSTRUCOES_DO_SERVIDOR, lifespan=_lifespan)
 
 
 def _retomar_reconstrucao_na_partida() -> threading.Thread:
