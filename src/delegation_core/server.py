@@ -3321,6 +3321,9 @@ def run_server(cfg: Config):
 
     mcp.add_middleware(_ClientTrackingMiddleware())
     mcp.add_middleware(livro_mcp.LivroMiddleware(cfg))
+    # Por dentro do livro-caixa (o primeiro adicionado e o de fora), para ele ja ver o erro tipado.
+    from .erro_tipado_mcp import ErroTipadoMiddleware as _ErroTipadoMiddleware
+    mcp.add_middleware(_ErroTipadoMiddleware())
 
     # Wired here rather than at module import so that importing server.py — which
     # the tests and the capability registry both do — never has the side effect of
