@@ -82,6 +82,27 @@ VOCABULARIO = frozenset({
 })
 _OBJ = re.compile(r"\{[^{}]*\}")
 
+# `version` tem que ter forma de versao. Medido em 09/12/2026 no banco do gss
+# (813 fatos de 227 notas): 28 dos 82 valores de `version` nao tinham, e quase
+# todos eram outra coisa: tamanho ("13.2GB", 8 deles), commit ("5c466b6",
+# "master 96d34d8"), licenca ("Apache-2.0"), a versao de outro programa
+# ("Python 3.12.3" como versao do delegation-core-agents, "systemd 255" como a
+# do gss), nome sem numero ("Void Linux", "Python nativo"). Sozinhos no grupo,
+# nenhum aparecia como divergencia, e `vault_facts` respondia "Python 3.12.3" e
+# "Apache-2.0" como a versao atual. O separador do sufixo nao pode ser ponto:
+# com ele, "13.2GB" passava como "13" mais ".2GB". Passam o sufixo de kernel
+# ("6.18.55-2-cachyos-lts", "6.18.56_1"), o ".x" ("v0.16.x") e os marcadores
+# dev, rc e post. Perda conhecida: um codigo de BIOS ("R0200DA").
+FORMA_VERSAO = re.compile(
+    r"v?\d+(?:\.(?:\d+|x))*(?:\.?(?:dev|post|rc|alpha|beta|a|b)\d*)?(?:[-+_][0-9a-z][0-9a-z._+-]*)?", re.I)
+
+
+def aceito(atributo: str, valor: str) -> bool:
+    """O valor tem a forma que o atributo pede. Vale na extracao e na leitura, para o que ja estava gravado."""
+    if (atributo or "").strip().lower() == "version":
+        return bool(FORMA_VERSAO.fullmatch((valor or "").strip()))
+    return True
+
 
 @dataclass(frozen=True)
 class Fato:
@@ -146,6 +167,8 @@ def validar(brutos: list[dict], texto: str) -> list[Fato]:
             continue
         # `[[nota]]` e ligacao do vault, nao valor de nada (saiu como `repository`)
         if v.startswith("[["):
+            continue
+        if not aceito(a, v):
             continue
         k = (chave(s), chave(a), vn)
         if k in vistos or not k[0] or not k[1]:

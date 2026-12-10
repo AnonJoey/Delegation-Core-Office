@@ -239,8 +239,9 @@ def test_divergencia_so_em_atributo_unico_e_valor_que_nao_contem_o_outro(arm):
     assert arm.buscar(sujeito="proj")[0]["divergent"] is False       # path e multiplo
     assert arm.buscar(sujeito="y")[0]["divergent"] is False          # mesma nota nao diverge de si
     # o par mostrado e de notas diferentes, mesmo quando a mais nova tem dois valores
-    arm.substituir("d.md", "2026-09-22", "h", [Fato("z", "version", "NVIDIA 595"), Fato("z", "version", "kernel 7")])
-    arm.substituir("e.md", "2026-06-18", "h", [Fato("z", "version", "build 236")])
+    # valores com forma de versao: `version` recusa o resto desde 09/12 (test_fato_versao_com_forma.py)
+    arm.substituir("d.md", "2026-09-22", "h", [Fato("z", "version", "595.1"), Fato("z", "version", "7.0")])
+    arm.substituir("e.md", "2026-06-18", "h", [Fato("z", "version", "236.4")])
     [g] = arm.buscar(sujeito="z")
     assert {c["note"] for c in g["conflict"]} == {"d.md", "e.md"}
 
