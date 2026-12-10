@@ -4,6 +4,9 @@
 [indice_atrasado]
 description = "More than `alerta_indice_atrasado` notes changed and were not reindexed."
 
+[vault_ausente]
+description = "The configured vault folder does not exist: renamed, moved, or its disk or cloud folder is not mounted. Until it is back, delegation-core writes nothing there and does not recreate it: the session-end export, maintenance, `write_note`, `export_session` and every scheduled task except `alertas` stop. Bring the folder back or point `vault_path` at it; do not move another folder over it, since a folder moved over another replaces it."
+
 [saude_do_vault]
 description = "More than 5 notes marked for repair, any broken wikilink, or any note whose frontmatter cannot be read."
 
@@ -20,7 +23,7 @@ description = "Files have been in the vault's `_inbox/` for more than 24 hours w
 description = "An active tracked process has had no update for `alerta_processo_parado_dias` days."
 
 [disco]
-description = "The vault's disk has less than 5 GB or less than 5% free."
+description = "The vault's disk has less than 5 GB or less than 5% free. Silent while the vault folder is missing (`vault_ausente` covers that)."
 
 [segredo_no_vault]
 description = "A note changed in the last 2 days contains something that looks like a secret (API key, token, private key)."

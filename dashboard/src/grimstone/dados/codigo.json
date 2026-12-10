@@ -1421,13 +1421,13 @@
  ],
  "modulos": [
   {
-   "arquivos": 125,
+   "arquivos": 126,
    "caminho": "",
-   "linhas": 33017,
+   "linhas": 33056,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 33017
+    "autoral": 33056
    }
   },
   {
@@ -1463,11 +1463,11 @@
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1355,
+   "linhas": 1366,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1355
+    "autoral": 1366
    }
   },
   {
@@ -1770,19 +1770,19 @@
   }
  ],
  "totais": {
-  "arquivos": 353,
+  "arquivos": 354,
   "ferramentas": 127,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 50,
    "leitura": 68
   },
-  "linhas": 86457,
-  "linhas_autorais": 40466,
+  "linhas": 86507,
+  "linhas_autorais": 40516,
   "modulos": 26,
   "testes": {
-   "arquivos": 348,
-   "funcoes": 3422
+   "arquivos": 349,
+   "funcoes": 3435
   }
  },
  "versao": "0.17.0"

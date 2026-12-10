@@ -247,7 +247,9 @@ def pagina_agenda() -> str:
               "With `agenda_enabled` on, the daemon runs these tasks by cron (local time). `agenda_tarefas`\n"
               "in `config.json` replaces the list; each entry may set `\"ligada\": false` to keep a task\n"
               "defined but off. `schedule_list` shows next run, last result and consecutive failures;\n"
-              "`schedule_run` runs one now.\n\n",
+              "`schedule_run` runs one now. While the vault folder does not exist (renamed, moved or not\n"
+              "mounted), only `alertas` runs: the others are skipped, not counted as runs or failures, and\n"
+              "run on the first cycle after the folder is back.\n\n",
               "| Task | Cron | Action | Arguments | What it does |\n|---|---|---|---|---|\n"]
     for t in vigia.TAREFAS_PADRAO:
         args = _valor(t.get("argumentos", {})) if t.get("argumentos") else ""
