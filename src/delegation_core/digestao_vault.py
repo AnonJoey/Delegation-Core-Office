@@ -246,7 +246,7 @@ def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None
 
 def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     from .digestao import resumir
-    from .engine import perguntar_local
+    from .engine import ServidorTravado, perguntar_local
 
     cfg = vault.cfg
     if not getattr(cfg, "digestao_enabled", True):
@@ -273,6 +273,7 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     # prenda a execucao.
     # prazo_s para o laco entre uma transcricao e outra quando o tempo acaba; a que ja comecou termina.
     fim = time.monotonic() + prazo_s if prazo_s is not None else None
+    travado = ""
     for tentativa, p in enumerate(fila):
         if len(feitos) + len(falhas) >= maximo or tentativa >= maximo * 5:
             break
@@ -281,6 +282,11 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
         try:
             texto = p.read_text(encoding="utf-8", errors="ignore")
             r = resumir(texto, pergunta)
+        except ServidorTravado as e:
+            # O servidor do modelo parou, nao a transcricao: a proxima esperaria o mesmo
+            # prazo no mesmo servidor, e a falha nao conta contra esta.
+            travado = str(e)[:300]
+            break
         except Exception as e:  # noqa: BLE001 - uma transcricao ruim nao para a fila
             falhas.append({"transcricao": p.name, "erro": str(e)[:200]})
             try:
@@ -325,6 +331,9 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
             falhas_mudaram = True
     if falhas_mudaram:
         _lembrar_falhas(cfg, falhas_antes)
-    return {"pendentes_antes": len(fila), "feitos": feitos, "falhas": falhas, "vazias": vazias,
-            "restam": max(0, len(fila) - len(feitos) - len(falhas) - len(vazias)),
-            "travadas": sum(1 for f in falhas_antes.values() if f.get("n", 0) >= LIMITE_FALHAS)}
+    saida = {"pendentes_antes": len(fila), "feitos": feitos, "falhas": falhas, "vazias": vazias,
+             "restam": max(0, len(fila) - len(feitos) - len(falhas) - len(vazias)),
+             "travadas": sum(1 for f in falhas_antes.values() if f.get("n", 0) >= LIMITE_FALHAS)}
+    if travado:
+        saida["servidor_travado"] = travado
+    return saida
