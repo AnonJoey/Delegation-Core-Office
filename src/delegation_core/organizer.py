@@ -31,6 +31,7 @@ from .linker import (  # noqa: F401 — some re-exported
     clean_display, ensure_aliases, inject_backlinks, relink_folder, wikilinks,
 )
 from .merger import try_merge
+from . import raiz_vault
 from .config import resolve_folder
 from .sidecar import is_sidecar, load as load_sidecar, resolve_folder_hint, sidecar_for
 from .splitter import inject_sibling_links, should_split
@@ -279,6 +280,12 @@ async def heal(engine, vault_manager) -> dict:
 
 async def run(engine, vault_manager) -> dict:
     cfg = vault_manager.cfg
+    # Sem a raiz, o mkdir com parents abaixo recriava o vault vazio com o nome
+    # antigo depois de uma troca de nome da pasta (raiz_vault.py).
+    if not raiz_vault.presente(cfg.vault):
+        return {"error": raiz_vault.mensagem(cfg.vault), "vault_missing": True,
+                "classified": [], "merged": [], "linked": [], "errors": [],
+                "skipped": [], "junk": [], "sidecars_archived": []}
     inbox:     Path = cfg.vault / "_inbox"
     processed: Path = cfg.vault / "_processed"
     failed:    Path = cfg.vault / "_failed"

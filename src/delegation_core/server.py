@@ -155,6 +155,9 @@ def _post_write_links(note_path: Path, rel_path: str, folder: str, stem: str) ->
 async def _full_maintenance_cycle(engine, vault) -> dict:
     """Inbox processing + heal pass. Used by both sync and bg maintenance tools."""
     results = await _run_maintenance(engine, vault)
+    if results.get("vault_missing"):
+        # o reparo reescreveria nota a nota pelo modelo local um vault que nao esta la
+        return results
     if vault.cfg.heal_per_run > 0:
         try:
             heal_result = await _heal_notes(engine, vault)

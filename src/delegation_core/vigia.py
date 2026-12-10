@@ -35,6 +35,7 @@ from types import SimpleNamespace
 from .agenda import Agenda, tarefas_de_config
 from .alertas import Disparo, MotorDeAlertas, Regra
 from .procs import sem_janela
+from . import raiz_vault
 
 logger = logging.getLogger("vigia")
 
@@ -57,6 +58,10 @@ TAREFAS_PADRAO = [
 ]
 
 SENTINELAS = ("no_auto_reindex",)
+
+#: Acoes da agenda que rodam com a pasta do vault ausente: so a que avalia os
+#: alertas, que e quem avisa que ela sumiu. As outras gravam no vault ou o leem.
+ACOES_SEM_VAULT = frozenset({"alertas"})
 
 
 # ── regras ──────────────────────────────────────────────────────────────────
@@ -86,6 +91,18 @@ def regra_indice_atrasado(ctx) -> list[Disparo]:
         return []
     return [Disparo("vault", f"{n} notas mudaram no disco e nao foram reindexadas",
                     {"notas": n, "exemplos": exemplos, "limite": limite})]
+
+
+def regra_vault_ausente(ctx) -> list[Disparo]:
+    """A pasta do vault configurada nao existe: trocou de nome, foi movida ou nao montou.
+
+    A saude ja respondia `vault_unreadable` nesse caso, mas nenhuma regra o
+    lia, e o aviso so aparecia para quem chamasse a saude a mao.
+    """
+    vault = getattr(ctx.cfg, "vault", None)
+    if vault is None or raiz_vault.presente(vault):
+        return []
+    return [Disparo("vault", raiz_vault.mensagem(vault), {"vault": str(vault)})]
 
 
 def regra_saude_do_vault(ctx) -> list[Disparo]:
@@ -160,6 +177,10 @@ def regra_processo_parado(ctx) -> list[Disparo]:
 
 
 def regra_disco(ctx) -> list[Disparo]:
+    # Sem a pasta do vault o disk_usage levantava FileNotFoundError e o alerta
+    # virava "a regra disco quebrou"; quem fala da pasta ausente e vault_ausente.
+    if not raiz_vault.presente(ctx.cfg.vault):
+        return []
     uso = shutil.disk_usage(ctx.cfg.vault)
     livre_gb = uso.free / 1e9
     frac = uso.free / uso.total
@@ -329,6 +350,8 @@ def regras_padrao() -> list[Regra]:
     return [
         Regra("indice_atrasado", regra_indice_atrasado, "aviso", para_s=3600,
               descricao="notas mudaram e nao foram reindexadas por mais de 1 h"),
+        Regra("vault_ausente", regra_vault_ausente, "critico",
+              descricao="a pasta do vault configurada nao existe; nada e gravado nela ate voltar"),
         Regra("saude_do_vault", regra_saude_do_vault, "aviso", para_s=1800),
         Regra("agenda_falhando", regra_agenda_falhando, "critico"),
         Regra("sentinela_esquecida", regra_sentinela_esquecida, "aviso", para_s=86400),
@@ -482,6 +505,12 @@ class Vigia:
         acao = self.acoes().get(t.acao)
         if acao is None:
             return {"error": f"Unknown action '{t.acao}' for task {nome}"}
+        if t.acao not in ACOES_SEM_VAULT and not raiz_vault.presente(self.cfg.vault):
+            # Sem a raiz, as acoes gravam no vault e recriariam a pasta vazia com
+            # o nome antigo (raiz_vault.py), ou leriam um vault vazio como verdade.
+            # Nao conta como execucao nem como falha: o alerta vault_ausente e o
+            # aviso unico, e a tarefa roda no primeiro ciclo depois que a pasta voltar.
+            return {"skipped": "vault_missing", "task": nome, "vault": str(self.cfg.vault)}
         return self.agenda.executar(t, acao, agora=agora)
 
     def ciclo(self, agora: datetime | None = None) -> list[str]:
