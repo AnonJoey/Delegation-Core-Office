@@ -14,12 +14,13 @@ Severities are the values the program reports: `info`, `aviso` (warning) and `cr
 | Rule | Severity | Waits | What it watches |
 |---|---|---|---|
 | `indice_atrasado` | `aviso` | 3600 s | More than `alerta_indice_atrasado` notes changed and were not reindexed. |
+| `vault_ausente` | `critico` | no wait | The configured vault folder does not exist: renamed, moved, or its disk or cloud folder is not mounted. Until it is back, delegation-core writes nothing there and does not recreate it: the session-end export, maintenance, `write_note`, `export_session` and every scheduled task except `alertas` stop. Bring the folder back or point `vault_path` at it; do not move another folder over it, since a folder moved over another replaces it. |
 | `saude_do_vault` | `aviso` | 1800 s | More than 5 notes marked for repair, any broken wikilink, or any note whose frontmatter cannot be read. |
 | `agenda_falhando` | `critico` | no wait | A scheduled task failed twice or more in a row. |
 | `sentinela_esquecida` | `aviso` | 86400 s | A sentinel file that turns a behavior off (`no_auto_reindex` in `~/.delegation_core`) is still there. |
 | `inbox_parado` | `info` | no wait | Files have been in the vault's `_inbox/` for more than 24 hours without maintenance processing them. |
 | `processo_parado` | `info` | no wait | An active tracked process has had no update for `alerta_processo_parado_dias` days. |
-| `disco` | `critico` | no wait | The vault's disk has less than 5 GB or less than 5% free. |
+| `disco` | `critico` | no wait | The vault's disk has less than 5 GB or less than 5% free. Silent while the vault folder is missing (`vault_ausente` covers that). |
 | `segredo_no_vault` | `critico` | no wait | A note changed in the last 2 days contains something that looks like a secret (API key, token, private key). |
 | `sumico_retido` | `critico` | no wait | A reindex held the removal from the index of notes that vanished from disk, because too many vanished at once (`reindex_sumico_minimo`, `reindex_sumico_fracao`). The index may be the last copy of their text: check the cloud client, its recycle bin and `recover-notes`, then release with `delegation-core reindex --accept-mass-removal`. |
 | `notas_so_na_nuvem` | `aviso` | 1800 s | Notes the cloud client left with no copy on this disk (macOS `SF_DATALESS`). Under launchd the daemon cannot download them, so health checks and reindex lose sight of them. Mark the vault folder as always kept on the device. |

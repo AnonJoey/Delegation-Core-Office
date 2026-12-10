@@ -106,6 +106,11 @@ def create_note(vault, folder: str, title: str, content: str,
     if not (title or "").strip():
         return {"error": "title is required"}
 
+    # A pasta da nota pode nascer aqui; a raiz do vault nao (raiz_vault.py).
+    from . import raiz_vault
+    if not raiz_vault.presente(cfg.vault):
+        return {"error": raiz_vault.mensagem(cfg.vault)}
+
     today = datetime.now().strftime("%Y-%m-%d")
     dest = cfg.vault / folder / f"{today}-{safe_filename(title)}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
