@@ -493,6 +493,17 @@ def main(raw: str | None = None, client: str = "claude") -> int:
         return 0
 
     vault = Path(vault_path).expanduser()
+    # A raiz do vault nao nasce aqui (a regra mora em raiz_vault.py, que este
+    # gancho so de biblioteca padrao nao importa). Depois de uma troca de nome
+    # da pasta, o mkdir com parents logo abaixo recriava a cada fim de sessao um
+    # vault novo e vazio com o nome antigo (medido em 10/12/2026). O transcrito
+    # continua onde o cliente o guarda.
+    if not vault.is_dir():
+        sys.stderr.write(
+            f"session_export: the vault folder {vault} does not exist (renamed, moved or not "
+            "mounted); not recreating it, so this transcript was not exported. Point vault_path "
+            f"in {CONFIG_PATH} at the vault\n")
+        return 0
     sessions_dir = _resolve_sessions_dir(vault, config)
 
     try:

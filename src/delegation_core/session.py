@@ -27,6 +27,10 @@ def export(vault, title: str, summary: str, key_decisions: str = "") -> dict:
     folder = resolve_folder("sessions", cfg.vault_folders) or cfg.vault_folders[0]
 
     from .vault import compose_note, safe_filename, unique_note_path
+    from . import raiz_vault
+    # A pasta Sessions pode nascer aqui; a raiz do vault nao (raiz_vault.py).
+    if not raiz_vault.presente(cfg.vault):
+        return {"error": raiz_vault.mensagem(cfg.vault)}
     safe = safe_filename(title)
     date_str = datetime.now().strftime("%Y-%m-%d")
     dest = cfg.vault / folder / f"{date_str}-{safe}.md"

@@ -6,7 +6,9 @@
 With `agenda_enabled` on, the daemon runs these tasks by cron (local time). `agenda_tarefas`
 in `config.json` replaces the list; each entry may set `"ligada": false` to keep a task
 defined but off. `schedule_list` shows next run, last result and consecutive failures;
-`schedule_run` runs one now.
+`schedule_run` runs one now. While the vault folder does not exist (renamed, moved or not
+mounted), only `alertas` runs: the others are skipped, not counted as runs or failures, and
+run on the first cycle after the folder is back.
 
 | Task | Cron | Action | Arguments | What it does |
 |---|---|---|---|---|
