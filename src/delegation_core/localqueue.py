@@ -47,6 +47,9 @@ STORE_PATH = Path.home() / ".delegation_core" / "local_tasks.json"
 #: Terminal states. A task in one of these is never claimed again.
 DONE_STATES = ("done", "error", "cancelled")
 
+#: Every state a task can be in: the ones above plus waiting (scheduled, queued) and running.
+STATES = ("scheduled", "queued", "running") + DONE_STATES
+
 #: How many finished tasks to keep. The line is a work queue, not a log — the
 #: vault is where anything worth keeping ends up. Without a cap this file grows
 #: without bound, and it is read whole on every claim.

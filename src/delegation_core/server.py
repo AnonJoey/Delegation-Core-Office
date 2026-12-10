@@ -137,7 +137,7 @@ from .localworker import LocalTaskWorker
 from .organizer import heal as _heal_notes
 from .organizer import relink_folder as _relink_folder
 from .organizer import run as _run_maintenance
-from .tracker import ProcessTracker
+from .tracker import VALID_STATUSES as _STATUS_DE_PROCESSO, ProcessTracker
 from fastmcp import Context
 from . import progresso as _progresso
 from .vault import VaultManager, resolve_vault_folder
@@ -232,7 +232,23 @@ async def _lifespan(_server):
                 await task
 
 
-mcp = FastMCP("delegation-core", lifespan=_lifespan)
+#: O que todo cliente MCP recebe no `initialize`. Ate 10/12/2026 o servidor
+#: nao mandava instrucao nenhuma: o protocolo "procure no vault antes de
+#: responder" so existia no CLAUDE.md de quem usa o Claude Code, e qualquer
+#: outro cliente (Claude Desktop, um conector, outra maquina sem o CLAUDE.md)
+#: recebia so a lista de ferramentas e respondia de memoria. Relato de um
+#: usuario em 10/12: o Claude resumiu um livro so pelo indice, sem abrir o PDF
+#: do vault, e tratou como cliente a empresa em que o usuario trabalha.
+INSTRUCOES_DO_SERVIDOR = """\
+This server is the user's own memory: their notes, meeting transcripts, documents and books, with search over all of it.
+
+1. Search before you answer. Before the first substantive answer in a conversation, and before answering about any person, company, project, document or book, call `ask_vault` (a fact) or `search_vault` (a topic). Do it unprompted: the user should never have to tell you that the material is in the vault. Answer from your own memory only after the vault came back without it, and say that it did.
+2. Who the user is comes from the vault, not from assumptions: their role, the company they work for, and how they relate to each organization. A company the user works for or directs is not their client; call an organization a client only when a note says so.
+3. Name the notes you used. When a note contradicts what you remember, the note wins.
+4. When the user decides or corrects something, save it with `write_note` (new topic) or `vault_update_note` (existing note), so the next conversation starts from it.
+"""
+
+mcp = FastMCP("delegation-core", instructions=INSTRUCOES_DO_SERVIDOR, lifespan=_lifespan)
 
 
 def _retomar_reconstrucao_na_partida() -> threading.Thread:
@@ -314,6 +330,12 @@ def _vault_subfolder_error(folder: str) -> str | None:
     return None
 
 
+# Os escopos que `VaultManager.search` filtra. Fora desta lista ela nao filtra nada, isto e,
+# busca tudo; por isso a ferramenta recusa em vez de responder como se tivesse filtrado
+# (09/12/2026: scope='files' devolveu notas do vault com "scope": "files" na resposta).
+ESCOPOS_DE_BUSCA = ("notes", "external", "notes+external", "generated", "all")
+
+
 def _default_scope() -> str:
     """The scope to search when the caller did not name one.
 
@@ -336,8 +358,13 @@ def _default_scope() -> str:
         configured = (getattr(_vault.cfg, "default_search_scope", "") or "").strip()
     except Exception:
         configured = ""
+    if configured.lower() in ESCOPOS_DE_BUSCA:
+        return configured.lower()
     if configured:
-        return configured
+        # Valor que a busca nao conhece filtraria nada, isto e, buscaria tudo. Segue o que o
+        # vault decide, e o capabilities mostra o valor recusado em `detail`.
+        logger.warning("default_search_scope %r is not a search scope (%s); using the vault default",
+                       configured, ", ".join(ESCOPOS_DE_BUSCA))
     try:
         health = _vault.get_health_summary()
         total = health.get("total_notes") or 0
@@ -407,7 +434,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     'generated' (graph_build wiki articles), 'external' (ingest_folder'd files),
     'notes+external' (everything except generated articles), 'all' (everything).
     graph='<name>' restricts to one built code graph.
-    Each hit carries its 'kind'.
+    Each hit carries its 'kind'. An external hit whose file was deleted from disk
+    carries source_missing=true: its text comes only from the index, and
+    ingest_forget(<file>) removes it.
 
     Leaving scope unset picks it per vault rather than shipping one answer for
     every machine. A vault carrying code graphs is mostly not the user's writing
@@ -434,7 +463,10 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     snippet_chars caps snippet length (0 = default); lower it when you only need
     titles and paths, since in agent mode every snippet is spent from your context.
     """
-    scope = scope or _default_scope()
+    scope = (scope or _default_scope()).strip().lower()
+    if scope not in ESCOPOS_DE_BUSCA:
+        return json.dumps(erros.entrada_invalida(
+            f"Invalid scope '{scope}'. Valid: {', '.join(ESCOPOS_DE_BUSCA)}"))
     # Facetas (facetas.py): pasta vai para o `where` da busca; data filtra
     # depois, sobre uma busca maior, porque a data da nota nao esta no indice.
     if folder:
@@ -445,6 +477,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     desde, ate = facetas.data_valida(since) if since else "", facetas.data_valida(until) if until else ""
     if desde is None or ate is None:
         return json.dumps(erros.entrada_invalida("since/until must be dates like 2026-09-20"))
+    if desde and ate and desde > ate:
+        # Faixa invertida nao acha nada, e a nota da busca vazia mandava alargar o escopo.
+        return json.dumps(erros.entrada_invalida(f"since ({desde}) is after until ({ate}): swap them"))
     pedir = limit if not (desde or ate) else min(max(limit * 5, 30), 100)
     pedir_final = pedir
     pedir = ranqueamento_vault.candidatos(_vault.cfg, pedir)  # autoridade: le mais para poder reordenar
@@ -470,10 +505,15 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     if not hits:
         empty = {"query": query, "summary": "No results above similarity threshold.",
                  "sources": [], "scope": scope_used}
-        if scope_used != "all":
-            empty["note"] = (f"Searched scope={scope_used!r}"
-                             + (f", graph={graph!r}" if graph else "")
-                             + " — retry with scope='all' to widen.")
+        # Todo filtro que estreitou a busca entra na nota, nao so o escopo. 09/12/2026, daemon do
+        # servidor gss: client desconhecido voltava vazio com "retry with scope='all'", e o indice
+        # dali nao tem cliente nenhum, entao alargar o escopo nunca traria nada.
+        filtros = [f"scope={scope_used!r}"] if scope_used != "all" else []
+        filtros += [f"{nome}={valor!r}" for nome, valor in
+                    (("graph", graph), ("client", client), ("folder", folder), ("since", desde), ("until", ate)) if valor]
+        if filtros:
+            empty["note"] = (f"Searched with {', '.join(filtros)}: drop or widen one of them to search more"
+                             + (" (vault_stats() lists the clients in the index)" if client else "") + ".")
         return json.dumps(empty)
     if "error" in hits[0]:
         return json.dumps(hits[0])
@@ -598,20 +638,24 @@ def aferir_busca(amostras: int = 50, semente: int = 0, gravar: bool = False) -> 
 @mcp.tool()
 def read_note(note_name: str) -> str:
     """
-    Read the full content of one specific vault note by filename stem (partial, case-insensitive).
+    Read the full content of one specific vault note.
+    note_name: the vault-relative path (with or without .md), the exact file
+    name stem, or a part of the stem that only one note has (case-insensitive).
+    A part that several notes share returns invalid_input with `candidates`.
     Use only when you need the complete text of a known note.
     For discovery or topic recall, use search_vault instead.
     """
-    matches = _vault.find_notes_by_stem(note_name)
-    if not matches:
-        return json.dumps(erros.nao_encontrado(f"Note not found: {note_name}"))
+    from .nome_de_nota import resolver_unica
+    alvo, erro = resolver_unica(_vault, note_name)
+    if erro:
+        return json.dumps(erro, ensure_ascii=False)
     try:
-        texto = matches[0].read_text(encoding="utf-8")
+        texto = alvo.read_text(encoding="utf-8")
     except OSError as e:
         return json.dumps(erros.falha(f"Could not read note: {e}"))
     try:
-        sonho_vault.abriu(_vault.cfg, matches[0].relative_to(_vault.cfg.vault).as_posix())
-        envelhecimento_vault.registrar_leituras(_vault.cfg, [matches[0].relative_to(_vault.cfg.vault).as_posix()])
+        sonho_vault.abriu(_vault.cfg, alvo.relative_to(_vault.cfg.vault).as_posix())
+        envelhecimento_vault.registrar_leituras(_vault.cfg, [alvo.relative_to(_vault.cfg.vault).as_posix()])
     except ValueError:
         pass
     return texto
@@ -1051,9 +1095,14 @@ def local_task_list(status: str = "", limit: int = 20) -> str:
     "cancelled") or omit it for everything. Use this to see what the other
     connected agents have put in the line before adding to it.
     """
+    status = (status or "").strip().lower()
+    if status and status not in _localqueue.STATES:
+        # Mesmo defeito do process_list: o filtro desconhecido devolvia a fila vazia calado.
+        return json.dumps(erros.entrada_invalida(
+            f"Invalid status '{status}'. Valid: {', '.join(_localqueue.STATES)}, or empty for all"))
     return json.dumps({
         "queue": _localqueue.stats(),
-        "tasks": _localqueue.list_tasks(status=status, limit=limit),
+        "tasks": _localqueue.list_tasks(status=status, limit=max(1, limit)),  # abaixo de 1 vira 1
     })
 
 
@@ -1114,7 +1163,9 @@ async def run_maintenance(ctx: Context | None = None) -> str:
 
 @mcp.tool()
 def vault_list_notes(folder: str, limit: int = 20) -> str:
-    """List notes in a vault folder sorted newest-first. Returns title, date, path, size.
+    """List notes in a vault folder sorted newest-first by the note's date (from the file
+    name, else its frontmatter, else the file's modification time). Returns title, date,
+    path, size. A `limit` below 1 counts as 1.
 
     `count` is how many were returned; `total` is how many the folder holds.
     When `truncated` is true you are seeing only the newest `limit` — raise the
@@ -1124,7 +1175,9 @@ def vault_list_notes(folder: str, limit: int = 20) -> str:
     if not resolved_folder:
         return json.dumps(erros.entrada_invalida(f"Invalid folder '{folder}'. Valid: {_vault.cfg.vault_folders}"))
     folder = resolved_folder
-    notes = _vault.list_notes(folder, limit=limit)
+    # Como em search_vault, handoff_list e memory_list: abaixo de 1 vira 1. Antes, limit=-1 era
+    # uma fatia do Python e devolvia todas menos a ultima (28 de 29 em Tools, gss, 09/12/2026).
+    notes = _vault.list_notes(folder, limit=max(1, limit))
     total = _vault.count_notes(folder)
     return json.dumps({"folder": folder, "count": len(notes), "total": total,
                        "truncated": total > len(notes), "notes": notes})
@@ -1140,7 +1193,7 @@ def vault_find_notes(query: str, limit: int = 30) -> str:
     did not return it in the top 3. Results are ranked: exact stem, prefix,
     substring, then anywhere in the path.
     """
-    results = _vault.find_notes(query, limit=limit)
+    results = _vault.find_notes(query, limit=max(1, limit))  # abaixo de 1 vira 1, como em vault_list_notes
     return json.dumps({"query": query, "count": len(results), "results": results})
 
 
@@ -1167,16 +1220,22 @@ def _relink_com_historico(vault, folder, **kw):
         return _relink_folder(vault, folder, **kw)
 
 
-def _caminho_da_nota(note: str) -> str | None:
-    """Caminho relativo: o proprio, se ja for um; senao o da nota com esse nome.
+def _caminho_da_nota(note: str) -> tuple[str | None, dict | None]:
+    """(caminho relativo, None) ou (None, erro). O caminho, se ja for um; senao o nome pela regra do `resolver_unica`.
 
-    Um caminho que nao existe mais no disco e aceito de proposito: e o caso de
-    quem quer o historico de uma nota apagada.
+    Um caminho que nao existe mais no disco e aceito de proposito, com ou sem
+    `.md`: e o caso de quem quer o historico de uma nota apagada (a restauracao
+    confina o destino ao vault com `resolve_in_vault`). Um nome que varias notas
+    tem e recusado com os candidatos: ate 09/12/2026 caia na primeira, e o
+    `vault_note_restore` sobrescrevia essa nota com uma versao antiga dela.
     """
-    if note.endswith(".md") and "/" in note:
-        return note
-    m = _vault.find_notes_by_stem(note)
-    return m[0].relative_to(_vault.cfg.vault).as_posix() if m else None
+    if "/" in note:
+        return (note if note.endswith(".md") else note + ".md"), None
+    from . import memoria
+    alvo, erro = memoria.resolver_unica(_vault, note)
+    if erro:
+        return None, erro
+    return alvo.relative_to(_vault.cfg.vault).as_posix(), None
 
 
 @mcp.tool()
@@ -1192,9 +1251,9 @@ def vault_note_history(note: str, limit: int = 20) -> str:
     h = historico_vault.abrir(_vault.cfg)
     if h is None:
         return json.dumps(erros.desligado("note history is disabled (historico_enabled=false)"))
-    rel = _caminho_da_nota(note)
-    if rel is None:
-        return json.dumps(erros.nao_encontrado(f"Note not found: {note}"))
+    rel, erro = _caminho_da_nota(note)
+    if erro:
+        return json.dumps(erro, ensure_ascii=False)
     return json.dumps({"path": rel, "versions": h.versoes(rel, limite=max(1, min(limit, 500)))})
 
 
@@ -1208,9 +1267,9 @@ def vault_note_diff(note: str, from_version: int = 2, to_version: int = 1) -> st
     h = historico_vault.abrir(_vault.cfg)
     if h is None:
         return json.dumps(erros.desligado("note history is disabled (historico_enabled=false)"))
-    rel = _caminho_da_nota(note)
-    if rel is None:
-        return json.dumps(erros.nao_encontrado(f"Note not found: {note}"))
+    rel, erro = _caminho_da_nota(note)
+    if erro:
+        return json.dumps(erro, ensure_ascii=False)
     d = h.diff(rel, de=from_version, para=to_version)
     if not d["ok"]:
         return json.dumps(erros.nao_encontrado(
@@ -1226,9 +1285,9 @@ async def vault_note_restore(note: str, version: int) -> str:
     again undoes this. A deleted note comes back at its old path. Use
     vault_note_history to pick the version number.
     """
-    rel = _caminho_da_nota(note)
-    if rel is None:
-        return json.dumps(erros.nao_encontrado(f"Note not found: {note}"))
+    rel, erro = _caminho_da_nota(note)
+    if erro:
+        return json.dumps(erro, ensure_ascii=False)
     r = await asyncio.to_thread(historico_vault.restaurar, _vault, rel, version)
     envelhecimento_vault.depois_de_restaurar(_vault.cfg, rel, r)
     if "error" in r:
@@ -1257,8 +1316,15 @@ def vault_inbox_status() -> str:
 
 @mcp.tool()
 def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5) -> str:
-    """Find notes semantically similar to the given note. Useful before merging."""
+    """Find notes semantically similar to the given note. Useful before merging.
+
+    note_name follows read_note: path, exact stem, or a part only one note has.
+    """
     results = _vault.find_similar(note_name, threshold=threshold, limit=limit)
+    if results and "error" in results[0]:
+        # O erro no topo, tipado: dentro de `similar` ele passava por resultado vazio.
+        e = results[0]
+        return json.dumps(e if "error_type" in e else erros.falha(e["error"]), ensure_ascii=False)
     return json.dumps({"source_note": note_name, "threshold": threshold, "similar": results})
 
 
@@ -1267,6 +1333,8 @@ def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5) 
 def vault_update_note(note_name: str, append_content: str, expected_hash: str = "") -> str:
     """Append content to an existing note and re-index. Prefer over write_note for follow-ups.
 
+    note_name follows read_note: path, exact stem, or a part only one note has;
+    a part several notes share is refused with `candidates`, nothing written.
     expected_hash (from vault_note_hash) makes the append fail with the current
     hash if someone else changed the note since you read it.
     """
@@ -1291,12 +1359,10 @@ def vault_update_note(note_name: str, append_content: str, expected_hash: str = 
                            "hash": memoria.hash_texto(alvo.read_bytes())})
     result = _vault.update_note(note_name, append_content)
     if "error" not in result:
-        matches = _vault.find_notes_by_stem(note_name)
-        if matches:
-            f = matches[0]
-            rel = f.relative_to(_vault.cfg.vault).as_posix()
-            _post_write_links(f, rel, f.parent.name, f.stem)
-    return json.dumps(result)
+        # Os links vao para a nota em que o texto entrou, pelo caminho que update_note devolveu.
+        f = _vault.cfg.vault / result["path"]
+        _post_write_links(f, result["path"], f.parent.name, f.stem)
+    return json.dumps(result, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -1595,7 +1661,9 @@ def ingest_status(detalhe: bool = False) -> str:
     """Return the ingestion registry: which external paths have been indexed and when.
 
     Each source reports its `file_count`. Pass detalhe=True for the per-file list,
-    which on a large source is hundreds of KB."""
+    which on a large source is hundreds of KB. Files deleted on disk inside a source
+    that still exists come back in `missing_files` (first 20) and `missing_file_count`:
+    their text still answers searches until ingest_forget(<file>)."""
     return json.dumps(_ingest.status(detalhe=detalhe))
 
 
@@ -1671,12 +1739,14 @@ async def capabilities() -> str:
         total = health.get("total_notes") or 0
         gerados = health.get("generated_notes") or 0
         configurado = (getattr(_vault.cfg, "default_search_scope", "") or "").strip()
+        aceito = configurado.lower() in ESCOPOS_DE_BUSCA
         escopo = {
             "resolved": _default_scope(),
-            "source": "config" if configurado else "vault-composition",
-            "detail": (f"default_search_scope={configurado!r} in config.json"
-                       if configurado else
-                       f"{gerados} generated of {total} notes"),
+            "source": "config" if aceito else "vault-composition",
+            "detail": (f"default_search_scope={configurado!r} in config.json" if aceito else
+                       f"{gerados} generated of {total} notes"
+                       + (f"; default_search_scope={configurado!r} in config.json is not a search scope"
+                          if configurado else "")),
         }
     except Exception as e:
         escopo = {"resolved": "notes", "source": "fallback", "detail": str(e)}
@@ -2155,10 +2225,11 @@ async def vault_note_code(note: str) -> str:
     """
     if not codigo_vault.ligado(_vault.cfg):
         return json.dumps(erros.desligado("note-to-code links are disabled (codigo_enabled=false)"))
-    matches = _vault.find_notes_by_stem(note)
-    if not matches:
-        return json.dumps(erros.nao_encontrado(f"Note not found: {note}"))
-    rel = matches[0].relative_to(_vault.cfg.vault).as_posix()
+    from . import memoria
+    alvo, erro = memoria.resolver_unica(_vault, note)
+    if erro:
+        return json.dumps(erro, ensure_ascii=False)
+    rel = alvo.relative_to(_vault.cfg.vault).as_posix()
     return json.dumps(await asyncio.to_thread(codigo_vault.da_nota, _vault.cfg, rel), ensure_ascii=False)
 
 
@@ -2392,10 +2463,11 @@ async def vault_dead_refs(note: str = "", folder: str = "", limit: int = 30) -> 
     if not referencias_vault.ligado(cfg):
         return json.dumps(erros.desligado("dead reference check is disabled (referencias_enabled=false)"))
     if note:
-        matches = _vault.find_notes_by_stem(note)
-        if not matches:
-            return json.dumps(erros.nao_encontrado(f"Note not found: {note}"))
-        rel = matches[0].relative_to(cfg.vault).as_posix()
+        from . import memoria
+        alvo, erro = memoria.resolver_unica(_vault, note)
+        if erro:
+            return json.dumps(erro, ensure_ascii=False)
+        rel = alvo.relative_to(cfg.vault).as_posix()
         return json.dumps(await asyncio.to_thread(referencias_vault.da_nota, cfg, rel), ensure_ascii=False)
     if folder and not (cfg.vault / folder).is_dir():
         return json.dumps(erros.nao_encontrado(f"Folder not found: {folder}"))
@@ -2494,7 +2566,13 @@ def process_create(name: str, description: str = "", steps: str = "",
 
 @mcp.tool()
 def process_list(status: str = "active", query: str = "") -> str:
-    """List tracked processes. status: active|paused|done|cancelled|all."""
+    """List tracked processes. status: active|paused|done|cancelled|all (case does not matter)."""
+    status = (status or "active").strip().lower()
+    if status != "all" and status not in _STATUS_DE_PROCESSO:
+        # Um status que o registro nao conhece filtrava tudo e respondia count 0, igual a
+        # "nao ha processo aberto": process_list(status="Active") no daemon, 09/12/2026.
+        return json.dumps(erros.entrada_invalida(
+            f"Invalid status '{status}'. Valid: active, paused, done, cancelled, all"))
     processes = _tracker.list_processes(status=status, query=query)
     return json.dumps({
         "status_filter": status, "query": query, "count": len(processes),
@@ -2696,8 +2774,11 @@ def status_card_save(name: str, query: str, scope: str = "", limit: int = 5, fol
     ("open incidents", "client X decisions") costs nothing when nothing moved.
     """
     from . import cartoes
+    if scope and scope.strip().lower() not in ESCOPOS_DE_BUSCA:
+        return json.dumps(erros.entrada_invalida(
+            f"Invalid scope '{scope}'. Valid: {', '.join(ESCOPOS_DE_BUSCA)}"))
     try:
-        return json.dumps({"status": "ok", "card": cartoes.salvar(name, query, scope, limit, folder)})
+        return json.dumps({"status": "ok", "card": cartoes.salvar(name, query, scope.strip().lower(), limit, folder)})
     except ValueError as e:
         return json.dumps(erros.entrada_invalida(str(e)))
 
@@ -2869,10 +2950,15 @@ def question_resolve(question_id: str, expected_revision: int, answer: str, evid
 def question_list(status: str = "open", topic: str = "") -> str:
     """
     Open questions, most severe first. status: open (open + investigating),
-    answered, wont_answer or all. Evidence notes that no longer exist are
-    listed under missing_evidence.
+    investigating, answered, wont_answer or all (case does not matter). Evidence
+    notes that no longer exist are listed under missing_evidence.
     """
     from . import perguntas
+    status = (status or "open").strip().lower()
+    if status != "all" and status not in perguntas.ESTADOS:
+        # Mesmo defeito do process_list: o filtro desconhecido devolvia count 0 calado.
+        return json.dumps(erros.entrada_invalida(
+            f"Invalid status '{status}'. Valid: open, investigating, answered, wont_answer, all"))
     itens = perguntas.listar(status, topic, raiz=_vault.cfg.vault)
     return json.dumps({"status_filter": status, "count": len(itens), "questions": itens}, ensure_ascii=False)
 
@@ -3254,6 +3340,9 @@ def run_server(cfg: Config):
 
     mcp.add_middleware(_ClientTrackingMiddleware())
     mcp.add_middleware(livro_mcp.LivroMiddleware(cfg))
+    # Por dentro do livro-caixa (o primeiro adicionado e o de fora), para ele ja ver o erro tipado.
+    from .erro_tipado_mcp import ErroTipadoMiddleware as _ErroTipadoMiddleware
+    mcp.add_middleware(_ErroTipadoMiddleware())
 
     # Wired here rather than at module import so that importing server.py — which
     # the tests and the capability registry both do — never has the side effect of

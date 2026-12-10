@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from .fatos import ArmazemDeFatos, extrair
+from .fatos.armazem import normalizar
 
 logger = logging.getLogger(__name__)
 
@@ -145,8 +146,11 @@ def para_busca(cfg, consulta: str, limite: int = 3) -> list[dict]:
                 "from": g["current_from"], "date": topo["date"]}
         if g["divergent"]:
             item["divergent"] = True
+            # So os valores que diferem do atual. Os tres seguintes por data repetiam o atual em 5 dos
+            # 18 fatos divergentes do servidor gss (09/12/2026): "8181" divergente de "8181".
+            atual = normalizar(g["current"])
             item["other_values"] = [{"value": v["value"], "note": v["note"], "date": v["date"]}
-                                    for v in g["values"][1:4]]
+                                    for v in g["values"][1:] if normalizar(v["value"]) != atual][:3]
         saida.append(item)
     return saida
 

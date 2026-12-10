@@ -14,7 +14,7 @@ from pathlib import Path
 
 import re
 
-from .extracao import Fato, chave, normalizar, unico
+from .extracao import Fato, aceito, chave, normalizar, unico
 
 
 def _casa(v: str) -> str:
@@ -102,6 +102,10 @@ class ArmazemDeFatos:
     def _grupos(self, linhas) -> list[dict]:
         grupos: dict[tuple, dict] = {}
         for nota, data, s, a, v, cit, ks, ka, kv in linhas:
+            # gravado antes da regra de forma (`extracao.aceito`): sai da resposta sem apagar nada do banco,
+            # e some de vez quando a nota for extraida de novo
+            if not aceito(a, v):
+                continue
             g = grupos.setdefault((ks, ka), {"subject": s, "attribute": a, "values": []})
             g["values"].append({"value": v, "note": nota, "date": data, "quote": cit, "_kv": kv})
         saida = []

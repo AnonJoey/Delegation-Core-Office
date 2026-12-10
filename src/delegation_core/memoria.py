@@ -36,30 +36,8 @@ def hash_texto(dados: bytes | str) -> str:
     return hashlib.sha256(dados).hexdigest()[:16]
 
 
-def resolver_unica(vault, nota: str) -> tuple[Path | None, dict | None]:
-    """A nota, ou um erro. Caminho relativo exato vence; nome parcial so se for unico.
-
-    Operacao que muda ou some com nota nao pode cair na primeira de varias, que e
-    o que `find_notes_by_stem` faz para leitura.
-    """
-    from . import erros
-    from .notes import resolve_in_vault
-    raiz = Path(vault.cfg.vault)
-    if nota.endswith(".md"):
-        p = resolve_in_vault(raiz, nota)
-        if p is not None and p.is_file():
-            return p, None
-    achadas = vault.find_notes_by_stem(nota.removesuffix(".md"))
-    exatas = [a for a in achadas if a.stem.lower() == nota.removesuffix(".md").lower()]
-    if len(exatas) == 1:
-        return exatas[0], None
-    if not achadas:
-        return None, erros.nao_encontrado(f"Note not found: {nota}")
-    if len(achadas) > 1:
-        return None, erros.entrada_invalida(
-            f"'{nota}' matches {len(achadas)} notes; pass the vault-relative path",
-            candidates=[a.relative_to(raiz).as_posix() for a in achadas[:10]])
-    return achadas[0], None
+# A regra do nome mora em `nome_de_nota` (modulo folha); aqui fica o nome antigo.
+from .nome_de_nota import resolver_unica  # noqa: E402,F401
 
 
 def info_hash(vault, nota: str) -> dict:

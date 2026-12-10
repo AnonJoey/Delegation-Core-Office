@@ -954,7 +954,9 @@ Original files are never touched.
 Return the ingestion registry: which external paths have been indexed and when.
 
 Each source reports its `file_count`. Pass detalhe=True for the per-file list,
-which on a large source is hundreds of KB.
+which on a large source is hundreds of KB. Files deleted on disk inside a source
+that still exists come back in `missing_files` (first 20) and `missing_file_count`:
+their text still answers searches until ingest_forget(<file>).
 
 **Access:** read
 
@@ -1193,7 +1195,7 @@ Get full details of a tracked process including all steps, notes, and history.
 
 ## process_list
 
-List tracked processes. status: active|paused|done|cancelled|all.
+List tracked processes. status: active|paused|done|cancelled|all (case does not matter).
 
 **Access:** read
 
@@ -1248,8 +1250,8 @@ unless proxy_enabled is set; then point ANTHROPIC_BASE_URL at it.
 ## question_list
 
 Open questions, most severe first. status: open (open + investigating),
-answered, wont_answer or all. Evidence notes that no longer exist are
-listed under missing_evidence.
+investigating, answered, wont_answer or all (case does not matter). Evidence
+notes that no longer exist are listed under missing_evidence.
 
 **Access:** read
 
@@ -1325,7 +1327,10 @@ question_list. Open REA itself with window_open("rea").
 
 ## read_note
 
-Read the full content of one specific vault note by filename stem (partial, case-insensitive).
+Read the full content of one specific vault note.
+note_name: the vault-relative path (with or without .md), the exact file
+name stem, or a part of the stem that only one note has (case-insensitive).
+A part that several notes share returns invalid_input with `candidates`.
 Use only when you need the complete text of a known note.
 For discovery or topic recall, use search_vault instead.
 
@@ -1464,7 +1469,9 @@ scope narrows what is searched — 'notes' (hand-written only),
 'generated' (graph_build wiki articles), 'external' (ingest_folder'd files),
 'notes+external' (everything except generated articles), 'all' (everything).
 graph='<name>' restricts to one built code graph.
-Each hit carries its 'kind'.
+Each hit carries its 'kind'. An external hit whose file was deleted from disk
+carries source_missing=true: its text comes only from the index, and
+ingest_forget(<file>) removes it.
 
 Leaving scope unset picks it per vault rather than shipping one answer for
 every machine. A vault carrying code graphs is mostly not the user's writing
@@ -1694,6 +1701,8 @@ substring, then anywhere in the path.
 
 Find notes semantically similar to the given note. Useful before merging.
 
+note_name follows read_note: path, exact stem, or a part only one note has.
+
 **Access:** read
 
 | Parameter | Type | Required | Default |
@@ -1770,7 +1779,9 @@ No parameters.
 
 ## vault_list_notes
 
-List notes in a vault folder sorted newest-first. Returns title, date, path, size.
+List notes in a vault folder sorted newest-first by the note's date (from the file
+name, else its frontmatter, else the file's modification time). Returns title, date,
+path, size. A `limit` below 1 counts as 1.
 
 `count` is how many were returned; `total` is how many the folder holds.
 When `truncated` is true you are seeing only the newest `limit` — raise the
@@ -1957,6 +1968,8 @@ No parameters.
 
 Append content to an existing note and re-index. Prefer over write_note for follow-ups.
 
+note_name follows read_note: path, exact stem, or a part only one note has;
+a part several notes share is refused with `candidates`, nothing written.
 expected_hash (from vault_note_hash) makes the append fail with the current
 hash if someone else changed the note since you read it.
 

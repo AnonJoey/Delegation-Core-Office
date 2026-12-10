@@ -1100,7 +1100,7 @@ class VaultManager:
         return sum(1 for _ in folder_path.rglob("*.md"))
 
     def list_notes(self, folder: str, limit: int = 20) -> list[dict]:
-        """List notes in a folder (including subfolders) sorted newest-first by mtime.
+        """List notes in a folder (including subfolders), newest note date first (facetas.data_do_arquivo).
 
         rglob, not glob: reindex_vault() already made this exact fix (see its own
         comment) because a non-recursive glob silently omits subfolder notes. This
@@ -1111,7 +1111,8 @@ class VaultManager:
         folder_path = self.cfg.vault / folder
         if not folder_path.exists():
             return []
-        files = sorted(folder_path.rglob("*.md"), key=lambda f: f.stat().st_mtime, reverse=True)
+        from .facetas import data_do_arquivo  # pela data da nota: o mtime muda com o sync e a manutencao
+        files = sorted(folder_path.rglob("*.md"), key=lambda f: (data_do_arquivo(f), f.stat().st_mtime), reverse=True)
         return [self._note_row(f) for f in files[:limit]]
 
     def _note_row(self, f: Path) -> dict:
@@ -1354,10 +1355,10 @@ class VaultManager:
         self._ensure_ready()
         if not self.collection:
             return [{"error": "Vault not initialized"}]
-        matches = self.find_notes_by_stem(note_name)
-        if not matches:
-            return [{"error": f"Note not found: {note_name}"}]
-        f = matches[0]
+        from .nome_de_nota import resolver_unica
+        f, erro = resolver_unica(self, note_name)
+        if erro:
+            return [erro]
         try:
             source_content = f.read_text(encoding="utf-8")
         except Exception as e:
@@ -1367,11 +1368,15 @@ class VaultManager:
         return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold]
 
     def update_note(self, note_name: str, append_content: str) -> dict:
-        """Append content to an existing note and re-index it."""
-        matches = self.find_notes_by_stem(note_name)
-        if not matches:
-            return {"error": f"Note not found: {note_name}"}
-        f = matches[0]
+        """Append content to an existing note and re-index it.
+
+        O nome segue `nome_de_nota.resolver_unica`: parte que varias notas tem e recusada
+        com os candidatos, em vez de cair na primeira delas.
+        """
+        from .nome_de_nota import resolver_unica
+        f, erro = resolver_unica(self, note_name)
+        if erro:
+            return erro
         folder = f.parent.name
         try:
             existing = f.read_text(encoding="utf-8")

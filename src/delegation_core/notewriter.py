@@ -85,12 +85,9 @@ def _proteger(cfg, texto: str) -> tuple[str, dict]:
     busca. Medido em 26/09 o vault tinha zero, entao isto e porta fechada antes
     de alguem passar, e nao limpeza. `redigir_segredos=false` desliga.
     """
-    if not getattr(cfg, "redigir_segredos", True):
-        return texto, {}
-    from .segredos import redigir
+    from .segredos import proteger
 
-    token = getattr(cfg, "server_token", "") or ""
-    return redigir(texto, (token,) if token else ())
+    return proteger(cfg, texto)
 
 
 def create_note(vault, folder: str, title: str, content: str,
