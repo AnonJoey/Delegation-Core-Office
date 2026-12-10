@@ -17,6 +17,7 @@ _compute_budgets() derives per-task caps that stay within mcp_timeout_sec
 
 import asyncio
 import atexit
+import json
 import logging
 import os
 import platform
@@ -43,6 +44,27 @@ class EmptyAnswer(RuntimeError):
     retried: the server responded, in time, with an empty message. Same prompt,
     same budget, same empty answer three retries later.
     """
+
+
+def _chamada_de_ferramenta(chamadas, limite: int = 120) -> str:
+    """`nome(argumentos)` das chamadas de ferramenta de uma resposta, cortado em `limite`.
+
+    Vazio quando nao veio chamada que o servidor tenha conseguido ler.
+    """
+    if not isinstance(chamadas, list):
+        return ""
+    partes = []
+    for c in chamadas:
+        if not isinstance(c, dict):
+            continue
+        f = c.get("function") if isinstance(c.get("function"), dict) else {}
+        nome = str(f.get("name") or "?")
+        args = f.get("arguments", "")
+        if not isinstance(args, str):
+            args = json.dumps(args, ensure_ascii=False)
+        partes.append(f"{nome}({args})")
+    texto = "; ".join(partes)
+    return texto if len(texto) <= limite else texto[:limite - 3] + "..."
 
 
 # Normal-mode per-task token defaults
@@ -496,14 +518,16 @@ class DelegationEngine:
     def _answer_of(data: dict) -> str:
         """The model's answer, and never a silent empty string.
 
-        Three things go wrong at this seam and all three look like success:
+        Four things go wrong at this seam and all four look like success:
 
         1. `content` is absent, because a reasoning model wrote only into
            `reasoning_content` before the budget ran out;
         2. `content` is JSON `null` rather than a string, which used to return
            `None` from a function annotated `-> str` and blow up at the caller
            instead of here;
-        3. the answer is whitespace.
+        3. the answer is whitespace;
+        4. the model wrote a tool call nobody offered, and the server moved it
+           out of `content` (the error then names the call).
 
         Falling back to `reasoning_content` is deliberate: a truncated thought
         is worth more to the caller than nothing at all, and it makes the
@@ -531,10 +555,36 @@ class DelegationEngine:
             return reasoning
 
         usage = data.get("usage") or {}
+        finish = (data.get("choices") or [{}])[0].get("finish_reason")
+        tokens = usage.get("completion_tokens")
+        # Nenhum pedido daqui oferece ferramenta, mas o mlx_lm.server (0.32.2,
+        # make_text_state_machine) passa para `tool_calls` tudo o que o modelo
+        # escreve depois do marcador de chamada sempre que o tokenizador conhece
+        # chamada de ferramenta, com ou sem `tools` no pedido. O texto some de
+        # `content`, e a mensagem antiga culpava o raciocinio. Medido num Mac em
+        # 10/12/2026: 22 falhas da digestao com finish_reason='tool_calls' e
+        # completion_tokens de 39 a 254, todas descritas como orcamento gasto no
+        # raciocinio. O nome da chamada vem antes de tudo porque a digestao
+        # guarda so os 200 primeiros caracteres do erro.
+        chamada = _chamada_de_ferramenta(message.get("tool_calls"))
+        if chamada:
+            raise EmptyAnswer(
+                f"the local model answered with a tool call instead of text: {chamada} "
+                f"(finish_reason={finish!r}, completion_tokens={tokens}). "
+                "No tool was offered; the server moved everything the model wrote "
+                "after its tool-call marker into tool_calls."
+            )
+        if finish == "tool_calls":
+            raise EmptyAnswer(
+                "the local model began its answer with a tool call the server could "
+                f"not read, and the server dropped it (finish_reason={finish!r}, "
+                f"completion_tokens={tokens}). No tool was offered. mlx_lm.server "
+                "logs this as 'Failed to parse tool call'."
+            )
         raise EmptyAnswer(
             "llama.cpp answered with an empty message "
-            f"(finish_reason={(data.get('choices') or [{}])[0].get('finish_reason')!r}, "
-            f"completion_tokens={usage.get('completion_tokens')}). "
+            f"(finish_reason={finish!r}, "
+            f"completion_tokens={tokens}). "
             "The budget was most likely spent on the reasoning channel."
         )
 
