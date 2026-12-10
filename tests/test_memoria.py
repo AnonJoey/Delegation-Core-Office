@@ -85,7 +85,7 @@ def test_hash_e_conflito_no_update(vault):
 
 
 def test_update_com_hash_grava_na_nota_certa(vault):
-    """Sem hash, update_note pega a primeira que CONTEM o nome; com hash, a resolvida."""
+    """Pelo caminho relativo, a nota certa (sem hash a regra e a mesma desde 09/12; ver test_nome_de_nota_uma_regra)."""
     h = chama(server.vault_note_hash, note="Fixes/deploy-antigo.md")["hash"]
     r = chama(server.vault_update_note, note_name="Fixes/deploy-antigo.md", append_content="X", expected_hash=h)
     assert r["path"] == "Fixes/deploy-antigo.md"

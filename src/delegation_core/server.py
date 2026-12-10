@@ -638,20 +638,24 @@ def aferir_busca(amostras: int = 50, semente: int = 0, gravar: bool = False) -> 
 @mcp.tool()
 def read_note(note_name: str) -> str:
     """
-    Read the full content of one specific vault note by filename stem (partial, case-insensitive).
+    Read the full content of one specific vault note.
+    note_name: the vault-relative path (with or without .md), the exact file
+    name stem, or a part of the stem that only one note has (case-insensitive).
+    A part that several notes share returns invalid_input with `candidates`.
     Use only when you need the complete text of a known note.
     For discovery or topic recall, use search_vault instead.
     """
-    matches = _vault.find_notes_by_stem(note_name)
-    if not matches:
-        return json.dumps(erros.nao_encontrado(f"Note not found: {note_name}"))
+    from .nome_de_nota import resolver_unica
+    alvo, erro = resolver_unica(_vault, note_name)
+    if erro:
+        return json.dumps(erro, ensure_ascii=False)
     try:
-        texto = matches[0].read_text(encoding="utf-8")
+        texto = alvo.read_text(encoding="utf-8")
     except OSError as e:
         return json.dumps(erros.falha(f"Could not read note: {e}"))
     try:
-        sonho_vault.abriu(_vault.cfg, matches[0].relative_to(_vault.cfg.vault).as_posix())
-        envelhecimento_vault.registrar_leituras(_vault.cfg, [matches[0].relative_to(_vault.cfg.vault).as_posix()])
+        sonho_vault.abriu(_vault.cfg, alvo.relative_to(_vault.cfg.vault).as_posix())
+        envelhecimento_vault.registrar_leituras(_vault.cfg, [alvo.relative_to(_vault.cfg.vault).as_posix()])
     except ValueError:
         pass
     return texto
@@ -1216,16 +1220,22 @@ def _relink_com_historico(vault, folder, **kw):
         return _relink_folder(vault, folder, **kw)
 
 
-def _caminho_da_nota(note: str) -> str | None:
-    """Caminho relativo: o proprio, se ja for um; senao o da nota com esse nome.
+def _caminho_da_nota(note: str) -> tuple[str | None, dict | None]:
+    """(caminho relativo, None) ou (None, erro). O caminho, se ja for um; senao o nome pela regra do `resolver_unica`.
 
-    Um caminho que nao existe mais no disco e aceito de proposito: e o caso de
-    quem quer o historico de uma nota apagada.
+    Um caminho que nao existe mais no disco e aceito de proposito, com ou sem
+    `.md`: e o caso de quem quer o historico de uma nota apagada (a restauracao
+    confina o destino ao vault com `resolve_in_vault`). Um nome que varias notas
+    tem e recusado com os candidatos: ate 09/12/2026 caia na primeira, e o
+    `vault_note_restore` sobrescrevia essa nota com uma versao antiga dela.
     """
-    if note.endswith(".md") and "/" in note:
-        return note
-    m = _vault.find_notes_by_stem(note)
-    return m[0].relative_to(_vault.cfg.vault).as_posix() if m else None
+    if "/" in note:
+        return (note if note.endswith(".md") else note + ".md"), None
+    from . import memoria
+    alvo, erro = memoria.resolver_unica(_vault, note)
+    if erro:
+        return None, erro
+    return alvo.relative_to(_vault.cfg.vault).as_posix(), None
 
 
 @mcp.tool()
@@ -1241,9 +1251,9 @@ def vault_note_history(note: str, limit: int = 20) -> str:
     h = historico_vault.abrir(_vault.cfg)
     if h is None:
         return json.dumps(erros.desligado("note history is disabled (historico_enabled=false)"))
-    rel = _caminho_da_nota(note)
-    if rel is None:
-        return json.dumps(erros.nao_encontrado(f"Note not found: {note}"))
+    rel, erro = _caminho_da_nota(note)
+    if erro:
+        return json.dumps(erro, ensure_ascii=False)
     return json.dumps({"path": rel, "versions": h.versoes(rel, limite=max(1, min(limit, 500)))})
 
 
@@ -1257,9 +1267,9 @@ def vault_note_diff(note: str, from_version: int = 2, to_version: int = 1) -> st
     h = historico_vault.abrir(_vault.cfg)
     if h is None:
         return json.dumps(erros.desligado("note history is disabled (historico_enabled=false)"))
-    rel = _caminho_da_nota(note)
-    if rel is None:
-        return json.dumps(erros.nao_encontrado(f"Note not found: {note}"))
+    rel, erro = _caminho_da_nota(note)
+    if erro:
+        return json.dumps(erro, ensure_ascii=False)
     d = h.diff(rel, de=from_version, para=to_version)
     if not d["ok"]:
         return json.dumps(erros.nao_encontrado(
@@ -1275,9 +1285,9 @@ async def vault_note_restore(note: str, version: int) -> str:
     again undoes this. A deleted note comes back at its old path. Use
     vault_note_history to pick the version number.
     """
-    rel = _caminho_da_nota(note)
-    if rel is None:
-        return json.dumps(erros.nao_encontrado(f"Note not found: {note}"))
+    rel, erro = _caminho_da_nota(note)
+    if erro:
+        return json.dumps(erro, ensure_ascii=False)
     r = await asyncio.to_thread(historico_vault.restaurar, _vault, rel, version)
     envelhecimento_vault.depois_de_restaurar(_vault.cfg, rel, r)
     if "error" in r:
@@ -1306,8 +1316,15 @@ def vault_inbox_status() -> str:
 
 @mcp.tool()
 def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5) -> str:
-    """Find notes semantically similar to the given note. Useful before merging."""
+    """Find notes semantically similar to the given note. Useful before merging.
+
+    note_name follows read_note: path, exact stem, or a part only one note has.
+    """
     results = _vault.find_similar(note_name, threshold=threshold, limit=limit)
+    if results and "error" in results[0]:
+        # O erro no topo, tipado: dentro de `similar` ele passava por resultado vazio.
+        e = results[0]
+        return json.dumps(e if "error_type" in e else erros.falha(e["error"]), ensure_ascii=False)
     return json.dumps({"source_note": note_name, "threshold": threshold, "similar": results})
 
 
@@ -1316,6 +1333,8 @@ def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5) 
 def vault_update_note(note_name: str, append_content: str, expected_hash: str = "") -> str:
     """Append content to an existing note and re-index. Prefer over write_note for follow-ups.
 
+    note_name follows read_note: path, exact stem, or a part only one note has;
+    a part several notes share is refused with `candidates`, nothing written.
     expected_hash (from vault_note_hash) makes the append fail with the current
     hash if someone else changed the note since you read it.
     """
@@ -1340,12 +1359,10 @@ def vault_update_note(note_name: str, append_content: str, expected_hash: str = 
                            "hash": memoria.hash_texto(alvo.read_bytes())})
     result = _vault.update_note(note_name, append_content)
     if "error" not in result:
-        matches = _vault.find_notes_by_stem(note_name)
-        if matches:
-            f = matches[0]
-            rel = f.relative_to(_vault.cfg.vault).as_posix()
-            _post_write_links(f, rel, f.parent.name, f.stem)
-    return json.dumps(result)
+        # Os links vao para a nota em que o texto entrou, pelo caminho que update_note devolveu.
+        f = _vault.cfg.vault / result["path"]
+        _post_write_links(f, result["path"], f.parent.name, f.stem)
+    return json.dumps(result, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -2208,10 +2225,11 @@ async def vault_note_code(note: str) -> str:
     """
     if not codigo_vault.ligado(_vault.cfg):
         return json.dumps(erros.desligado("note-to-code links are disabled (codigo_enabled=false)"))
-    matches = _vault.find_notes_by_stem(note)
-    if not matches:
-        return json.dumps(erros.nao_encontrado(f"Note not found: {note}"))
-    rel = matches[0].relative_to(_vault.cfg.vault).as_posix()
+    from . import memoria
+    alvo, erro = memoria.resolver_unica(_vault, note)
+    if erro:
+        return json.dumps(erro, ensure_ascii=False)
+    rel = alvo.relative_to(_vault.cfg.vault).as_posix()
     return json.dumps(await asyncio.to_thread(codigo_vault.da_nota, _vault.cfg, rel), ensure_ascii=False)
 
 
@@ -2445,10 +2463,11 @@ async def vault_dead_refs(note: str = "", folder: str = "", limit: int = 30) -> 
     if not referencias_vault.ligado(cfg):
         return json.dumps(erros.desligado("dead reference check is disabled (referencias_enabled=false)"))
     if note:
-        matches = _vault.find_notes_by_stem(note)
-        if not matches:
-            return json.dumps(erros.nao_encontrado(f"Note not found: {note}"))
-        rel = matches[0].relative_to(cfg.vault).as_posix()
+        from . import memoria
+        alvo, erro = memoria.resolver_unica(_vault, note)
+        if erro:
+            return json.dumps(erro, ensure_ascii=False)
+        rel = alvo.relative_to(cfg.vault).as_posix()
         return json.dumps(await asyncio.to_thread(referencias_vault.da_nota, cfg, rel), ensure_ascii=False)
     if folder and not (cfg.vault / folder).is_dir():
         return json.dumps(erros.nao_encontrado(f"Folder not found: {folder}"))

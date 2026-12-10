@@ -1355,10 +1355,10 @@ class VaultManager:
         self._ensure_ready()
         if not self.collection:
             return [{"error": "Vault not initialized"}]
-        matches = self.find_notes_by_stem(note_name)
-        if not matches:
-            return [{"error": f"Note not found: {note_name}"}]
-        f = matches[0]
+        from .nome_de_nota import resolver_unica
+        f, erro = resolver_unica(self, note_name)
+        if erro:
+            return [erro]
         try:
             source_content = f.read_text(encoding="utf-8")
         except Exception as e:
@@ -1368,11 +1368,15 @@ class VaultManager:
         return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold]
 
     def update_note(self, note_name: str, append_content: str) -> dict:
-        """Append content to an existing note and re-index it."""
-        matches = self.find_notes_by_stem(note_name)
-        if not matches:
-            return {"error": f"Note not found: {note_name}"}
-        f = matches[0]
+        """Append content to an existing note and re-index it.
+
+        O nome segue `nome_de_nota.resolver_unica`: parte que varias notas tem e recusada
+        com os candidatos, em vez de cair na primeira delas.
+        """
+        from .nome_de_nota import resolver_unica
+        f, erro = resolver_unica(self, note_name)
+        if erro:
+            return erro
         folder = f.parent.name
         try:
             existing = f.read_text(encoding="utf-8")

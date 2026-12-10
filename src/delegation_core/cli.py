@@ -1330,11 +1330,14 @@ def cmd_note_read(args):
         console.print("[yellow]Not configured.[/yellow] Run: delegation-core setup")
         sys.exit(1)
     vault = VaultManager(cfg)
-    matches = vault.find_notes_by_stem(args.name)
-    if not matches:
-        console.print(f"[red]Not found:[/red] {args.name}")
+    from . import memoria
+    alvo, erro = memoria.resolver_unica(vault, args.name)
+    if erro:
+        console.print(f"[red]Error:[/red] {erro['error']}")
+        for c in erro.get("candidates", []):
+            console.print(f"  {c}")
         sys.exit(1)
-    console.print(matches[0].read_text(encoding="utf-8"))
+    console.print(alvo.read_text(encoding="utf-8"))
 
 
 def cmd_note_update(args):
@@ -1358,6 +1361,8 @@ def cmd_note_update(args):
     if result is not None:
         if "error" in result:
             console.print(f"[red]Error:[/red] {result['error']}")
+            for c in result.get("candidates", []):
+                console.print(f"  {c}")
             sys.exit(1)
         console.print(f"[green]✓[/green]  appended {result.get('appended_chars')} chars "
                       f"to {result.get('path')} (by the daemon)")
@@ -1367,11 +1372,11 @@ def cmd_note_update(args):
     local = vault.update_note(args.name, content)
     if "error" in local:
         console.print(f"[red]Error:[/red] {local['error']}")
+        for c in local.get("candidates", []):
+            console.print(f"  {c}")
         sys.exit(1)
-    matches = vault.find_notes_by_stem(args.name)
-    if matches:
-        f = matches[0]
-        _inject_related_links(vault, f, local["path"], f.parent.name, f.stem)
+    f = vault.cfg.vault / local["path"]
+    _inject_related_links(vault, f, local["path"], f.parent.name, f.stem)
     console.print(f"[green]✓[/green]  appended {local['appended_chars']} chars to {local['path']}")
 
 
@@ -1416,12 +1421,14 @@ def cmd_note_find_similar(args):
                           "limit": args.limit},
                          lambda msg: console.print(f"[dim]{msg}[/dim]"))
     if resposta is not None:
-        results = resposta.get("similar") or []
+        results = [resposta] if "error" in resposta else (resposta.get("similar") or [])
     else:
         vault = VaultManager(cfg)
         results = vault.find_similar(args.name, threshold=args.threshold, limit=args.limit)
     if results and "error" in results[0]:
         console.print(f"[red]Error:[/red] {results[0]['error']}")
+        for c in results[0].get("candidates", []):
+            console.print(f"  {c}")
         sys.exit(1)
     if not results:
         console.print("[dim]No similar notes found.[/dim]")
