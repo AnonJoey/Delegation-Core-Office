@@ -1128,7 +1128,7 @@
    "arquivo": "server.py",
    "classe": "leitura",
    "nome": "read_note",
-   "resumo": "Read the full content of one specific vault note by filename stem (partial, case-insensitive)."
+   "resumo": "Read the full content of one specific vault note."
   },
   {
    "arquivo": "server.py",
@@ -1421,13 +1421,13 @@
  ],
  "modulos": [
   {
-   "arquivos": 123,
+   "arquivos": 125,
    "caminho": "",
-   "linhas": 32743,
+   "linhas": 32940,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 32743
+    "autoral": 32940
    }
   },
   {
@@ -1562,6 +1562,16 @@
    }
   },
   {
+   "arquivos": 3,
+   "caminho": "fatos/",
+   "linhas": 359,
+   "nome": "fatos",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 359
+   }
+  },
+  {
    "arquivos": 2,
    "caminho": "consulta_grafo/",
    "linhas": 339,
@@ -1569,16 +1579,6 @@
    "origem": "autoral",
    "por_origem": {
     "autoral": 339
-   }
-  },
-  {
-   "arquivos": 3,
-   "caminho": "fatos/",
-   "linhas": 335,
-   "nome": "fatos",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 335
    }
   },
   {
@@ -1770,19 +1770,19 @@
   }
  ],
  "totais": {
-  "arquivos": 351,
+  "arquivos": 353,
   "ferramentas": 127,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 50,
    "leitura": 68
   },
-  "linhas": 86159,
-  "linhas_autorais": 40168,
+  "linhas": 86380,
+  "linhas_autorais": 40389,
   "modulos": 26,
   "testes": {
-   "arquivos": 342,
-   "funcoes": 3380
+   "arquivos": 347,
+   "funcoes": 3413
   }
  },
  "versao": "0.17.0"

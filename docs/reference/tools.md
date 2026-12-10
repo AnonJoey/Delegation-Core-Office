@@ -1327,7 +1327,10 @@ question_list. Open REA itself with window_open("rea").
 
 ## read_note
 
-Read the full content of one specific vault note by filename stem (partial, case-insensitive).
+Read the full content of one specific vault note.
+note_name: the vault-relative path (with or without .md), the exact file
+name stem, or a part of the stem that only one note has (case-insensitive).
+A part that several notes share returns invalid_input with `candidates`.
 Use only when you need the complete text of a known note.
 For discovery or topic recall, use search_vault instead.
 
@@ -1698,6 +1701,8 @@ substring, then anywhere in the path.
 
 Find notes semantically similar to the given note. Useful before merging.
 
+note_name follows read_note: path, exact stem, or a part only one note has.
+
 **Access:** read
 
 | Parameter | Type | Required | Default |
@@ -1963,6 +1968,8 @@ No parameters.
 
 Append content to an existing note and re-index. Prefer over write_note for follow-ups.
 
+note_name follows read_note: path, exact stem, or a part only one note has;
+a part several notes share is refused with `candidates`, nothing written.
 expected_hash (from vault_note_hash) makes the append fail with the current
 hash if someone else changed the note since you read it.
 
