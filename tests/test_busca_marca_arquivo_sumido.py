@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from types import SimpleNamespace
 
 import delegation_core.server as server
@@ -54,5 +55,6 @@ def test_search_vault_entrega_a_marca(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "_engine", SimpleNamespace(cfg=cfg))
     monkeypatch.setattr(server.busca_hibrida, "aplicavel", lambda *a, **k: False)
     r = json.loads(asyncio.run(server.search_vault(query="qualquer", scope="all", limit=5)))
-    marcados = {s["path"].rsplit("/", 1)[-1]: s.get("source_missing") for s in r["sources"]}
+    # O caminho do arquivo externo e o do sistema (barra invertida no Windows); o basename de la corta pelas duas.
+    marcados = {os.path.basename(s["path"]): s.get("source_missing") for s in r["sources"]}
     assert marcados == {"sumiu.txt": True, "fica.txt": None, "a.md": None}

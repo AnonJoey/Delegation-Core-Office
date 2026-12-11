@@ -74,7 +74,7 @@ def test_o_campo_existe_no_config_e_o_padrao_nao_muda_nada():
     assert Config().embed_device == "auto"
 
 
-def test_o_vault_entrega_a_preferencia_ao_encoder(monkeypatch):
+def test_o_vault_entrega_a_preferencia_ao_encoder(monkeypatch, tmp_path):
     """A LIGACAO, nao a funcao.
 
     `embed_max_seq_length` e `embed_batch_size` ja tinham existido inertes no
@@ -100,7 +100,10 @@ def test_o_vault_entrega_a_preferencia_ao_encoder(monkeypatch):
 
     monkeypatch.setattr(vault_mod, "make_bge_embedding_function", falso)
 
-    cfg = Config(vault_path="/tmp/vault-de-teste", embed_device="cpu")
+    # Uma pasta que existe: desde d6ac8a4 (10/12/2026) o _init recusa a raiz ausente antes de chegar ao
+    # encoder (raiz_vault.garantir). O caminho fixo /tmp/vault-de-teste so passava onde uma
+    # rodada antiga tinha deixado a pasta, no PC e no gss; no CI, limpo, o teste caia.
+    cfg = Config(vault_path=str(tmp_path), embed_device="cpu")
     vm = vault_mod.VaultManager(cfg)
     try:
         vm._init()
