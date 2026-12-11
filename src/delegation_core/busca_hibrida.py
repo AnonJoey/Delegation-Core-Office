@@ -108,12 +108,47 @@ def _abrir(cfg):
 
 
 def _indice(cfg):
+    """O indice lexico das notas; vencido, sincroniza em fundo e responde com o que ja tem.
+
+    Sincronizar e andar pelo vault e fazer um stat em cada nota. Sozinho custa
+    0,05 s no gss; com outra thread do daemon ocupada em Python puro (o passe de
+    saude do vault, ~20 s a cada 10 min) cada chamada ao sistema espera a vez do
+    GIL, e a mesma caminhada levou 27,3 s (medido em 10/12/2026, 3.473 notas,
+    processo a parte com uma thread ocupada ao lado). A busca que caia nessa
+    sincronia esperava o passe inteiro: 12,9 s numa busca as 00:55:26, que
+    terminou junto com o passe. So a primeira sincronia do processo (o
+    aquecimento da partida, ou a primeira busca) e feita na hora.
+    """
     idx = _abrir(cfg)
     with _trava:
+        ja_sincronizou = _estado["sincronizado_em"] > 0
         precisa = time.time() - _estado["sincronizado_em"] > INTERVALO_SINCRONIA
     if precisa:
-        sincronizar(cfg, idx)
+        if ja_sincronizou:
+            _sincronizar_em_fundo(cfg, idx)
+        else:
+            sincronizar(cfg, idx)
     return idx
+
+
+_sincronizando = threading.Lock()
+
+
+def _sincronizar_em_fundo(cfg, idx) -> bool:
+    """Uma sincronia por vez numa thread; False se ja ha uma andando."""
+    if not _sincronizando.acquire(blocking=False):
+        return False
+
+    def roda():
+        try:
+            sincronizar(cfg, idx)
+        except Exception as e:  # noqa: BLE001 (a proxima busca vencida tenta de novo)
+            logger.warning("sincronia do indice lexico em fundo falhou: %s", e)
+        finally:
+            _sincronizando.release()
+
+    threading.Thread(target=roda, name="lexico-em-fundo", daemon=True).start()
+    return True
 
 
 def sincronizar(cfg, idx=None) -> dict:
