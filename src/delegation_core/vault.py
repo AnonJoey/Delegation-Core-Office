@@ -31,6 +31,7 @@ v0.12 improvements:
 import json
 import logging
 import os
+import contextvars
 import threading
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -87,6 +88,9 @@ from .notes import (  # noqa: F401
 )
 
 _chroma_write_lock = threading.Lock()
+# Ligado so durante `reindex_vault(force=True)`, na thread dele: `index_note`
+# nao reaproveita vetor de trecho igual (ver `_vetores_reaproveitados`).
+_REEMBUTIR_TUDO: contextvars.ContextVar[bool] = contextvars.ContextVar("reembutir_tudo", default=False)
 """Module-level lock guarding all ChromaDB write operations.
 
 run_maintenance_bg() runs asyncio.run() inside a daemon thread, sharing the
@@ -542,7 +546,54 @@ class VaultManager:
             logger.debug("comparacao com o indice falhou em %s: %s", rel, e)
             return False
 
-    def index_note(self, content: str, metadata: dict, doc_id: str = "") -> bool:
+    def _vetores_reaproveitados(self, rel: str, trechos: list[str]) -> list | None:
+        """O vetor de cada trecho: o guardado quando o texto e igual, o modelo so para o resto.
+
+        `_indexada_igual` ja pulava a nota cujo texto inteiro estava no indice.
+        Uma nota que mudou num trecho so (um `vault_update_note` que acrescenta
+        uma linha, um link reapontado pelo `vault_rename_note`) era reembutida
+        inteira. O BGE-m3 na CPU do gss faz 1,18 trechos por segundo (04/11/2026,
+        ver `tests/test_reindex_por_conteudo.py`). No log do daemon de 09/12/2026,
+        cada nota citante de uma renomeacao levou de 0,7 a 9 s, uma depois da
+        outra, e as cinco renomeacoes da tarde levaram de 30 a 97 s.
+
+        O texto gravado de cada linha e exatamente o que foi embutido, entao
+        texto igual da o mesmo vetor, enquanto o modelo, o backend e o
+        `embed_max_seq_length` forem os mesmos. Quem troca um deles reembute com
+        `reindex_vault(force=True)`, que nao reaproveita.
+
+        None quando nao ha o que reaproveitar (nota nova, nenhum trecho igual,
+        erro na leitura): o upsert embute tudo, como antes.
+        """
+        ef = getattr(self, "ef", None)
+        if ef is None or not getattr(self, "collection", None):
+            return None
+        try:
+            guardado = self.collection.get(where={"path": rel}, include=["documents", "embeddings"])
+            docs = guardado.get("documents") or []
+            vetores = guardado.get("embeddings")
+            if vetores is None or len(docs) == 0 or len(vetores) != len(docs):
+                return None
+            antigos: dict[str, object] = {}
+            for doc, vetor in zip(docs, vetores):
+                if doc and doc not in antigos:
+                    antigos[doc] = vetor
+            if not any(t in antigos for t in trechos):
+                return None
+            faltam = list(dict.fromkeys(t for t in trechos if t not in antigos))
+            novos = list(ef(faltam)) if faltam else []
+            if len(novos) != len(faltam):
+                return None
+            calculados = dict(zip(faltam, novos))
+            logger.info("index_note %s: %d de %d trechos com o vetor guardado", rel,
+                        len(trechos) - sum(1 for t in trechos if t in calculados), len(trechos))
+            return [antigos[t] if t in antigos else calculados[t] for t in trechos]
+        except Exception as e:  # noqa: BLE001 - na duvida, embute tudo
+            logger.debug("reaproveitar vetores falhou em %s: %s", rel, e)
+            return None
+
+    def index_note(self, content: str, metadata: dict, doc_id: str = "",
+                   reaproveitar: bool = True) -> bool:
         """Upsert content into ChromaDB. Returns True when the rows landed.
 
         The return value matters: reindex_vault stamps a note's mtime as current
@@ -552,6 +603,10 @@ class VaultManager:
         middle leaves old text behind rather than a note with no rows at all.
 
         doc_id: explicit ID for chunked external files (IngestManager).
+        reaproveitar: trecho com o mesmo texto de uma linha que a nota ja tem
+        no indice fica com o vetor guardado (`_vetores_reaproveitados`).
+        `reindex_vault(force=True)` desliga isto na propria thread
+        (`_REEMBUTIR_TUDO`), para reembutir tudo.
         Defaults to metadata['path'] so vault notes are keyed by their vault-relative path.
 
         `kind` is derived here rather than trusted from the caller. Of the fifteen
@@ -673,6 +728,8 @@ class VaultManager:
             chunks = [content]
             metas = [metadata]
 
+        vetores = (self._vetores_reaproveitados(raw_path, chunks)
+                   if chunkable and reaproveitar and chunks and not _REEMBUTIR_TUDO.get() else None)
         try:
             with _chroma_write_lock:
                 velhos: list[str] = []
@@ -696,7 +753,11 @@ class VaultManager:
                         velhos = [i for i in (achado.get("ids") or []) if i not in set(ids)]
                     except Exception as e:
                         logger.warning("Stale-chunk lookup failed for %s: %s", raw_path, e)
-                self.collection.upsert(ids=ids, documents=chunks, metadatas=metas)
+                if vetores is None:
+                    self.collection.upsert(ids=ids, documents=chunks, metadatas=metas)
+                else:
+                    self.collection.upsert(ids=ids, documents=chunks, metadatas=metas,
+                                           embeddings=vetores)
                 if velhos:
                     try:
                         self.collection.delete(ids=velhos)
@@ -918,8 +979,21 @@ class VaultManager:
             # Fallback for test mocks or custom wrappers
             return self.collection.get(**kwargs)
 
-    @uses_index
     def reindex_vault(self, force: bool = False, aceitar_sumico: bool = False) -> int:
+        """Reindex markdown notes in configured vault folders (ver `_reindex_vault`).
+
+        Com `force`, o reindex reembute tudo, sem reaproveitar vetor de trecho
+        igual: e a valvula de quem trocou o modelo, o backend ou o
+        `embed_max_seq_length`. A marca vale so na thread deste reindex.
+        """
+        marca = _REEMBUTIR_TUDO.set(bool(force))
+        try:
+            return self._reindex_vault(force=force, aceitar_sumico=aceitar_sumico)
+        finally:
+            _REEMBUTIR_TUDO.reset(marca)
+
+    @uses_index
+    def _reindex_vault(self, force: bool = False, aceitar_sumico: bool = False) -> int:
         """Reindex markdown notes in configured vault folders.
 
         force=False (default): skips notes whose mtime matches the last recorded
