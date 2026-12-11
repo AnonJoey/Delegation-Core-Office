@@ -68,7 +68,7 @@ class VaultFalso:
         self.carimbadas: list[str] = []
         self.apagadas: list[str] = []
 
-    def index_note(self, content, metadata, doc_id: str = "") -> bool:
+    def index_note(self, content, metadata, doc_id: str = "", reaproveitar_de: str = "") -> bool:
         self.indexadas.append(metadata.get("path", ""))
         return self._ok
 
@@ -77,7 +77,7 @@ class VaultFalso:
         return len(rel_paths)
 
     def delete_notes(self, rel_paths) -> int:
-        """O `rename_note` apaga as linhas antigas antes de escrever as novas.
+        """O `rename_note` apaga as linhas antigas (desde 11/12/2026, depois de indexar a nota no caminho novo).
 
         Faltava no duble, e o teste do rename morria com AttributeError em vez
         de medir o carimbo. Um duble que nao acompanha a interface real esconde

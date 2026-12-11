@@ -330,7 +330,6 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
 
     new_rel = dest.relative_to(cfg.vault).as_posix()
     folder = new_rel.split("/")[0]
-    vault.delete_notes([rel_path])
     # Carimbar o que indexou, e so o que indexou. Sem isto um rename deixa a
     # nota renomeada E toda referente sem carimbo, e o proximo reindex
     # "incremental" as reembute inteiras mesmo intocadas.
@@ -340,9 +339,16 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     # reindex seguinte passou minutos reembutindo-as com o encoder na CPU.
     # Este era o sexto caminho de escrita a indexar sem carimbar.
     carimbar: list[str] = []
+    # A nota renomeada pega os vetores das linhas do caminho antigo, que so sao
+    # apagadas depois: o texto dela so muda na linha do titulo. Apagando antes,
+    # como ate 11/12/2026, ela era reembutida inteira. No lote de 15 renomeacoes
+    # do gss de 10/12 (150,7 s), esse primeiro embutimento de cada uma somou
+    # 18,0 s, com o BGE-m3 na CPU.
     if vault.index_note(dest.read_text(encoding="utf-8"),
-                        {"title": new_title, "path": new_rel, "folder": folder}):
+                        {"title": new_title, "path": new_rel, "folder": folder},
+                        reaproveitar_de=src_rel):
         carimbar.append(new_rel)
+    vault.delete_notes([rel_path])
     for path, _, after in staged[1:]:
         rel = path.relative_to(cfg.vault).as_posix()
         if vault.index_note(after, {"title": path.stem, "path": rel,

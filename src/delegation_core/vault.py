@@ -609,7 +609,7 @@ class VaultManager:
             return None
 
     def index_note(self, content: str, metadata: dict, doc_id: str = "",
-                   reaproveitar: bool = True) -> bool:
+                   reaproveitar: bool = True, reaproveitar_de: str = "") -> bool:
         """Upsert content into ChromaDB. Returns True when the rows landed.
 
         The return value matters: reindex_vault stamps a note's mtime as current
@@ -623,6 +623,8 @@ class VaultManager:
         no indice fica com o vetor guardado (`_vetores_reaproveitados`).
         `reindex_vault(force=True)` desliga isto na propria thread
         (`_REEMBUTIR_TUDO`), para reembutir tudo.
+        reaproveitar_de: o caminho cujas linhas emprestam os vetores, quando nao
+        e o da propria nota (o `rename_note` passa o caminho antigo).
         Defaults to metadata['path'] so vault notes are keyed by their vault-relative path.
 
         `kind` is derived here rather than trusted from the caller. Of the fifteen
@@ -744,7 +746,7 @@ class VaultManager:
             chunks = [content]
             metas = [metadata]
 
-        vetores = (self._vetores_reaproveitados(raw_path, chunks)
+        vetores = (self._vetores_reaproveitados(reaproveitar_de or raw_path, chunks)
                    if chunkable and reaproveitar and chunks and not _REEMBUTIR_TUDO.get() else None)
         try:
             with _chroma_write_lock:

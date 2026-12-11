@@ -23,12 +23,15 @@ class FakeVault:
         self.cfg = cfg
         self.indexed = []
         self.deleted = []
+        self.ordem = []   # (operacao, caminho, reaproveitar_de), na ordem em que vieram
 
-    def index_note(self, content, meta):
+    def index_note(self, content, meta, reaproveitar_de=""):
         self.indexed.append(meta["path"])
+        self.ordem.append(("index", meta["path"], reaproveitar_de))
 
     def delete_notes(self, rel_paths):
         self.deleted.extend(rel_paths)
+        self.ordem.extend(("delete", p, "") for p in rel_paths)
         return len(rel_paths)
 
     def search(self, text, limit=5):
@@ -237,3 +240,13 @@ def test_retarget_without_the_path_keeps_the_old_behaviour():
     texto = "[[x]] [[F/x]]"
     assert notewriter._retarget(texto, "x", "y") == "[[y]] [[F/x]]"
     assert notewriter._retarget(texto, "x", "y", "F/x.md") == "[[y]] [[F/y]]"
+
+
+# ---------------------------------------------------------------- vetores do caminho antigo (11/12/2026)
+
+def test_rename_indexes_the_new_path_from_the_old_rows_before_deleting_them(vault):
+    notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    novo = "Reference/2026-08-01-new name.md"
+    antigo = "Reference/2026-08-01-old name.md"
+    assert ("index", novo, antigo) in vault.ordem
+    assert vault.ordem.index(("index", novo, antigo)) < vault.ordem.index(("delete", antigo, ""))

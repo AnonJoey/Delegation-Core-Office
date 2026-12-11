@@ -158,3 +158,28 @@ def test_rename_so_embute_os_trechos_com_o_link(tmp_path, monkeypatch):
     assert r.get("status") == "ok", r
     com_link = [t for t in _Embedder.textos if "[[alvo novo]]" in t]
     assert com_link and len(_Embedder.textos) < trechos_citante
+
+
+def test_nota_renomeada_so_embute_o_trecho_do_titulo(tmp_path, monkeypatch):
+    # Ate 11/12/2026 o rename apagava as linhas do caminho antigo antes de indexar o novo, e a
+    # busca do vetor guardado e pelo caminho: a nota renomeada era reembutida inteira.
+    from delegation_core import notewriter
+
+    vm = _vm(tmp_path, monkeypatch)
+    longa = _nota(8)
+    (vm.cfg.vault / "Decisions" / "longa.md").write_text(longa, encoding="utf-8")
+    vm.reindex_vault(force=True)
+    n_trechos = len(vm._pedacos_da_nota(longa))
+    assert n_trechos > 2
+    _Embedder.textos = []
+    r = notewriter.rename_note(vm, "Decisions/longa.md", "longa nova")
+    assert r.get("status") == "ok", r
+    # So os trechos com a linha do titulo (o primeiro e, pela sobreposicao, o segundo) vao ao modelo.
+    assert _Embedder.textos and all('title: "longa nova"' in t for t in _Embedder.textos)
+    assert len(_Embedder.textos) < n_trechos
+    novo = vm.collection.get(where={"path": "Decisions/longa nova.md"}, include=["documents", "embeddings"])
+    assert len(novo["ids"]) == n_trechos
+    assert vm.collection.get(where={"path": "Decisions/longa.md"}, include=[])["ids"] == []
+    # O mesmo vetor que embutir o texto novo do zero daria.
+    for doc, vetor in zip(novo["documents"], novo["embeddings"]):
+        assert np.allclose(np.asarray(vetor, dtype=np.float32), _Embedder()([doc])[0])
