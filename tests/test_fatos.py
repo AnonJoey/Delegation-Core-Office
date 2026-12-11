@@ -262,7 +262,7 @@ def test_ferramenta_as_of(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "_vault", v)
     r = json.loads(asyncio.run(server.vault_facts(query="port", as_of="2026-09-10")))
     assert r["groups"][0]["current"] == "8787"
-    assert json.loads(asyncio.run(server.vault_facts(as_of="ontem")))["error_type"] == "failure"
+    assert json.loads(asyncio.run(server.vault_facts(as_of="ontem")))["error_type"] == "invalid_input"
     fatos_vault._ARMAZEM.clear()
 
 

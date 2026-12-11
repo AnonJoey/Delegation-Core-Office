@@ -1384,7 +1384,7 @@ async def relink_folder(
     """
     err = _vault_subfolder_error(folder)
     if err:
-        return json.dumps(erros.falha(err))
+        return json.dumps(erros.entrada_invalida(err))
     loop = asyncio.get_running_loop()
     try:
         results = await _progresso.com_progresso(ctx, loop.run_in_executor(
@@ -1416,7 +1416,7 @@ def relink_folder_bg(
     """
     err = _vault_subfolder_error(folder)
     if err:
-        return json.dumps(erros.falha(err))
+        return json.dumps(erros.entrada_invalida(err))
     job_id = jobs.submit("relink_folder", _relink_com_historico, _vault, folder,
                          days=days, min_similarity=min_similarity,
                          max_links_per_note=max_links_per_note)
@@ -2300,7 +2300,7 @@ async def vault_facts(query: str = "", subject: str = "", attribute: str = "", d
         if as_of:
             ate = data_valida(as_of) or ""
             if not ate:
-                return json.dumps(erros.falha(f"as_of must be YYYY-MM-DD, got {as_of!r}"))
+                return json.dumps(erros.entrada_invalida(f"as_of must be YYYY-MM-DD, got {as_of!r}"))
         grupos = await asyncio.to_thread(arm.buscar, query, subject, attribute, lim, ate)
     return json.dumps({"stats": arm.estatisticas(), "groups": grupos}, ensure_ascii=False)
 
