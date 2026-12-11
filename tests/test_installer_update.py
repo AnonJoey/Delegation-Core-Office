@@ -16,6 +16,8 @@ Nada aqui toca pip, git, servico ou rede de verdade.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sys
 
 import pytest
@@ -324,7 +326,8 @@ def test_checkout_sujo_e_recusado(cenario, monkeypatch):
 
 
 def test_pull_que_falha_nao_reinstala(cenario, monkeypatch):
-    monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "dirty": False})
+    # o git_state de verdade traz o upstream quando ha um; sem ele o update recusa antes do pull
+    monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "dirty": False, "upstream": "origin/main"})
     monkeypatch.setattr(installer, "_git", lambda *a, **k: (1, "diverged"))
 
     r = installer.update()
@@ -474,7 +477,7 @@ def test_sem_pasta_de_fonte_nao_da_para_comparar(tmp_path):
 
 def test_check_avisa_quando_o_instalado_difere_mesmo_com_o_checkout_em_dia(cenario, monkeypatch):
     """Antes: `up_to_date`, porque so o checkout era comparado com o upstream."""
-    monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "behind": 0, "ahead": 0})
+    monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "upstream": "origin/main", "behind": 0, "ahead": 0})
     monkeypatch.setattr(installer, "instalado_difere_da_fonte", lambda raiz: ["embeddings.py"])
     r = installer.update(check_only=True)
     assert r["status"] == "installed_differs"
@@ -483,13 +486,13 @@ def test_check_avisa_quando_o_instalado_difere_mesmo_com_o_checkout_em_dia(cenar
 
 
 def test_check_em_dia_e_igual_diz_up_to_date(cenario, monkeypatch):
-    monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "behind": 0, "ahead": 0})
+    monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "upstream": "origin/main", "behind": 0, "ahead": 0})
     monkeypatch.setattr(installer, "instalado_difere_da_fonte", lambda raiz: [])
     assert installer.update(check_only=True)["status"] == "up_to_date"
 
 
 def test_check_atras_do_upstream_continua_behind(cenario, monkeypatch):
-    monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "behind": 2, "ahead": 0})
+    monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "upstream": "origin/main", "behind": 2, "ahead": 0})
     monkeypatch.setattr(installer, "instalado_difere_da_fonte", lambda raiz: ["a.py"])
     assert installer.update(check_only=True)["status"] == "behind"
 
@@ -497,7 +500,7 @@ def test_check_atras_do_upstream_continua_behind(cenario, monkeypatch):
 def test_instalacao_editavel_nao_compara_copia(cenario, monkeypatch):
     """Editavel e o proprio checkout: nao existe copia para divergir."""
     monkeypatch.setattr(installer, "is_editable", lambda: True)
-    monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "behind": 0, "ahead": 0})
+    monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "upstream": "origin/main", "behind": 0, "ahead": 0})
 
     def _nao_deve_ser_chamada(raiz):
         raise AssertionError("comparou copia numa instalacao editavel")
@@ -578,3 +581,74 @@ def test_fim_do_update_avisa_arquivo_velho_no_instalado(tmp_path, monkeypatch):
     passos = {p["step"]: p for p in installer.finish_update(raiz)}
     assert passos["verify_install"]["ok"] is False
     assert passos["verify_install"]["installed_only"] == ["recuperacao/__init__.py"]
+
+
+def _destacado(**extra):
+    # o que o git_state de verdade devolve num checkout em HEAD destacado: rev-parse --abbrev-ref HEAD da "HEAD"
+    # e nao ha @{upstream}
+    return lambda _: {"git": True, "dirty": False, "dirty_files": 0, "branch": "HEAD", "commit": "c3254f0",
+                      "upstream": None, "behind": None, "ahead": None, "fetch_ok": True, "fetch_detail": "", **extra}
+
+
+def test_head_destacado_e_recusado_antes_de_parar_o_daemon(cenario, monkeypatch):
+    """Sem ramo nao ha o que puxar: o `git pull --ff-only` falha fora de ramo. Antes o update parava o daemon,
+    falhava no pull e o religava na versao velha (o servidor em 11/12/2026 estava assim, em HEAD destacado)."""
+    monkeypatch.setattr(installer, "git_state", _destacado())
+    chamadas = []
+    monkeypatch.setattr(installer, "_git", lambda *a, **k: (chamadas.append(a) or (1, "not currently on a branch")))
+
+    r = installer.update()
+
+    assert r["status"] == "refused_no_upstream"
+    assert "detached HEAD at c3254f0" in r["detail"] and "--channel stable" in r["detail"]
+    assert cenario["diario"] == [], f"mexeu no servico antes de recusar: {cenario['diario']}"
+    assert not chamadas, "chamou o git (pull) antes de recusar"
+
+
+def test_ramo_sem_upstream_e_recusado_antes_de_parar_o_daemon(cenario, monkeypatch):
+    monkeypatch.setattr(installer, "git_state", _destacado(branch="meu-ramo"))
+    r = installer.update()
+    assert r["status"] == "refused_no_upstream"
+    assert "branch meu-ramo, which has no upstream" in r["detail"]
+    assert cenario["diario"] == []
+
+
+def test_check_sem_upstream_nao_diz_que_esta_em_dia(cenario, monkeypatch):
+    """O --check devolvia "up_to_date" porque `behind` vem None sem upstream; com 77 commits de atraso."""
+    monkeypatch.setattr(installer, "git_state", _destacado())
+    r = installer.update(check_only=True)
+    assert r["status"] == "no_upstream"
+    assert cenario["diario"] == []
+
+
+def test_com_ref_o_head_destacado_segue(cenario, monkeypatch):
+    """O canal stable e o --rollback dao um ref e fazem checkout dele: ai o HEAD destacado e o esperado."""
+    monkeypatch.setattr(installer, "git_state", _destacado())
+    monkeypatch.setattr(installer, "_git", lambda *a, **k: (0, ""))
+    r = installer.update(ref="v1.2.3")
+    assert r["status"] == "ok", r
+    assert "pip" in cenario["diario"]
+
+
+_GIT_STATE_DE_VERDADE = installer.git_state
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="sem git")
+def test_head_destacado_de_verdade_e_recusado(cenario, monkeypatch, tmp_path):
+    """O mesmo caso com um repositorio de verdade e o git_state de verdade, sem duble no meio."""
+    import subprocess as sp
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "a"],
+                 ["commit", "-q", "--allow-empty", "-m", "b"], ["checkout", "-q", "--detach", "HEAD~1"]):
+        sp.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+    monkeypatch.setattr(installer, "git_state", _GIT_STATE_DE_VERDADE)
+    monkeypatch.setattr(installer, "source_root", lambda: repo)
+
+    estado = installer.git_state(repo)
+    assert (estado["branch"], estado["upstream"]) == ("HEAD", None)
+    r = installer.update()
+    assert r["status"] == "refused_no_upstream" and "detached HEAD at" in r["detail"]
+    assert cenario["diario"] == []

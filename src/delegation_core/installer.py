@@ -383,6 +383,9 @@ def update(check_only: bool = False, restart: bool = True,
         atras = estado.get("behind")
         status = (("behind" if atras else "up_to_date") if estado.get("git")
                   else "unknown_not_a_checkout")
+        if estado.get("git") and not estado.get("upstream"):
+            # sem upstream o `behind` vem None, e None nao e "em dia" (11/12/2026: HEAD destacado 77 commits atras)
+            status = "no_upstream"
         # Instalacao editavel e o proprio checkout: nao ha copia para divergir.
         diferem = None if is_editable() else instalado_difere_da_fonte(raiz)
         if diferem and status != "behind":
@@ -403,6 +406,21 @@ def update(check_only: bool = False, restart: bool = True,
                 f"{estado['dirty_files']} uncommitted change(s) in {raiz}. "
                 "Committing or stashing them is your call, not this command's: "
                 "a pull here could conflict or discard work."
+            ),
+        }
+
+    if estado.get("git") and not ref and not estado.get("upstream"):
+        # Sem ref, o caminho e `git pull --ff-only`, que falha sem upstream (HEAD destacado ou ramo sem rastreio).
+        # Recusa antes de parar o servico: antes ele parava o daemon, falhava no pull e o religava na versao velha.
+        onde = (f"a detached HEAD at {estado.get('commit')}" if estado.get("branch") == "HEAD"
+                else f"branch {estado.get('branch')}, which has no upstream")
+        return {
+            "status": "refused_no_upstream",
+            "steps": passos,
+            "detail": (
+                f"The checkout in {raiz} is on {onde}: there is nothing to pull. "
+                "Check out a branch that tracks a remote (`git checkout master`), set one "
+                "(`git branch --set-upstream-to`), or update to a tag with `--channel stable`."
             ),
         }
 

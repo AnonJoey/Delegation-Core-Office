@@ -21,6 +21,12 @@ O `update` recusa rodar quando há alteração local em arquivo rastreado na pas
 de origem, para não perder trabalho. Nesse caso ele diz qual arquivo é, e a
 decisão é sua.
 
+Também recusa, antes de parar o serviço, quando a pasta de origem não está num
+ramo que acompanha um remoto (HEAD destacado depois de um `git checkout <commit>`,
+ou ramo sem upstream): sem upstream não há o que o `git pull --ff-only` puxar.
+Volte a um ramo (`git checkout master`) ou use `--channel stable`. O `--check`
+responde `no_upstream` nesse caso, e não "em dia".
+
 ## Pedindo ao Claude
 
 Cole numa sessão do Claude Code na máquina que vai atualizar:
