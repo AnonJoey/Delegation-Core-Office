@@ -59,6 +59,7 @@ logger = logging.getLogger("vault")
 # importam daqui. Reexportadas para que `from .vault import safe_filename`
 # continue valendo — ha teste que falha se alguma sumir.
 from . import notes
+from .contagem_vault import contagens
 from .notes import (  # noqa: F401
     _CHUNK_SUFFIX_RE,
     _CODE_SPAN_RE,
@@ -78,7 +79,6 @@ from .notes import (  # noqa: F401
     client_slug,
     compose_note,
     ingested_link_stems,
-    contar_notas_markdown,
     link_names_for_stem,
     resolve_in_vault,
     resolve_vault_folder,
@@ -1937,13 +1937,8 @@ class VaultManager:
 
     def get_stats(self) -> dict:
         self._ensure_ready()
-        folder_counts = {}
-        for folder in self.cfg.vault_folders:
-            p = self.cfg.vault / folder
-            # rglob, not glob: indexed_notes below counts recursively (reindex_vault
-            # uses rglob), so a non-recursive count here made folder_counts
-            # undercount vs indexed_notes for any folder with subfolder notes.
-            folder_counts[folder] = len(list(p.rglob("*.md"))) if p.exists() else 0
+        # Do ultimo resultado, sem andar pelo disco a cada heartbeat (contagem_vault.py).
+        arquivos = contagens(self.cfg.vault, self.cfg.vault_folders, self.cfg.index_dir)
         rows, docs = self._index_counts()
         return {
             # Documents, not rows. collection.count() answered this until v0.12
@@ -1954,7 +1949,8 @@ class VaultManager:
             # being quietly redefined.
             "indexed_notes": docs,
             "indexed_rows": rows,
-            "vault_markdown_files": contar_notas_markdown(self.cfg.vault, self.cfg.index_dir),
+            "vault_markdown_files": arquivos["vault_markdown_files"],
+            "files_counted_s_ago": arquivos["files_counted_s_ago"],
             # The clients actually present in the index, as the filter sees
             # them. This is the verification surface for client_path_roots: a
             # derivation rule that mislabels shows up here as a bucket nobody
@@ -1965,7 +1961,7 @@ class VaultManager:
             "clients": self._client_counts(),
             "vault_path": str(self.cfg.vault),
             "embed_model": self.cfg.bge_model,
-            "folder_counts": folder_counts,
+            "folder_counts": arquivos["folder_counts"],
         }
 
     @reads_index
