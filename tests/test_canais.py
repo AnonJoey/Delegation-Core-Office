@@ -79,3 +79,68 @@ def test_ref_inexistente_falha_sem_trocar(repo):
     r = installer.update(root=repo, ref="v9.9.9")
     assert r["status"] == "failed" and "checkout" in r["detail"]
     assert _g(repo, "rev-parse", "HEAD") == topo
+
+
+# ── o canal estavel segue as tags do remoto ──────────────────────────────────
+
+def _com_remoto(repo, tmp_path, nome="origin", com_tags=True):
+    """Um remoto nu com o main do `repo` (e as tags dele, quando `com_tags`)."""
+    nu = tmp_path / f"{nome}.git"
+    _g(tmp_path, "init", "-q", "--bare", str(nu))
+    _g(repo, "remote", "add", nome, str(nu))
+    _g(repo, "push", "-q", nome, "main")
+    if com_tags:
+        _g(repo, "push", "-q", nome, "--tags")
+    _g(repo, "branch", "-q", "--set-upstream-to", f"{nome}/main")
+    return nu
+
+
+def test_estavel_ignora_tag_local_que_o_remoto_nao_tem(repo, tmp_path):
+    """A tag local mais nova veio de outro remoto (o repositorio de que este e fork, por exemplo)
+    e nao esta na historia daqui: o canal segue o remoto do branch."""
+    _com_remoto(repo, tmp_path)
+    _g(repo, "tag", "v0.17.0", "HEAD~2")
+    assert canais.ref_para(repo, "stable") == ("v0.10.0", "")
+
+
+def test_estavel_sem_tag_no_remoto_e_erro_mesmo_com_tag_local(repo, tmp_path):
+    _com_remoto(repo, tmp_path, com_tags=False)
+    ref, erro = canais.ref_para(repo, "stable")
+    assert ref == "" and "no version tag" in erro and "origin" in erro
+
+
+def test_estavel_traz_a_tag_nova_do_remoto(repo, tmp_path):
+    _com_remoto(repo, tmp_path)
+    _g(repo, "tag", "v0.11.0")
+    _g(repo, "push", "-q", "origin", "v0.11.0")
+    _g(repo, "tag", "-d", "v0.11.0")
+    assert canais.ref_para(repo, "stable") == ("v0.11.0", "")
+    assert _g(repo, "rev-parse", "v0.11.0^{commit}") == _g(repo, "rev-parse", "HEAD")
+    r = installer.update(root=repo, ref="v0.11.0")
+    assert r["status"] == "ok", r
+
+
+def test_estavel_nao_sobrescreve_tag_local_com_outro_commit(repo, tmp_path):
+    _com_remoto(repo, tmp_path)
+    antes = _g(repo, "rev-parse", "v0.10.0^{commit}")
+    _g(repo, "tag", "-f", "v0.10.0", "HEAD")
+    ref, erro = canais.ref_para(repo, "stable")
+    assert ref == "" and "v0.10.0" in erro
+    assert _g(repo, "rev-parse", "v0.10.0^{commit}") != antes
+
+
+def test_estavel_com_o_head_destacado_usa_origin(repo, tmp_path):
+    """Depois do primeiro update estavel o checkout nao segue branch nenhum."""
+    _com_remoto(repo, tmp_path)
+    _com_remoto(repo, tmp_path, nome="outro", com_tags=False)
+    _g(repo, "tag", "v0.17.0", "HEAD~2")
+    _g(repo, "checkout", "-q", "--detach", "v0.9.0")
+    assert canais.ref_para(repo, "stable") == ("v0.10.0", "")
+
+
+def test_estavel_com_dois_remotos_e_nenhum_seguido_nem_origin_e_erro(repo, tmp_path):
+    _com_remoto(repo, tmp_path, nome="a")
+    _com_remoto(repo, tmp_path, nome="b")
+    _g(repo, "checkout", "-q", "--detach", "HEAD")
+    ref, erro = canais.ref_para(repo, "stable")
+    assert ref == "" and "which remote" in erro

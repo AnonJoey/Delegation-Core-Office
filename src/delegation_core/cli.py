@@ -2225,7 +2225,7 @@ def construir_parser():
     p_update = sub.add_parser(
         "update", help="Update the installed package from its source, stopping the daemon first")
     p_update.add_argument("--channel", choices=["branch", "stable"], default="",
-                          help="branch: pull the current branch (default); stable: newest v* tag")
+                          help="branch: pull the current branch (default); stable: newest v* tag of the remote")
     p_update.add_argument("--rollback", action="store_true",
                           help="go back to the commit recorded before the last update")
     p_update.add_argument("--check", action="store_true",
