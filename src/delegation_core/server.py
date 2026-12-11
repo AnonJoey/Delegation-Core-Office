@@ -103,6 +103,7 @@ from . import graph_hook
 from . import capabilities as _capabilities
 from . import graphbridge
 from . import jobs
+from . import saude_sem_espera
 from . import localqueue as _localqueue
 from . import notewriter as _notewriter
 from . import recuperacao
@@ -137,7 +138,7 @@ from .localworker import LocalTaskWorker
 from .organizer import heal as _heal_notes
 from .organizer import relink_folder as _relink_folder
 from .organizer import run as _run_maintenance
-from .tracker import VALID_STATUSES as _STATUS_DE_PROCESSO, ProcessTracker
+from .tracker import VALID_STATUSES as _STATUS_DE_PROCESSO, ProcessTracker, recibo as recibo_processo
 from fastmcp import Context
 from . import progresso as _progresso
 from .vault import VaultManager, resolve_vault_folder
@@ -369,7 +370,8 @@ def _default_scope() -> str:
         logger.warning("default_search_scope %r is not a search scope (%s); using the vault default",
                        configured, ", ".join(ESCOPOS_DE_BUSCA))
     try:
-        health = _vault.get_health_summary()
+        # Sem esperar: e chamado dentro do search_vault, no laco de eventos do daemon.
+        health = saude_sem_espera.resumo(_vault)
         total = health.get("total_notes") or 0
         generated = health.get("generated_notes") or 0
         return "notes+external" if total and generated > total * 0.5 else "all"
@@ -432,6 +434,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     receive the ranked 'sources' and synthesize yourself. Set use_local=true to
     force the local model to write the summary (hybrid mode).
     Cite 'sources' titles when referencing notes. Flat token cost regardless of vault size.
+    Sources come best first. 'similarity' is the dense (BGE) score and stays 0.0
+    for a source only the lexical index found (fonte='lexico'); with the reranker
+    on, the order does not follow it. Read the order, not that number.
 
     scope narrows what is searched — 'notes' (hand-written only),
     'generated' (graph_build wiki articles), 'external' (ingest_folder'd files),
@@ -477,6 +482,10 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
         if not pasta:
             return json.dumps(erros.entrada_invalida(f"Invalid folder '{folder}'. Valid: {_vault.cfg.vault_folders}"))
         folder = pasta
+    if not (query or "").strip():
+        # Consulta em branco devolvia o vizinho mais proximo de um vetor vazio (no gss, dados de teste
+        # de um repositorio clonado) com confidence "high". vault_find_notes ja devolvia nada.
+        return json.dumps(erros.entrada_invalida("query is empty: say what to search for"))
     desde, ate = facetas.data_valida(since) if since else "", facetas.data_valida(until) if until else ""
     if desde is None or ate is None:
         return json.dumps(erros.entrada_invalida("since/until must be dates like 2026-09-20"))
@@ -667,7 +676,7 @@ def read_note(note_name: str) -> str:
 @mcp.tool()
 @_serialized
 def write_note(folder: str, title: str, content: str,
-                     ai_generated: bool = True) -> str:
+                     ai_generated: bool = True, tags: list[str] | str | None = None) -> str:
     """
     Persist information to the vault and index it immediately with BGE embeddings.
     CALL THIS automatically after: any decision, meeting summary, research finding,
@@ -680,13 +689,17 @@ def write_note(folder: str, title: str, content: str,
     `note write` carries a person's text from stdin and has to say so, and
     because that command now routes here instead of opening the index as a
     second writer alongside this daemon.
+    tags (optional): a list, or one comma-separated string, written as
+    `tags: [...]` in the generated frontmatter; a leading `#` is dropped. Tags in
+    a frontmatter block of your own at the top of content win over these.
     """
     from .notes import yaml_quote_scalar
     from .client_tracking import current_client_name
     autor = current_client_name("")
     result = _notewriter.create_note(_vault, folder, title, content,
                                      ai_generated=ai_generated,
-                                     extras=(("written_by", yaml_quote_scalar(autor)),) if autor else ())
+                                     extras=(("written_by", yaml_quote_scalar(autor)),) if autor else (),
+                                     tags=tags)
     if "error" in result:
         return json.dumps(result)
     # Historic response shape: bare filename, not the vault-relative path.
@@ -802,7 +815,8 @@ async def vault_health_detail(limit: int = 50) -> str:
     and ingested_link_items, links to files ingested from outside the vault,
     which resolve through search_vault(scope="external").
     """
-    return json.dumps(await asyncio.to_thread(_vault.health_detail, limit))
+    # 0 e pedido valido (so os `_total`); negativo cortava o ultimo item de cada lista.
+    return json.dumps(await asyncio.to_thread(_vault.health_detail, max(0, int(limit))))
 
 
 @mcp.tool()
@@ -841,6 +855,8 @@ async def heartbeat(force: bool = False) -> str:
     mention the ones that touch the user's request.
     If status is 'degraded', warn the user before proceeding.
     Pass force=true to bypass the 5-minute vault_health cache and recalculate live.
+    An expired cache answers at once, with stale_seconds and refreshing=true, and
+    is recomputed in the background (the full pass takes ~20 s on a large vault).
     """
     cfg = _engine.cfg
     # Na partida o BGE e o indice carregam numa thread, e get_stats() abaixo espera por
@@ -882,7 +898,7 @@ async def heartbeat(force: bool = False) -> str:
         else:
             status, llama_state = "degraded", "offline"
     stats, health, processes = await asyncio.to_thread(
-        lambda: (_vault.get_stats(), _vault.get_health_summary(force=force),
+        lambda: (_vault.get_stats(), saude_sem_espera.resumo(_vault, force=force),
                  _tracker.summary()))
     # Um indice sendo reconstruido responde, mas responde pouco: sem isto a
     # busca parece so pior, e nada diz que vai melhorar sozinha.
@@ -1049,19 +1065,30 @@ def local_task_submit(prompt: str, system: str = "", task: str = "default",
     run_after: ISO-8601 timestamp. The task waits until then instead of queueing
     now — that is how you schedule work for the local model (overnight batches,
     "do this after the ingest finishes"). Omit it to run as soon as the line
-    clears.
+    clears. Without an offset it is the daemon's local time; the stored value
+    is in UTC.
+
+    task: the token budget, by name: classify, compress, search_summary, summary,
+    section_title, synthesize, resposta, digestao, sonho, fatos or default. An
+    unknown name is refused (it used to fall back to default without a word).
 
     Note the local model runs even when engine_mode is "agent": a task queued
     here is an explicit request for llama.cpp, so it starts on demand. It shares
     the GPU with BGE-m3, so queue what is worth that, not everything.
     """
+    from .engine import _TASK_BUDGETS
+    task = (task or "default").strip().lower()
+    if task not in _TASK_BUDGETS:
+        return json.dumps(erros.entrada_invalida(
+            f"Unknown task '{task}'. Valid: {', '.join(sorted(_TASK_BUDGETS))}"))
     try:
         record = _localqueue.submit(
             prompt=prompt, system=system, task=task,
             submitted_by=_current_client_name(), run_after=run_after, note=note,
         )
     except ValueError as e:
-        return json.dumps(erros.falha(str(e)))
+        # Prompt vazio e run_after que nao se le: os dois sao do pedido.
+        return json.dumps(erros.entrada_invalida(str(e)))
     return json.dumps({
         "task_id": record["id"],
         "status": record["status"],
@@ -1323,7 +1350,7 @@ def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5) 
 
     note_name follows read_note: path, exact stem, or a part only one note has.
     """
-    results = _vault.find_similar(note_name, threshold=threshold, limit=limit)
+    results = _vault.find_similar(note_name, threshold=threshold, limit=max(1, min(int(limit), 50)))
     if results and "error" in results[0]:
         # O erro no topo, tipado: dentro de `similar` ele passava por resultado vazio.
         e = results[0]
@@ -1384,7 +1411,7 @@ async def relink_folder(
     """
     err = _vault_subfolder_error(folder)
     if err:
-        return json.dumps(erros.falha(err))
+        return json.dumps(erros.entrada_invalida(err))
     loop = asyncio.get_running_loop()
     try:
         results = await _progresso.com_progresso(ctx, loop.run_in_executor(
@@ -1416,7 +1443,7 @@ def relink_folder_bg(
     """
     err = _vault_subfolder_error(folder)
     if err:
-        return json.dumps(erros.falha(err))
+        return json.dumps(erros.entrada_invalida(err))
     job_id = jobs.submit("relink_folder", _relink_com_historico, _vault, folder,
                          days=days, min_similarity=min_similarity,
                          max_links_per_note=max_links_per_note)
@@ -1738,7 +1765,7 @@ async def capabilities() -> str:
               for t in sorted(tools, key=lambda t: t.name)]
     # O escopo padrao vai CALCULADO e nao escrito: veja capabilities.describe.
     try:
-        health = _vault.get_health_summary()
+        health = saude_sem_espera.resumo(_vault)
         total = health.get("total_notes") or 0
         gerados = health.get("generated_notes") or 0
         configurado = (getattr(_vault.cfg, "default_search_scope", "") or "").strip()
@@ -2300,7 +2327,7 @@ async def vault_facts(query: str = "", subject: str = "", attribute: str = "", d
         if as_of:
             ate = data_valida(as_of) or ""
             if not ate:
-                return json.dumps(erros.falha(f"as_of must be YYYY-MM-DD, got {as_of!r}"))
+                return json.dumps(erros.entrada_invalida(f"as_of must be YYYY-MM-DD, got {as_of!r}"))
         grupos = await asyncio.to_thread(arm.buscar, query, subject, attribute, lim, ate)
     return json.dumps({"stats": arm.estatisticas(), "groups": grupos}, ensure_ascii=False)
 
@@ -2455,12 +2482,18 @@ def dream_apply(old: str, new: str) -> str:
 
 @mcp.tool()
 async def vault_dead_refs(note: str = "", folder: str = "", limit: int = 30) -> str:
-    """Paths cited in notes (between backticks, absolute or ~/) that no longer exist on this machine.
+    """Paths cited in notes (between backticks, absolute or ~/) that do not exist on the daemon's machine.
 
     With `note`: that note's dead paths. Otherwise: the notes with the most dead
     paths in `folder` (or the whole vault). `now_at` lists files with the same
     name that exist today (from plocate), closest path first: a hint, not a fact.
     search_vault already marks results with `dead_refs`.
+
+    `checked_on` (and `dead_refs_checked_on` in search results) names the machine
+    the check ran on. A note written on another machine cites that machine's
+    paths, and they show as dead here: on 08/12/2026, with the daemon on the
+    server and the notes written on the PC, 321 of 591 "dead" paths existed on
+    the PC. Check on the machine the note talks about before calling it stale.
     """
     cfg = _vault.cfg
     if not referencias_vault.ligado(cfg):
@@ -2598,21 +2631,40 @@ def process_list(status: str = "active", query: str = "") -> str:
 @_serialized
 def process_update(process_id: str, note: str = "", step_done: int = -1, status: str = "",
                    evidence: str = "", blocked_by: str | None = None) -> str:
-    """Update a tracked process. All parameters optional — only set what changed.
+    """Update a tracked process and get a short receipt back. Only set what changed.
 
     evidence: what proves the work (a commit, a path, a test run). Marking done
     without any evidence is accepted but flagged verification=missing_evidence.
     blocked_by: comma-separated ids; an empty string clears the blockers.
+    The receipt has status, step and note counts, and a warning when step_done
+    is out of range. For the whole process use process_get, or process_update_full.
     """
-    _VALID_STATUSES = {"", "active", "paused", "done", "cancelled"}
-    if status not in _VALID_STATUSES:
-        return json.dumps(erros.entrada_invalida(f"Invalid status '{status}'. Valid: active, paused, done, cancelled"))
+    proc = _atualizar_processo(process_id, note, step_done, status, evidence, blocked_by)
+    return json.dumps(proc if "error" in proc else recibo_processo(proc, step_done))
+
+
+@mcp.tool()
+@_serialized
+def process_update_full(process_id: str, note: str = "", step_done: int = -1, status: str = "",
+                        evidence: str = "", blocked_by: str | None = None) -> str:
+    """Same update as process_update, returning the whole process (every step and note).
+
+    Costs several thousand characters on a process with history: use it only
+    when you need the full state right after the update.
+    """
+    return json.dumps(_atualizar_processo(process_id, note, step_done, status, evidence, blocked_by))
+
+
+def _atualizar_processo(process_id: str, note: str, step_done: int, status: str,
+                        evidence: str, blocked_by: str | None) -> dict:
+    if status not in {"", "active", "paused", "done", "cancelled"}:
+        return erros.entrada_invalida(f"Invalid status '{status}'. Valid: active, paused, done, cancelled")
     proc = _tracker.update(process_id=process_id, note=note, step_done=step_done, status=status,
                            evidence=evidence,
                            blocked_by=None if blocked_by is None else separar(blocked_by))
     if proc is None:
-        return json.dumps(erros.nao_encontrado(f"Process not found: {process_id}"))
-    return json.dumps(proc)
+        return erros.nao_encontrado(f"Process not found: {process_id}")
+    return proc
 
 
 @mcp.tool()
@@ -2867,7 +2919,8 @@ async def memory_query(scope: dict, query: str, top_k: int = 5, intent: str = "a
     from . import adaptador_paperclip as ap
     base = getattr(_vault.cfg, "paperclip_memory_folder", "") or "Reference"
     buscar = lambda q, n: _buscar_caminhos(q, n, "notes", base)  # noqa: E731
-    return await asyncio.to_thread(_memoria_paperclip, ap.query, scope, query, top_k, intent,
+    # top_k <= 0 devolvia 1 trecho; um top_k enorme pedia top_k*6 caminhos a busca e lia cada arquivo.
+    return await asyncio.to_thread(_memoria_paperclip, ap.query, scope, query, max(1, min(int(top_k), 50)), intent,
                                    metadata_filter, buscar=buscar)
 
 
@@ -3226,7 +3279,8 @@ def cores_skills_search(query: str, limit: int = 5) -> str:
     """
     from .cores import get_cores_bridge
     bridge = get_cores_bridge()
-    results = bridge.search_skills(query, limit=limit)
+    # O limit vai direto ao LIMIT do SQLite, onde -1 e "sem limite": "test" casava 6.755 das 12.480.
+    results = bridge.search_skills(query, limit=max(1, min(int(limit), 50)))
     return json.dumps({"status": "ok", "query": query, "count": len(results), "results": results})
 
 

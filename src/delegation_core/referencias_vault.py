@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 
@@ -40,6 +41,13 @@ def _casa(cfg) -> str | None:
     virava caminho morto (190 em 75 notas contra 84 em 42 com a casa real).
     """
     return CASA or (getattr(cfg, "referencias_casa", "") or None)
+
+
+def maquina() -> str:
+    """Onde o `stat` rodou. Medido em 08/12/2026 com o daemon no servidor e as notas escritas no PC:
+    dos 591 caminhos "mortos" em 200 notas, 321 existiam no PC. Morto quer dizer morto nesta maquina,
+    e quem le a marca em outra precisa saber qual e esta."""
+    return socket.gethostname()
 
 
 def ligado(cfg) -> bool:
@@ -105,6 +113,7 @@ def marcar_mortas(cfg, hits: list[dict]) -> None:
                 m = mortas(cfg, p)
                 if m:
                     h["dead_refs"] = m
+                    h["dead_refs_checked_on"] = maquina()
         except Exception as e:  # noqa: BLE001
             logger.debug("dead_refs falhou em %s: %s", h.get("path"), e)
 
@@ -113,7 +122,8 @@ def da_nota(cfg, caminho: str, localizar=localizar_plocate) -> dict:
     arq = _arquivo(cfg, caminho)
     texto = arq.read_text(encoding="utf-8", errors="ignore")
     refs = verificar(extrair(texto, casa=_casa(cfg)), localizar=localizar)
-    saida = {"note": caminho, "cited": len(refs), "dead": [r.como_dict() for r in refs if not r.existe]}
+    saida = {"note": caminho, "checked_on": maquina(), "cited": len(refs),
+             "dead": [r.como_dict() for r in refs if not r.existe]}
     if historica(caminho, texto[:600]):
         # pedida pelo nome, responde; mas avisa que caminho velho ali e registro, nao defeito
         saida["historical"] = True
@@ -163,5 +173,5 @@ def varrer(cfg, pasta: str = "", limite: int = 30, localizar=localizar_plocate) 
             contagem.append((n, rel))
     contagem.sort(key=lambda x: (-x[0], x[1]))
     notas = [da_nota(cfg, rel, localizar) for _, rel in contagem[:limite]]
-    return {"folder": pasta or "(all)", "paths_cited": citados, "paths_dead": total_mortos,
+    return {"folder": pasta or "(all)", "checked_on": maquina(), "paths_cited": citados, "paths_dead": total_mortos,
             "notes_with_dead": len(contagem), "notes": notas}

@@ -29,6 +29,8 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -131,6 +133,27 @@ def _consultar_filho(chroma_dir: str, entrada: str, saida: str) -> int:
                           for q in qs]
     Path(saida).write_text(json.dumps(resposta), encoding="utf-8")
     return 0
+
+
+@contextmanager
+def _copia_da_origem(origem: Path, trabalho: Path) -> Iterator[Path]:
+    """Uma copia do Chroma de origem na pasta de trabalho, apagada no fim.
+
+    Abrir o Chroma regrava o chroma.sqlite3, e ler e consultar uma colecao regravava tambem os arquivos do HNSW da
+    origem (medido em 11/12/2026, chromadb 1.5.9: data_level0.bin e length.bin, com ou sem close no filho). No CI
+    do Windows, numa rodada, a origem ficou ilegivel depois da migracao ("Error creating hnsw segment reader:
+    Nothing found on disk"). A migracao promete nao mexer na origem; so lendo uma copia ela cumpre. Custa o espaco
+    e o tempo de copiar a pasta do Chroma.
+    """
+    copia = trabalho / "chroma-copia"
+    if copia.exists():
+        shutil.rmtree(copia)
+    trabalho.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(origem, copia)
+    try:
+        yield copia
+    finally:
+        shutil.rmtree(copia, ignore_errors=True)
 
 
 def exportar_em_filho(chroma_dir: Path, destino: Path, amostra: int = 50,
@@ -349,7 +372,8 @@ def migrar(cfg, *, origem: Path | None = None, destino: Path | None = None,
     relatorio: dict = {"origem": str(origem), "destino": str(destino),
                        "exportacao": str(export_dir), "inicio": marca}
     try:
-        relatorio["export"] = exportar_em_filho(origem, export_dir, amostra, prazo)
+        with _copia_da_origem(origem, trabalho) as copia:
+            relatorio["export"] = exportar_em_filho(copia, export_dir, amostra, prazo)
         relatorio["importado"] = importar(export_dir, tmp)
         relatorio["verificacao"] = verificar(export_dir, tmp)
         if not relatorio["verificacao"]["ok"]:
@@ -400,12 +424,13 @@ def comparar(cfg, *, amostra: int = 100, prazo: float = 600, origem: Path | None
             np.save(arquivo, consultas[col.name])
             pedido[col.name] = str(arquivo)
         (trabalho / "pedido.json").write_text(json.dumps(pedido), encoding="utf-8")
-        cmd = [sys.executable, "-m", "delegation_core.migracao_indice", "consultar",
-               str(origem), str(trabalho / "pedido.json"), str(trabalho / "resposta.json")]
-        try:
-            p = subprocess.run(cmd, capture_output=True, text=True, timeout=prazo, **sem_janela())
-        except subprocess.TimeoutExpired:
-            raise RuntimeError("o Chroma nao respondeu a tempo") from None
+        with _copia_da_origem(origem, trabalho) as copia:
+            cmd = [sys.executable, "-m", "delegation_core.migracao_indice", "consultar",
+                   str(copia), str(trabalho / "pedido.json"), str(trabalho / "resposta.json")]
+            try:
+                p = subprocess.run(cmd, capture_output=True, text=True, timeout=prazo, **sem_janela())
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("o Chroma nao respondeu a tempo") from None
         if p.returncode != 0:
             raise RuntimeError(f"o Chroma nao respondeu (saida {p.returncode}): "
                                f"{(p.stderr.strip().splitlines() or [''])[-1]}")

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import time
 from pathlib import Path
@@ -76,6 +77,18 @@ def _divergencias(cfg) -> list[dict]:
     return saida
 
 
+#: Quanto o numero de caminhos mortos tem que mudar para o aviso voltar. Com o
+#: numero exato na chave, cada caminho a mais era aviso novo: no gss, em
+#: 09/12/2026, o cliente claude-code recebeu o mesmo resumo tres vezes (738,
+#: 739 e 740 caminhos). A faixa sobe ou desce a cada 25%, e a maquina entra na
+#: chave porque o resumo de outra maquina e outro aviso.
+PASSO_MORTOS = 1.25
+
+
+def _faixa(n: int) -> int:
+    return int(math.log(n) / math.log(PASSO_MORTOS)) if n > 0 else 0
+
+
 def _mortos(cfg) -> list[dict]:
     from . import referencias_vault
 
@@ -85,8 +98,10 @@ def _mortos(cfg) -> list[dict]:
     n = r.get("paths_dead", 0)
     if not n:
         return []
-    return [{"chave": f"mortos:{n}", "tipo": "dead_paths",
-             "texto": f"{n} paths cited in {r.get('notes_with_dead', 0)} live notes no longer exist on this machine",
+    return [{"chave": f"mortos:{r.get('checked_on') or ''}|{_faixa(n)}", "tipo": "dead_paths",
+             # a maquina pelo nome: lido num cliente em outra maquina, "this machine" seria a do leitor
+             "texto": f"{n} paths cited in {r.get('notes_with_dead', 0)} live notes do not exist on "
+                      f"{r.get('checked_on') or 'this machine'}, where the check ran",
              "dica": "vault_dead_refs()"}]
 
 

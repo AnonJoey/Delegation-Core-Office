@@ -28,17 +28,20 @@ v0.12 improvements:
     chunking change would never reach the index.
 """
 
-import json
 import logging
+import os
+import contextvars
 import threading
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from . import gpu, raiz_vault, recuperacao
+from . import saude_vault
 from .config import Config
 from .index_lock import abrir_cliente, close_chroma_client, index_lock_of, reads_index, uses_index
 from .embeddings import (
     chunk_text,
+    chunk_text_em_linha,
     texto_indexavel,
     effective_chunk_chars,
     construir_embedding_function,
@@ -56,6 +59,7 @@ logger = logging.getLogger("vault")
 # importam daqui. Reexportadas para que `from .vault import safe_filename`
 # continue valendo — ha teste que falha se alguma sumir.
 from . import notes
+from .contagem_vault import contagens
 from .notes import (  # noqa: F401
     _CHUNK_SUFFIX_RE,
     _CODE_SPAN_RE,
@@ -75,7 +79,6 @@ from .notes import (  # noqa: F401
     client_slug,
     compose_note,
     ingested_link_stems,
-    contar_notas_markdown,
     link_names_for_stem,
     resolve_in_vault,
     resolve_vault_folder,
@@ -86,6 +89,9 @@ from .notes import (  # noqa: F401
 )
 
 _chroma_write_lock = threading.Lock()
+# Ligado so durante `reindex_vault(force=True)`, na thread dele: `index_note`
+# nao reaproveita vetor de trecho igual (ver `_vetores_reaproveitados`).
+_REEMBUTIR_TUDO: contextvars.ContextVar[bool] = contextvars.ContextVar("reembutir_tudo", default=False)
 """Module-level lock guarding all ChromaDB write operations.
 
 run_maintenance_bg() runs asyncio.run() inside a daemon thread, sharing the
@@ -504,12 +510,17 @@ class VaultManager:
         cortassem de jeito diferente, a comparacao diria "igual" ou "diferente"
         por engano.
         """
-        return chunk_text(content,
-                          max_chars=effective_chunk_chars(
-                              self.cfg.bge_model,
-                              self.cfg.vault_chunk_size,
-                              self.cfg.embed_max_seq_length),
-                          overlap=self.cfg.vault_chunk_overlap)
+        em_linha = getattr(self.cfg, "vault_chunk_at_line_end", True)
+        return self._pedacos(content, em_linha)
+
+    def _pedacos(self, content: str, em_linha: bool) -> list[str]:
+        cortar = chunk_text_em_linha if em_linha else chunk_text
+        return cortar(content,
+                      max_chars=effective_chunk_chars(
+                          self.cfg.bge_model,
+                          self.cfg.vault_chunk_size,
+                          self.cfg.embed_max_seq_length),
+                      overlap=self.cfg.vault_chunk_overlap)
 
     def _indexada_igual(self, rel: str, content: str) -> bool:
         """O indice ja guarda exatamente o texto que `index_note` gravaria agora?
@@ -531,17 +542,74 @@ class VaultManager:
             esperado_texto = texto_indexavel(content)
             if not esperado_texto:
                 return False
-            esperado = {f"{rel}::chunk_{i}": c
-                        for i, c in enumerate(self._pedacos_da_nota(esperado_texto))}
             guardado = self.collection.get(where={"path": rel}, include=["documents"])
             ids = guardado.get("ids") or []
             docs = guardado.get("documents") or []
-            return len(ids) == len(docs) and dict(zip(ids, docs)) == esperado
+            if len(ids) != len(docs):
+                return False
+            linhas = dict(zip(ids, docs))
+            # Os dois cortes valem: a nota guardada no corte por tamanho fixo, de
+            # antes do `vault_chunk_at_line_end`, segue igual enquanto o texto nao
+            # mudar. Sem isso, a primeira regravacao em massa sem mudanca de texto
+            # (41.685 notas em 28 e 29/10/2026) reembutiria toda nota longa.
+            for em_linha in (True, False):
+                esperado = {f"{rel}::chunk_{i}": c
+                            for i, c in enumerate(self._pedacos(esperado_texto, em_linha))}
+                if linhas == esperado:
+                    return True
+            return False
         except Exception as e:  # noqa: BLE001 - na duvida, reembute
             logger.debug("comparacao com o indice falhou em %s: %s", rel, e)
             return False
 
-    def index_note(self, content: str, metadata: dict, doc_id: str = "") -> bool:
+    def _vetores_reaproveitados(self, rel: str, trechos: list[str]) -> list | None:
+        """O vetor de cada trecho: o guardado quando o texto e igual, o modelo so para o resto.
+
+        `_indexada_igual` ja pulava a nota cujo texto inteiro estava no indice.
+        Uma nota que mudou num trecho so (um `vault_update_note` que acrescenta
+        uma linha, um link reapontado pelo `vault_rename_note`) era reembutida
+        inteira. O BGE-m3 na CPU do gss faz 1,18 trechos por segundo (04/11/2026,
+        ver `tests/test_reindex_por_conteudo.py`). No log do daemon de 09/12/2026,
+        cada nota citante de uma renomeacao levou de 0,7 a 9 s, uma depois da
+        outra, e as cinco renomeacoes da tarde levaram de 30 a 97 s.
+
+        O texto gravado de cada linha e exatamente o que foi embutido, entao
+        texto igual da o mesmo vetor, enquanto o modelo, o backend e o
+        `embed_max_seq_length` forem os mesmos. Quem troca um deles reembute com
+        `reindex_vault(force=True)`, que nao reaproveita.
+
+        None quando nao ha o que reaproveitar (nota nova, nenhum trecho igual,
+        erro na leitura): o upsert embute tudo, como antes.
+        """
+        ef = getattr(self, "ef", None)
+        if ef is None or not getattr(self, "collection", None):
+            return None
+        try:
+            guardado = self.collection.get(where={"path": rel}, include=["documents", "embeddings"])
+            docs = guardado.get("documents") or []
+            vetores = guardado.get("embeddings")
+            if vetores is None or len(docs) == 0 or len(vetores) != len(docs):
+                return None
+            antigos: dict[str, object] = {}
+            for doc, vetor in zip(docs, vetores):
+                if doc and doc not in antigos:
+                    antigos[doc] = vetor
+            if not any(t in antigos for t in trechos):
+                return None
+            faltam = list(dict.fromkeys(t for t in trechos if t not in antigos))
+            novos = list(ef(faltam)) if faltam else []
+            if len(novos) != len(faltam):
+                return None
+            calculados = dict(zip(faltam, novos))
+            logger.info("index_note %s: %d de %d trechos com o vetor guardado", rel,
+                        len(trechos) - sum(1 for t in trechos if t in calculados), len(trechos))
+            return [antigos[t] if t in antigos else calculados[t] for t in trechos]
+        except Exception as e:  # noqa: BLE001 - na duvida, embute tudo
+            logger.debug("reaproveitar vetores falhou em %s: %s", rel, e)
+            return None
+
+    def index_note(self, content: str, metadata: dict, doc_id: str = "",
+                   reaproveitar: bool = True, reaproveitar_de: str = "") -> bool:
         """Upsert content into ChromaDB. Returns True when the rows landed.
 
         The return value matters: reindex_vault stamps a note's mtime as current
@@ -551,6 +619,12 @@ class VaultManager:
         middle leaves old text behind rather than a note with no rows at all.
 
         doc_id: explicit ID for chunked external files (IngestManager).
+        reaproveitar: trecho com o mesmo texto de uma linha que a nota ja tem
+        no indice fica com o vetor guardado (`_vetores_reaproveitados`).
+        `reindex_vault(force=True)` desliga isto na propria thread
+        (`_REEMBUTIR_TUDO`), para reembutir tudo.
+        reaproveitar_de: o caminho cujas linhas emprestam os vetores, quando nao
+        e o da propria nota (o `rename_note` passa o caminho antigo).
         Defaults to metadata['path'] so vault notes are keyed by their vault-relative path.
 
         `kind` is derived here rather than trusted from the caller. Of the fifteen
@@ -672,6 +746,8 @@ class VaultManager:
             chunks = [content]
             metas = [metadata]
 
+        vetores = (self._vetores_reaproveitados(reaproveitar_de or raw_path, chunks)
+                   if chunkable and reaproveitar and chunks and not _REEMBUTIR_TUDO.get() else None)
         try:
             with _chroma_write_lock:
                 velhos: list[str] = []
@@ -695,7 +771,11 @@ class VaultManager:
                         velhos = [i for i in (achado.get("ids") or []) if i not in set(ids)]
                     except Exception as e:
                         logger.warning("Stale-chunk lookup failed for %s: %s", raw_path, e)
-                self.collection.upsert(ids=ids, documents=chunks, metadatas=metas)
+                if vetores is None:
+                    self.collection.upsert(ids=ids, documents=chunks, metadatas=metas)
+                else:
+                    self.collection.upsert(ids=ids, documents=chunks, metadatas=metas,
+                                           embeddings=vetores)
                 if velhos:
                     try:
                         self.collection.delete(ids=velhos)
@@ -917,8 +997,21 @@ class VaultManager:
             # Fallback for test mocks or custom wrappers
             return self.collection.get(**kwargs)
 
-    @uses_index
     def reindex_vault(self, force: bool = False, aceitar_sumico: bool = False) -> int:
+        """Reindex markdown notes in configured vault folders (ver `_reindex_vault`).
+
+        Com `force`, o reindex reembute tudo, sem reaproveitar vetor de trecho
+        igual: e a valvula de quem trocou o modelo, o backend ou o
+        `embed_max_seq_length`. A marca vale so na thread deste reindex.
+        """
+        marca = _REEMBUTIR_TUDO.set(bool(force))
+        try:
+            return self._reindex_vault(force=force, aceitar_sumico=aceitar_sumico)
+        finally:
+            _REEMBUTIR_TUDO.reset(marca)
+
+    @uses_index
+    def _reindex_vault(self, force: bool = False, aceitar_sumico: bool = False) -> int:
         """Reindex markdown notes in configured vault folders.
 
         force=False (default): skips notes whose mtime matches the last recorded
@@ -1196,14 +1289,13 @@ class VaultManager:
         q = (query or "").strip().lower()
         if not q:
             return []
-        scored = []
+        scored, corte = [], len(str(self.cfg.vault).rstrip("/\\")) + 1  # por fatia: relative_to custava 1,6 s em 81.549 notas
         for folder in self.cfg.vault_folders:
             root = self.cfg.vault / folder
             if not root.exists():
                 continue
             for f in root.rglob("*.md"):
-                stem = f.stem.lower()
-                rel = f.relative_to(self.cfg.vault).as_posix()
+                stem, rel = f.name[:-3].lower(), str(f)[corte:].replace(os.sep, "/")
                 if stem == q:
                     rank = 0
                 elif stem.startswith(q):
@@ -1370,7 +1462,7 @@ class VaultManager:
             return [{"error": f"Could not read note: {note_name} — {e}"}]
         source_path = f.relative_to(self.cfg.vault).as_posix()
         hits = self.search(source_content[:1000], limit=limit + 1)
-        return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold]
+        return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold][:limit]
 
     def update_note(self, note_name: str, append_content: str) -> dict:
         """Append content to an existing note and re-index it.
@@ -1397,426 +1489,25 @@ class VaultManager:
         except Exception as e:
             return {"error": str(e)}
 
-    # ── quality health ────────────────────────────────────────────────────────
+    # ── quality health (saude_vault.py) ───────────────────────────────────────
 
     def _parse_frontmatter(self, content: str) -> dict:
         """Extract key:value pairs from the first YAML frontmatter block."""
-        fm = {}
-        if content.startswith("---\n"):
-            close = content.find("\n---\n", 4)
-            if close != -1:
-                for line in content[4:close].splitlines():
-                    if ":" in line:
-                        k, v = line.split(":", 1)   # split(1) preserves colons in values
-                        fm[k.strip()] = yaml_unquote_scalar(v)
-        return fm
+        return saude_vault._parse_frontmatter(self, content)
 
     def get_health_summary(self, force: bool = False) -> dict:
         """Scan vault frontmatter for quality issues. Cached 5 min in ~/.delegation_core/vault_health.json."""
-        from .config import vault_health_cache
-        cache_path = vault_health_cache()
-        now = datetime.now().timestamp()
-
-        if not force and cache_path.exists():
-            try:
-                cached = json.loads(cache_path.read_text(encoding="utf-8"))
-                # Keyed by vault: the cache path is fixed, so without this a
-                # second vault — another profile, or a dashboard sidecar pointed
-                # elsewhere — is served the first one's numbers for five minutes.
-                # Found when two tests over different temp vaults returned
-                # identical health: the second never ran.
-                same_vault = cached.get("vault_path") == str(self.cfg.vault)
-                if same_vault and now - cached.get("computed_at_ts", 0) < 300:
-                    cached.pop("computed_at_ts", None)
-                    cached.pop("vault_path", None)
-                    return cached
-            except Exception:
-                pass
-
-        # O vault inteiro fora do ar responde igual a um vault vazio, e nao pode.
-        #
-        # MEDIDO em 04/09/2026 apontando vault_path para um diretorio que nao
-        # existe: total_notes 0, needs_repair 0, truncated 0, orphans 0,
-        # broken_links 0, unindexed 0, e NENHUMA ressalva. Quem le heartbeat()
-        # conclui que o vault esta saudavel e vazio -- e o mesmo desfecho de um
-        # vault de 8.593 notas que acabou de ser desmontado, renomeado, ou que
-        # mora num drive que nao subiu.
-        #
-        # `_unindexed_notes` ja carrega a regra no proprio docstring: "Health
-        # must degrade to 'cannot tell' rather than to 'all fine'". Ela valia
-        # para o indice ilegivel e nao valia para o vault ausente.
-        #
-        # So a RAIZ e alarme: uma PASTA configurada que nao existe e normal (um
-        # vault que nao usa Tools/ nao tem Tools/), e o passe abaixo ja a pula.
-        if not self.cfg.vault.is_dir():
-            motivo = ("does not exist" if not self.cfg.vault.exists()
-                      else "is not a directory")
-            resultado = {
-                "total_notes": 0, "needs_repair": 0, "truncated": 0,
-                "orphans": 0, "generated_notes": 0, "broken_links": 0,
-                "unindexed": 0, "malformed_frontmatter": 0,
-                "vault_unreadable": f"{self.cfg.vault} {motivo}",
-                "computed_at": datetime.now().isoformat(),
-            }
-            self._last_health_detail = {"_vault": str(self.cfg.vault), **resultado}
-            return resultado
-
-        threshold = getattr(self.cfg, "quality_threshold", 0.50)
-        # Compared case-insensitively below: a vault whose folder is "Sessions"
-        # would otherwise skip nothing and count every session note as an orphan.
-        skip_orphan = {"sessions"}
-
-        # ── Pass 1: read every note once; collect resolution keys + per-note data ──
-        # A link resolves against the union of filename stems AND Obsidian
-        # frontmatter aliases (v6) - mirroring how Obsidian itself resolves.
-        from .extractor import is_dataless, materialize_if_dataless
-        resolvable: set[str] = set()      # lowercased stems + aliases
-        notes: list[dict] = []
-        dataless_notes: list[dict] = []
-        for folder in self.cfg.vault_folders:
-            fp = self.cfg.vault / folder
-            if not fp.exists():
-                continue
-            # rglob (not glob): notes live in subfolders too (e.g.
-            # research/Client/…, meetings/…/2024-2025/…). Obsidian resolves links
-            # by basename across the whole vault, so a non-recursive scan misses
-            # subfolder notes and falsely counts every link to them as broken.
-            # Matches ChromaDB's recursive index - note that since v0.12 the
-            # comparable figure is get_stats()['indexed_notes'] (distinct notes),
-            # not ['indexed_rows'], which counts one row per chunk.
-            for f in fp.rglob("*.md"):
-                note_stem = f.name[:-3].strip()
-                rel = f.relative_to(self.cfg.vault).as_posix()
-                if is_dataless(f) and not materialize_if_dataless(f, timeout=5.0):
-                    dataless_notes.append({"stem": note_stem, "folder": folder, "rel": rel})
-                    resolvable.update(link_names_for_stem(note_stem))
-                    continue
-                try:
-                    content = f.read_text(encoding="utf-8")
-                except Exception:
-                    if is_dataless(f):
-                        dataless_notes.append({"stem": note_stem, "folder": folder, "rel": rel})
-                        resolvable.update(link_names_for_stem(note_stem))
-                    continue
-                # strip only ".md"; dots in the name are part of the note identity.
-                # .strip() trailing whitespace so resolution matches _countable_wikilinks,
-                # which strips link targets (a few ingested files have trailing-space names).
-                resolvable.update(link_names_for_stem(note_stem))
-                resolvable.update(a.lower() for a in frontmatter_aliases(content))
-                notes.append({"stem": note_stem, "folder": folder, "content": content,
-                              "rel": rel})
-
-        if dataless_notes and self._initialized and self.collection is not None:
-            try:
-                ids_dl = [f"{d['rel']}::chunk_0" for d in dataless_notes] + [d["rel"] for d in dataless_notes]
-                got = self.collection.get(ids=ids_dl, include=["metadatas", "documents"])
-                for meta in (got.get("metadatas") or []):
-                    if isinstance(meta, dict) and meta.get("title"):
-                        resolvable.update(link_names_for_stem(str(meta["title"]).strip()))
-                for doc in (got.get("documents") or []):
-                    if isinstance(doc, str):
-                        resolvable.update(a.lower() for a in frontmatter_aliases(doc))
-            except Exception:
-                pass
-
-        # Obsidian resolves a wikilink against every note in the vault, not just
-        # the folders delegation-core manages. Notes do live outside them —
-        # MEMORY.md and Vault_Master_Index.md at the root, anything staged in
-        # _processed/ — and links to those were being reported broken when they
-        # open fine in Obsidian. Widen resolution only; grading above stays scoped
-        # to vault_folders, which is what this vault actually curates.
-        for f in self.cfg.vault.rglob("*.md"):
-            if any(part.startswith(".") for part in f.relative_to(self.cfg.vault).parts):
-                continue
-            resolvable.update(link_names_for_stem(f.name[:-3]))
-
-        # Folder names (and the vault's own name) used as markers, lowercased.
-        folder_markers = {f.lower() for f in self.cfg.vault_folders}
-        folder_markers.add(self.cfg.vault.name.lower())
-
-        # Links para arquivo ingerido de fora do vault nao sao quebrados:
-        # apontam para algo que search_vault(scope='external') acha. Saem em
-        # balde proprio, como os marcadores de pasta, para a contagem dizer
-        # de que tipo e cada link em vez de esconder a diferenca.
-        try:
-            registro = _load_registry_for_links()
-        except Exception:
-            # O registro de OUTRO subsistema corrompido nao derruba a checagem:
-            # sem ele, link para fonte ingerida volta a contar como quebrado.
-            registro = {}
-        ingested = ingested_link_stems(registro)
-        total = needs_repair = truncated = orphans = broken_links = 0
-        malformed_frontmatter = com_problema = 0
-        malformed_notes: list[dict] = []
-        problema_notes: list[dict] = []
-        # Collected alongside the counts, not by a second pass: the whole point
-        # is that the detail and the summary cannot disagree.
-        broken: list[dict] = []
-        markers: list[dict] = []
-        ingested_links: list[dict] = []
-        orphan_notes: list[dict] = []
-        repair_notes: list[dict] = []
-        truncated_notes: list[dict] = []
-        linked_to: set[str] = set()       # stems that are the target of a resolvable link
-
-        # ── Pass 2: grade quality + resolve only note-like, non-code wikilinks ──
-        for n in notes:
-            total += 1
-            content = n["content"]
-            # Validated with a real YAML parser, because the one this module
-            # uses for everything else CANNOT FAIL: `_parse_frontmatter` splits
-            # each line on the first colon and keeps going, so a block that no
-            # YAML reader can open is graded as a healthy note.
-            #
-            # Measured on this vault on 2026-09-03: two transcripts whose title
-            # carried an unquoted "Caveat:" made the whole block unreadable —
-            # title, date and `type: session-transcript` invisible to Obsidian
-            # and to every other YAML consumer — while health reported
-            # needs_repair 0, truncated 0, broken_links 0. The hook that wrote
-            # them has since been fixed to quote the title; nothing ever looked
-            # at the notes it had already written.
-            #
-            # Cost measured before adding it here: 1.013s over 8.596 blocks,
-            # 0.118 ms a note, in a pass that already reads all 8.596 files and
-            # is cached for five minutes. A cheaper heuristic (an unquoted
-            # value containing ": ") would catch those two and miss an
-            # unbalanced bracket — a check that cannot see what it claims to.
-            if not _frontmatter_parses(content):
-                malformed_frontmatter += 1
-                malformed_notes.append({"stem": n["stem"], "folder": n["folder"]})
-            try:
-                fm = self._parse_frontmatter(content)
-                nr = fm.get("needs_review", "").lower() == "true"
-                q_str = fm.get("quality_score")
-                try:
-                    q = float(q_str) if q_str is not None else None
-                except (ValueError, TypeError):
-                    logger.debug("Unparseable quality_score %r in %s — treating as needs_repair", q_str, n["stem"])
-                    q = 0.0
-                if nr or (q is not None and q < threshold):
-                    needs_repair += 1
-                    repair_notes.append({"stem": n["stem"], "folder": n["folder"],
-                                         "reason": "needs_review" if nr else f"quality {q}"})
-                if fm.get("truncated", "").lower() == "true":
-                    truncated += 1
-                    truncated_notes.append({"stem": n["stem"], "folder": n["folder"]})
-                # Balde proprio, e nao somado a needs_repair: as duas notas com
-                # `prompt_leak` declaram quality_score 0.7 e needs_review false,
-                # ou seja passam por saudaveis pelo criterio existente. Misturar
-                # esconderia de que tipo e cada problema, que e a razao pela qual
-                # malformed_frontmatter tambem tem balde proprio.
-                problemas = problemas_declarados(fm)
-                if problemas:
-                    com_problema += 1
-                    problema_notes.append({"stem": n["stem"], "folder": n["folder"],
-                                           "issues": problemas})
-                # Verbatim machine records — graph_build's wiki articles and the
-                # SessionEnd hook's raw transcripts — are a different kind of
-                # object from a curated note, and both distort these metrics.
-                #
-                # Deliberately NOT classify_path(): that answers "which graph
-                # does this belong to", for search scoping, and knows nothing
-                # about session transcripts. This answers "is this a verbatim
-                # machine record", which is a wider question. Two definitions
-                # because there are two questions — not an oversight to merge.
-                n["generated"] = (fm.get("source") == "graph_build"
-                                  or fm.get("type") == "session-transcript")
-
-                # Orphans: articles cross-link each other with relative markdown
-                # links rather than [[wikilinks]], so the pass below saw every one
-                # as unreferenced — one mid-sized repo took orphans from 63 to 662.
-                #
-                # Broken links: both kinds quote text verbatim, so a `[[...]]`
-                # inside is a sample and not a link anyone meant to follow. The
-                # graphify report contributed a phantom `[[Foo alloc]]`; a
-                # transcript of a conversation about linker code contributed
-                # `[[stem]]`, `[[target]]`, `[[source_stem]]`, `[[new-note-stem]]`.
-                # Neither kind emits real wikilinks, so nothing is lost by
-                # skipping them here.
-                if n["generated"]:
-                    continue
-
-                for link in _countable_wikilinks(content):
-                    key = link.lower()
-                    if key in resolvable:
-                        linked_to.add(key)
-                    elif key in folder_markers:
-                        # This vault ends notes with `[[reference]] #digest #pdf`
-                        # — a categorisation marker naming a folder, not a link
-                        # to a note. 12 of the 26 "broken links" were these, and
-                        # no note will ever exist to satisfy them.
-                        markers.append({"source": n["stem"], "target": link})
-                    elif key in ingested:
-                        ingested_links.append({"source": n["stem"],
-                                               "folder": n["folder"],
-                                               "target": link})
-                    else:
-                        broken_links += 1
-                        broken.append({"source": n["stem"], "folder": n["folder"],
-                                       "target": link})
-            except Exception:
-                pass
-
-        # Orphan = hand-written note nothing links to (a true graph orphan);
-        # sessions and generated artifacts excluded.
-        generated = 0
-        for n in notes:
-            if n.get("generated"):
-                generated += 1
-                continue
-            if n["folder"].lower() in skip_orphan:
-                continue
-            if n["stem"].lower() not in linked_to:
-                orphans += 1
-                orphan_notes.append({"stem": n["stem"], "folder": n["folder"]})
-
-        unindexed_notes = self._unindexed_notes(notes)
-
-        result = {
-            "total_notes": total,
-            "needs_repair": needs_repair,
-            "truncated": truncated,
-            "orphans": orphans,
-            "generated_notes": generated,
-            "broken_links": broken_links,
-            "unindexed": len(unindexed_notes),
-            "dataless": len(dataless_notes),
-            "malformed_frontmatter": malformed_frontmatter,
-            "com_problema_declarado": com_problema,
-            "computed_at": datetime.now().isoformat(),
-        }
-        self._last_health_detail = {
-            "_vault": str(self.cfg.vault),
-            **result,
-            "broken_link_items": broken,
-            "orphan_items": orphan_notes,
-            "needs_repair_items": repair_notes,
-            "truncated_items": truncated_notes,
-            "malformed_frontmatter_items": malformed_notes,
-            "com_problema_declarado_items": problema_notes,
-            "folder_marker_items": markers,
-            "ingested_link_items": ingested_links,
-            "unindexed_items": unindexed_notes,
-            "dataless_items": dataless_notes,
-        }
-        try:
-            cache_path.write_text(
-                json.dumps({**result, "computed_at_ts": now,
-                        "vault_path": str(self.cfg.vault)}, indent=2), encoding="utf-8"
-            )
-        except Exception:
-            pass
-        return result
+        return saude_vault.get_health_summary(self, force, _load_registry_for_links)
 
     def health_detail(self, limit: int = 50) -> dict:
-        """The findings behind get_health_summary()'s counts, itemised.
-
-        Exists because the summary returns numbers and nothing else, so acting
-        on "broken_links: 26" meant writing a throwaway script to enumerate
-        them — and a throwaway script re-implements the definitions. Three such
-        scripts over two days reported 248, 63 and 5 against true values of 31,
-        31 and 0: one used a bare regex instead of `_countable_wikilinks`, one
-        built a narrower resolvable set than the health pass uses, one compared
-        an unstripped stem against a stripped link target.
-
-        The lists are collected during the same pass that produces the counts,
-        not by a second traversal, so the detail cannot drift from the summary.
-        `folder_marker_items` are reported separately: they are `[[reference]]`
-        style categorisation markers, deliberately not counted as broken, and
-        showing them is what stops the next reader from "fixing" them.
-
-        Always recomputed — the summary's five-minute cache holds counts only.
-        """
-        # Unconditionally, as the docstring above has always promised. Reusing a
-        # populated _last_health_detail made this method answer from the first
-        # call for the entire life of the process: fix a broken link, ask again,
-        # and the same stale list comes back — which reads as "the fix did not
-        # work" and sends the reader off to re-fix something already correct.
-        # The summary's disk cache does not help either, since a cache hit
-        # returns before _last_health_detail is ever refreshed. This is the
-        # diagnostic path, not a hot one; it is called to get the truth.
-        self._force_health_recompute()
-        detail = self._last_health_detail
-        capped = {"limit": limit}
-        # Derived from what the health pass actually produced, not from a
-        # hardcoded list of keys. The list was the brittle kind: adding
-        # `unindexed_items` to the pass and forgetting to add it here would
-        # compute the finding correctly and then drop it on the floor, with
-        # nothing failing. Any `*_items` list is capped and counted; every other
-        # scalar is copied through. `_vault` stays out — it is the pass's own
-        # bookkeeping, not a finding.
-        for key, value in detail.items():
-            if key == "_vault":
-                continue
-            if key.endswith("_items") and isinstance(value, list):
-                capped[key] = value[:limit]
-                capped[f"{key}_total"] = len(value)
-            else:
-                capped[key] = value
-        return capped
+        return saude_vault.health_detail(self, limit)
 
     def _force_health_recompute(self) -> None:
         """Run the health pass ignoring the summary cache, to populate detail."""
-        from .config import vault_health_cache
-        cache = vault_health_cache()
-        backup = None
-        try:
-            if cache.exists():
-                backup = cache.read_text(encoding="utf-8")
-                cache.unlink()
-            self.get_health_summary()
-        finally:
-            if backup is not None and not cache.exists():
-                try:
-                    cache.write_text(backup, encoding="utf-8")
-                except OSError:
-                    pass
+        saude_vault._force_health_recompute(self)
 
     def get_notes_needing_repair(self, threshold: float | None = None) -> list[dict]:
-        """Return [{path, content, quality_score}] sorted by score ascending (worst first).
-
-        Excludes never_merge_folders (sessions by default) since those are chronological
-        records, not synthesis artifacts, and should not be re-synthesized.
-        """
-        th = threshold if threshold is not None else getattr(self.cfg, "quality_threshold", 0.50)
-        # Lowercased on both sides: a vault whose folder is "Sessions" would
-        # otherwise match nothing here and re-synthesize chronological records
-        # the docstring above promises to leave alone.
-        never_merge = {f.lower() for f in
-                       getattr(self.cfg, "never_merge_folders", ["sessions"])}
-        results = []
-
-        for folder in self.cfg.vault_folders:
-            if folder.lower() in never_merge:
-                continue
-            fp = self.cfg.vault / folder
-            if not fp.exists():
-                continue
-            # rglob, not glob: same subfolder-visibility fix as reindex_vault/
-            # list_notes/get_health_summary — otherwise a note nested one folder
-            # down never surfaces for healing even when its quality_score is low.
-            for f in fp.rglob("*.md"):
-                try:
-                    content = f.read_text(encoding="utf-8")
-                    fm = self._parse_frontmatter(content)
-                    nr = fm.get("needs_review", "").lower() == "true"
-                    q_str = fm.get("quality_score")
-                    try:
-                        q = float(q_str) if q_str is not None else None
-                    except (ValueError, TypeError):
-                        logger.debug("Unparseable quality_score %r in %s — treating as needs_repair", q_str, f.name)
-                        q = 0.0
-                    if nr or (q is not None and q < th):
-                        results.append({
-                            "path": f.relative_to(self.cfg.vault).as_posix(),
-                            "content": content,
-                            "quality_score": q if q is not None else 0.0,
-                        })
-                except Exception as e:
-                    logger.debug("Skipped %s in repair scan: %s", f.name, e)
-
-        results.sort(key=lambda x: x["quality_score"])
-        return results
+        return saude_vault.get_notes_needing_repair(self, threshold)
 
     # ── stats ─────────────────────────────────────────────────────────────────
 
@@ -1845,13 +1536,8 @@ class VaultManager:
 
     def get_stats(self) -> dict:
         self._ensure_ready()
-        folder_counts = {}
-        for folder in self.cfg.vault_folders:
-            p = self.cfg.vault / folder
-            # rglob, not glob: indexed_notes below counts recursively (reindex_vault
-            # uses rglob), so a non-recursive count here made folder_counts
-            # undercount vs indexed_notes for any folder with subfolder notes.
-            folder_counts[folder] = len(list(p.rglob("*.md"))) if p.exists() else 0
+        # Do ultimo resultado, sem andar pelo disco a cada heartbeat (contagem_vault.py).
+        arquivos = contagens(self.cfg.vault, self.cfg.vault_folders, self.cfg.index_dir)
         rows, docs = self._index_counts()
         return {
             # Documents, not rows. collection.count() answered this until v0.12
@@ -1862,7 +1548,8 @@ class VaultManager:
             # being quietly redefined.
             "indexed_notes": docs,
             "indexed_rows": rows,
-            "vault_markdown_files": contar_notas_markdown(self.cfg.vault, self.cfg.index_dir),
+            "vault_markdown_files": arquivos["vault_markdown_files"],
+            "files_counted_s_ago": arquivos["files_counted_s_ago"],
             # The clients actually present in the index, as the filter sees
             # them. This is the verification surface for client_path_roots: a
             # derivation rule that mislabels shows up here as a bucket nobody
@@ -1873,7 +1560,7 @@ class VaultManager:
             "clients": self._client_counts(),
             "vault_path": str(self.cfg.vault),
             "embed_model": self.cfg.bge_model,
-            "folder_counts": folder_counts,
+            "folder_counts": arquivos["folder_counts"],
         }
 
     @reads_index

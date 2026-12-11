@@ -13,6 +13,7 @@ still answering searches with paths that no longer resolve.
 """
 
 import json
+import os
 
 import pytest
 
@@ -293,6 +294,44 @@ def test_status_relata_arquivo_apagado_dentro_de_fonte_que_existe(cfg, tmp_path)
     assert "ingest_forget(<file>)" in status["hint"]
 
 
+def test_forget_de_arquivo_sumido_tira_o_carimbo_da_fonte_e_o_status_para_de_relatar(cfg, tmp_path):
+    """10/12/2026, servidor gss: o forget dos 19 arquivos tirou os trechos e o status seguiu com 19."""
+    manager = IngestManager(FakeVault(cfg))
+    src = tmp_path / "docs"
+    src.mkdir()
+    for nome in ("fica.md", "some.md"):
+        (src / nome).write_text(f"# {nome}\n" + "texto " * 40, encoding="utf-8")
+    manager.ingest(str(src))
+    chave = str(src.resolve())
+    (src / "some.md").unlink()
+    some = manager.status()["missing_files"][0]
+
+    r = manager.forget(some)
+
+    assert r["registry_files_removed"] == 1
+    assert r["registry_entry_removed"] is False
+    status = manager.status(detalhe=True)
+    assert "missing_files" not in status and "hint" not in status
+    assert [p.endswith("fica.md") for p in status["sources"][chave]["files"]] == [True]
+
+
+def test_forget_de_subpasta_tira_os_carimbos_abaixo_dela_e_so_eles(cfg, tmp_path):
+    manager = IngestManager(FakeVault(cfg))
+    src = tmp_path / "docs"
+    (src / "sub").mkdir(parents=True)
+    (src / "fica.md").write_text("# fica\n" + "texto " * 40, encoding="utf-8")
+    (src / "sub" / "a.md").write_text("# a\n" + "texto " * 40, encoding="utf-8")
+    (src / "sub" / "b.md").write_text("# b\n" + "texto " * 40, encoding="utf-8")
+    (src / "subvizinha.md").write_text("# vizinha\n" + "texto " * 40, encoding="utf-8")
+    manager.ingest(str(src))
+
+    r = manager.forget(str(src / "sub"))
+
+    assert r["registry_files_removed"] == 2
+    files = manager.status(detalhe=True)["sources"][str(src.resolve())]["files"]
+    assert sorted(os.path.basename(p) for p in files) == ["fica.md", "subvizinha.md"]
+
+
 def test_status_sem_arquivo_sumido_nao_traz_a_chave_nem_a_dica(cfg, tmp_path):
     manager = IngestManager(FakeVault(cfg))
     src = tmp_path / "docs"
@@ -356,3 +395,19 @@ def test_reingerir_a_fonte_nao_tira_as_linhas_do_arquivo_apagado(cfg, tmp_path):
     manager.ingest(str(src))
     assert linhas_do_some <= set(vault.collection.rows)
     assert manager.status()["missing_files"] == [some]
+
+
+def test_forget_de_subpasta_com_separador_do_windows_tira_os_carimbos_de_dentro(monkeypatch):
+    """No Windows as chaves do mapa `files` sao str(Path), com barra invertida (desvio do fork, so Linux)."""
+    import contextlib
+    from delegation_core import ingest
+    registro = {"C:\\v\\fonte": {"files": {"C:\\v\\fonte\\sub\\a.md": 1.0,
+                                    "C:\\v\\fonte\\sub\\b.md": 1.0,
+                                    "C:\\v\\fonte\\subir.md": 1.0}}}
+    gravado = {}
+    monkeypatch.setattr(ingest, "arquivo_travado", lambda caminho: contextlib.nullcontext())
+    monkeypatch.setattr(ingest.os, "sep", "\\")
+    monkeypatch.setattr(ingest, "_load_registry", lambda: registro)
+    monkeypatch.setattr(ingest, "_atomic_write_registry", lambda r: gravado.update(r))
+    assert ingest._remove_file_entries({"C:\\v\\fonte\\sub"}) == 2
+    assert list(gravado["C:\\v\\fonte"]["files"]) == ["C:\\v\\fonte\\subir.md"]

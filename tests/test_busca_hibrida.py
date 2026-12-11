@@ -426,3 +426,69 @@ def test_nota_lenta_no_disco_nao_conta_contra_o_reordenador(cfg, monkeypatch):
     for _ in range(2):
         _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=0.0, profundidade_max=10))
     assert not busca_hibrida._estado.get("reordenador_desligado")
+
+
+def _espera_sincronia_em_fundo():
+    import time
+    for _ in range(200):
+        if not busca_hibrida._sincronizando.locked():
+            return
+        time.sleep(0.02)
+    raise AssertionError("a sincronia em fundo nao terminou")
+
+
+def test_primeira_sincronia_do_processo_e_na_hora(cfg):
+    """Sem nenhuma sincronia ainda (a partida), a busca espera: sem ela o indice pode estar vazio."""
+    busca_hibrida._estado["sincronizado_em"] = 0
+    (cfg.vault / "Fixes" / "nova.md").write_text("---\ntitle: Nova\n---\nquetzalcoatl\n")
+    idx = busca_hibrida._indice(cfg)
+    assert [c for c, _ in idx.buscar("quetzalcoatl")] == ["Fixes/nova.md"]
+
+
+def test_sincronia_vencida_nao_segura_a_busca_e_roda_uma_vez(cfg, monkeypatch):
+    """Medido em 10/12/2026: com o passe de saude rodando, a sincronia levou o passe inteiro (12,9 s numa busca)."""
+    import threading
+    import time
+
+    busca_hibrida._indice(cfg)  # primeira, na hora
+    solta = threading.Event()
+    chamadas = []
+    original = busca_hibrida.sincronizar
+
+    def lenta(c, idx=None):
+        chamadas.append(1)
+        assert solta.wait(10)
+        return original(c, idx)
+
+    monkeypatch.setattr(busca_hibrida, "sincronizar", lenta)
+    busca_hibrida._estado["sincronizado_em"] = 1.0  # vencida, mas ja sincronizou uma vez
+    inicio = time.monotonic()
+    busca_hibrida._indice(cfg)
+    busca_hibrida._indice(cfg)
+    assert time.monotonic() - inicio < 2
+    solta.set()
+    _espera_sincronia_em_fundo()
+    assert chamadas == [1]
+
+
+def test_nota_nova_entra_depois_da_sincronia_em_fundo(cfg):
+    busca_hibrida._indice(cfg)
+    (cfg.vault / "Fixes" / "depois.md").write_text("---\ntitle: Depois\n---\nxilofonema\n")
+    busca_hibrida._estado["sincronizado_em"] = 1.0
+    idx = busca_hibrida._indice(cfg)
+    _espera_sincronia_em_fundo()
+    assert [c for c, _ in idx.buscar("xilofonema")] == ["Fixes/depois.md"]
+
+
+def test_sincronia_em_fundo_que_falha_nao_trava_a_seguinte(cfg, monkeypatch):
+    busca_hibrida._indice(cfg)
+
+    def quebra(c, idx=None):
+        raise OSError("vault fora do ar")
+
+    monkeypatch.setattr(busca_hibrida, "sincronizar", quebra)
+    busca_hibrida._estado["sincronizado_em"] = 1.0
+    busca_hibrida._indice(cfg)
+    _espera_sincronia_em_fundo()
+    assert busca_hibrida._sincronizar_em_fundo(cfg, busca_hibrida._abrir(cfg)) is True
+    _espera_sincronia_em_fundo()

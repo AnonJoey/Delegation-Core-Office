@@ -5,7 +5,8 @@ Aqui ha dois canais, porque e o que um checkout git sustenta sem servidor de
 release:
 
 - `branch` (padrao, o comportamento de sempre): `git pull --ff-only` no branch atual.
-- `stable`: a tag de versao mais nova (`v*`, ordem de versao), em HEAD destacado.
+- `stable`: a tag de versao mais nova (`v*`, ordem de versao) do remoto que o checkout segue,
+  em HEAD destacado.
 
 Antes de mexer no checkout, o `update` grava o commit em que estava em
 `update_history.json`. `update --rollback` volta para o ultimo registrado,
@@ -51,15 +52,66 @@ def registrar_antes(raiz: Path, destino: str) -> dict | None:
     return item
 
 
-def tag_estavel(raiz: Path) -> str:
-    """A tag de versao mais nova, depois de buscar as tags do remoto. '' se nao ha."""
+def _remoto(raiz: Path) -> tuple[str, str]:
+    """(remoto, erro): de onde o canal estavel le as tags.
+
+    O remoto do branch seguido; depois do primeiro update estavel o HEAD fica destacado e nao
+    segue nada, entao `origin`; sem `origin`, o unico remoto. ("", "") quando nao ha remoto.
+    """
     from . import git_local
-    git_local._git(raiz, "fetch", "--tags", "--quiet")
-    codigo, saida = git_local._git(raiz, "tag", "--list", "v[0-9]*", "--sort=-v:refname")
+    codigo, saida = git_local._git(raiz, "remote")
+    nomes = [n.strip() for n in saida.splitlines() if n.strip()] if codigo == 0 else []
+    if not nomes:
+        return "", ""
+    codigo, seguido = git_local._git(raiz, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+    candidato = seguido.strip().split("/", 1)[0] if codigo == 0 else ""
+    if candidato in nomes:
+        return candidato, ""
+    if "origin" in nomes:
+        return "origin", ""
+    if len(nomes) == 1:
+        return nomes[0], ""
+    return "", (f"cannot tell which remote the stable channel follows ({', '.join(nomes)}): "
+                "set an upstream branch or name one of them origin")
+
+
+def alvo_estavel(raiz: Path) -> tuple[str, str]:
+    """(tag, erro): a tag de versao mais nova do remoto, ja trazida para o checkout.
+
+    As tags vem do remoto (`git ls-remote`), e nao de `git tag --list`: a lista local junta as
+    tags de todo remoto que ja foi buscado. Num checkout que tambem busca o repositorio de onde
+    este e um fork, a mais nova da lista local e uma versao que nao esta na historia do branch
+    (medido em 10/12/2026: v0.17.0, de outro remoto, contra nenhuma tag no proprio). Sem remoto,
+    as tags locais sao tudo o que ha.
+    """
+    from . import git_local
+    remoto, erro = _remoto(raiz)
+    if erro:
+        return "", erro
+    if not remoto:
+        codigo, saida = git_local._git(raiz, "tag", "--list", "v[0-9]*", "--sort=-v:refname")
+        tags = [t.strip() for t in saida.splitlines() if t.strip()] if codigo == 0 else []
+        return (tags[0], "") if tags else ("", "no version tag (v*) found for the stable channel")
+    codigo, saida = git_local._git(raiz, "ls-remote", "--tags", "--refs", "--sort=-v:refname",
+                                   remoto, "v[0-9]*")
     if codigo != 0:
-        return ""
-    tags = [t.strip() for t in saida.splitlines() if t.strip()]
-    return tags[0] if tags else ""
+        return "", f"could not list the tags of {remoto}: {saida.strip()[:200]}"
+    tags = [linha.split("refs/tags/", 1)[1] for linha in saida.splitlines() if "refs/tags/" in linha]
+    if not tags:
+        return "", f"no version tag (v*) on {remoto}: the stable channel has nothing to follow"
+    tag = tags[0]
+    # Sem `+`: uma tag local com o mesmo nome e outro commit nao e sobrescrita, vira erro.
+    codigo, saida = git_local._git(raiz, "fetch", "--quiet", "--no-tags", remoto,
+                                   f"refs/tags/{tag}:refs/tags/{tag}")
+    if codigo != 0:
+        return "", (f"could not bring tag {tag} from {remoto}; a local tag with that name may point "
+                    f"elsewhere: {saida.strip()[:200]}")
+    return tag, ""
+
+
+def tag_estavel(raiz: Path) -> str:
+    """A tag do canal estavel, ou '' (o motivo vem em `alvo_estavel`)."""
+    return alvo_estavel(raiz)[0]
 
 
 def ref_para(raiz: Path, canal: str, reverter: bool = False) -> tuple[str, str]:
@@ -72,8 +124,5 @@ def ref_para(raiz: Path, canal: str, reverter: bool = False) -> tuple[str, str]:
             return "", "no previous version recorded: nothing to roll back to"
         return hist[-1]["sha"], ""
     if canal == "stable":
-        tag = tag_estavel(raiz)
-        if not tag:
-            return "", "no version tag (v*) found for the stable channel"
-        return tag, ""
+        return alvo_estavel(raiz)
     return "", ""

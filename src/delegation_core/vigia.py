@@ -236,8 +236,16 @@ def regra_notas_so_na_nuvem(ctx) -> list[Disparo]:
     abrir arquivo, entao custa uma chamada por nota.
     """
     from .listagem_vault import notas_do_vault
+    from .notas_na_nuvem import _tem_st_flags
 
     raiz = Path(ctx.cfg.vault)
+    # Sem st_flags no stat (Linux, Windows), a regra nunca dispara: o getattr
+    # abaixo daria 0 para toda nota. No gss eram 2,4 s a cada 10 min por nada.
+    try:
+        if not _tem_st_flags(raiz):
+            return []
+    except OSError:
+        return []
     so_na_nuvem = []
     for rel in notas_do_vault(ctx.cfg):
         try:

@@ -11,9 +11,14 @@ Merge guards (field deployment A):
 Never-merge folders (field deployment B):
   sessions/ and meetings/ are chronological records; merging unrelated entries
   into them caused multiple sessions to pile up into one shared note.
+
+Texto em comum (servidor, 10/12/2026):
+  a similaridade do embedding sozinha nao separa duplicata de irma. Ver
+  _MIN_TEXTO_EM_COMUM.
 """
 
 import logging
+import re
 
 logger = logging.getLogger("merger")
 
@@ -23,6 +28,34 @@ _MAX_TARGET   = 150 * 1024   # bytes of existing note on disk
 #: Pastas que nunca recebem merge, mesmo que a config nao as liste. Sao os
 #: casos de campo que motivaram a guarda; a config acrescenta, nunca remove.
 _NEVER_MERGE_FOLDERS = frozenset({"sessions", "meetings"})
+
+#: Fracao minima das sequencias de 5 palavras do texto que chega que ja estao na
+#: nota-alvo. A fusao e para quase-duplicata, e o embedding sozinho nao separa
+#: duplicata de irma. Medido em 10/12/2026 numa copia do indice do servidor
+#: (bge-m3, 85.610 notas, merge_threshold 0.88):
+#:   - 70,8% das notas tem outra nota a 0.88 ou mais; nas amostras de 0.88 a
+#:     0.99 a maioria era irma (outro arquivo do mesmo repositorio, outra versao);
+#:   - as 3 fusoes registradas no vault juntaram partes diferentes da mesma
+#:     transcricao, com 4%, 27% e 3% do texto em comum com o alvo;
+#:   - os 11 pares amostrados com similaridade de 0.999 ou mais (duplicatas de
+#:     verdade) tinham de 81% a 100% em comum.
+#: 0.5 fica entre os dois lados. Limite: irmas com mais da metade do texto igual
+#: (de 0.97 a 0.999, 75 de 80 amostras) continuam fundindo, como antes.
+_MIN_TEXTO_EM_COMUM = 0.5
+_PALAVRA = re.compile(r"\w+")
+
+
+def _sequencias(texto: str, k: int = 5) -> set:
+    palavras = _PALAVRA.findall(texto.lower())
+    if len(palavras) < k:
+        return {tuple(palavras)} if palavras else set()
+    return {tuple(palavras[i:i + k]) for i in range(len(palavras) - k + 1)}
+
+
+def texto_em_comum(novo: str, existente: str) -> float:
+    """Fracao das sequencias de 5 palavras de `novo` que aparecem em `existente` (0 a 1)."""
+    seq = _sequencias(novo)
+    return len(seq & _sequencias(existente)) / len(seq) if seq else 0.0
 
 
 def _never_merge(cfg) -> frozenset[str]:
@@ -70,6 +103,7 @@ def try_merge(
       - the root folder is in _NEVER_MERGE_FOLDERS
       - raw_text exceeds _MAX_INCOMING (this is a standalone artifact)
       - the best matching existing note exceeds _MAX_TARGET
+      - less than _MIN_TEXTO_EM_COMUM of the incoming text is already in it
     """
     cfg = vault_manager.cfg
     root_folder = folder.split("/", 1)[0].lower()
@@ -90,6 +124,10 @@ def try_merge(
             continue
 
         existing_text = existing_path.read_text(encoding="utf-8")
+        comum = texto_em_comum(raw_text or note_content, existing_text)
+        if comum < _MIN_TEXTO_EM_COMUM:
+            logger.debug("Skipping merge into %s: %.0f%% of the text in common", hit["path"], 100 * comum)
+            continue
         merged = (
             existing_text
             # Hifen: este marcador vai para o CORPO da nota no vault, e a

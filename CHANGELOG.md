@@ -13,6 +13,63 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **The Chroma to SQLite migration wrote into the source Chroma's files.** The export child (and the one of
+  `index-compare`) opened the source in place: opening Chroma rewrites `chroma.sqlite3`, and reading
+  and querying rewrote the HNSW files (`data_level0.bin`, `length.bin`; measured on 11/12/2026 with chromadb 1.5.9,
+  with or without `close` in the child). In this repository's Windows CI, once, the source was unreadable after the
+  migration ("Error creating hnsw segment reader: Nothing found on disk"), in the test that promises it does not
+  change. Both now read a copy of the source in the work folder, removed at the end; the migration needs free space
+  the size of the Chroma folder. New tests compare the bytes of every source file before and after. Ported from
+  delegation-core-agents (PR 274 there). Limit: the Windows failure was not reproduced; that the copy removes it is
+  inferred (the source is no longer opened).
+
+- **`update` stopped the daemon and then failed at the pull when the checkout had no upstream.** On a detached
+  HEAD (after `git checkout <commit>`) or a branch that tracks nothing, the path without a ref is `git pull
+  --ff-only`, which fails: the daemon was stopped, the pull failed, and the old version was started again. It now
+  refuses before stopping anything (`refused_no_upstream`, naming the commit or branch and the ways out: a branch
+  that tracks a remote, or `--channel stable`), and `update --check` answers `no_upstream` instead of `up_to_date`
+  (`behind` is None without an upstream). With a ref (stable channel, `--rollback`) nothing changes. Ported from
+  delegation-core-agents (PR 273 there), where the server's checkout was found in this state on 11/12/2026. New
+  tests include one with a real repository on a detached HEAD.
+
+- **Ported from delegation-core-agents (fork PRs 188 to 262), one commit per PR.** Each item names the fork PR; the
+  numbers were measured on the fork's server vault (81,500 notes) unless said otherwise.
+  - **Input errors came back as `failure`** (PR 188): `vault_facts` with a malformed `as_of` and `relink_folder(_bg)`
+    with a folder outside the vault now answer `invalid_input`, which tells the agent to change the request.
+  - **`search_vault` with a blank query** (PR 189) returned the nearest neighbour of an empty vector with confidence
+    "high". It is now refused as `invalid_input`.
+  - **Out-of-range limits** (PR 191): `vault_find_similar` returned more than `limit` when the note itself was not
+    among the hits; a negative `limit` in `vault_health_detail` cut the last item of each list; the Paperclip memory
+    and `cores_skills_search` passed the raw value on (in SQLite, `LIMIT -1` is "no limit"). Each is now clamped.
+  - **`local_task_submit` compared `run_after` as text** (PR 192): `07:50-03:00` sorted before `08:50+00:00` and ran
+    two hours early, and `tomorrow 3am` stayed scheduled forever. It is stored as a UTC instant, an unreadable value is
+    refused, and an unknown `task` is refused with the valid names.
+  - **`heartbeat` and the default search scope waited for the whole vault health pass** when its 5-minute cache had
+    expired (PR 193). The expired result is now returned at once, with `stale_seconds` and `refreshing: true`, and
+    recomputed in a background thread.
+  - **The dead-paths summary came back every time one more path died** (PR 219): the client saw the same summary
+    for 738, 739 and 740 paths. The alert key now changes only when the count moves by 25%. Dead paths now name the
+    machine the check ran on (`checked_on`, `dead_refs_checked_on`): with the daemon on one machine and notes written
+    on another, 321 of 591 "dead" paths existed on the machine the notes came from (two fork commits of 08/12).
+  - **`ingest_forget` of a file left its stamp in the source's `files` map** (PR 253), so `ingest_status` kept
+    reporting it missing and asking for the same forget (19 files on the fork's server, 10/12). Office change on top
+    of the fork: forgetting a subfolder also matches the Windows separator, which the Linux-only fork did not need.
+  - **`write_note` doubled today's date** (PR 249) when the title started with it (`2026-11-24-2026-11-24 ....md`;
+    24 notes on the fork's server). Today's date is removed from the start of the title; another date stays.
+  - **`update --channel stable` could install a tag from another remote** (PR 259): it took the newest `v*` tag of
+    `git tag --list`, which mixes the tags of every fetched remote. It now reads the tags of the remote the checkout
+    follows (`git ls-remote`), and a local tag of the same name on another commit is an error, not overwritten.
+  - **Merging joined different parts of the same transcript** (PR 262): the similarity threshold alone does not tell a
+    near-duplicate from a sibling (70.8% of the notes on the fork's server have another note at 0.88 or more, and its
+    3 recorded merges joined different transcript parts). `try_merge` now skips a target that holds less than half of
+    the incoming text's 5-word sequences. Limit: siblings sharing more than half of their text still merge.
+
+- **The dashboard installer left its download in the temp folder.** Without a local build, `install_dashboard`
+  downloaded the release package (the `.dmg` on macOS, the `.msi` or setup `.exe` on Windows, the Linux package) into
+  a `mkdtemp` folder that was never removed, on every install and update; the tests that pass through it left an empty
+  folder per run (151 in one machine's `/tmp` on 11/12/2026). The download folders are now removed in a `finally`,
+  after every branch has used the file. Ported from delegation-core-agents (PR 272 there). Limit: the new test runs
+  the Linux AppImage branch; the macOS and Windows branches were not run here.
 - **`vault_rename_note` left links written with the folder (`[[Reference/note]]`) pointing at the old name.** Only the
   bare-stem link was repointed, and `links_rewritten` counted only those. On the delegation-core-agents server vault,
   measured read-only on 11/12/2026, 39,156 folder-prefixed links pointed at existing notes, in 37,448 notes, for 208
@@ -63,6 +120,39 @@ This changelog is derived directly from the canonical versioning recorded across
 - Checked against the original running with the same grammars (a shim `tree_sitter_language_pack`) on 72 real files from this machine, 12 each of Python, JavaScript, TypeScript, Go, Rust and Java, with random languages hints and contexts: identical output, validity and detected language. Tokens on that corpus: Python 29,756 to 12,334, JavaScript 31,221 to 21,731, Java 18,101 to 9,893, Go 37,932 to 23,054, TypeScript 32,643 to 23,098, Rust 66,254 to 53,362; in 5 files the compression would break syntax and both return the input.
 
 ### Changed
+
+- **Ported from delegation-core-agents, for the cost of each write and each status call.**
+  - **`index_note` reuses the stored vector of a piece whose text is already in the index** (PR 233), so a note that
+    changed in one place is not re-embedded whole; `reindex_vault(force=True)` still re-embeds everything (after a
+    model, backend or `embed_max_seq_length` change). The direct call to the model goes through the same Apple GPU lock
+    as every encode.
+  - **Notes are cut at the end of a line, at a point chosen from the text around it** (PR 254,
+    `vault_chunk_at_line_end`, on by default), so an edit in the middle of a long note changes one or two pieces, not
+    every piece after it. On a 2.07-million-character note edited at 39.4%: 436 of 719 pieces to re-embed with the
+    fixed cut, 1 of 845 with the new one. A note stored with the old cut stays valid until its text changes, so the
+    switch does not re-embed the vault.
+  - **A renamed note reuses the vectors of its old path** (fork PR 266, the half that PR 99 here could not take
+    without the reuse above): of the 15 notes renamed on the fork's server on 10/12, 23 pieces took 13.8 s to embed
+    in full and 15 pieces 8.2 s with only the title piece re-embedded.
+  - **`get_stats` (and so `heartbeat`) counts files from the last result** (PR 224), fresh for 60 s and recounted in
+    the background when older (new field `files_counted_s_ago`): with another daemon thread busy, the walk took
+    26.2 s instead of 0.18 s on the fork's server.
+  - **A stale lexical index syncs in the background** (PR 226); only the first sync of the process runs inline. A
+    search had waited 12.9 s behind the walk.
+  - **`vault_find_notes` and the vault listing slice the path string** (PRs 194 and 221) instead of calling
+    `relative_to` per file (1.94 s against 0.03 s on 81,527 notes), and the cloud-files rule of the watcher returns
+    early where `stat` has no `st_flags` (Linux, Windows), where it could never fire.
+- **The vault health section moved from `vault.py` to `saude_vault.py`** (fork PR 199), as the fork did: the ports
+  above took `vault.py` from 1,893 to 1,986 lines, past the 1,900 ceiling of the size test. The bodies are unchanged
+  except `self` becoming `vault`; `VaultManager` keeps the five methods, which only forward.
+- **`process_update` returns a short receipt** (fork PR 198): `id`, `name`, `status`, `steps_done`, `steps_total`,
+  the counts of `notes` and `evidence`, `updated`, and `verification`, `owner` or `blocked_by` when set. The whole
+  process was 4,000 to 6,000 characters per call on one install. `process_update_full` makes the same update and
+  returns the whole process.
+- **`write_note` takes `tags`** (fork PRs 250 and 251), a list or one comma-separated string, written as `tags: [...]`
+  in the generated frontmatter without a leading `#`. Both agent guides say so.
+- **The `search_vault` docstring says to read the order of the sources, not `similarity`** (fork PR 218): a source
+  found only by the lexical index has `similarity` 0.0, and with the reranker on the order does not follow it.
 
 - **Dependency floors raised to the first versions without a known advisory** (`pip-audit`, 27/11/2026): `fastmcp>=3.4.10` and `pypdf>=6.21.4`. An existing install keeps what it has until `delegation-core update` reinstalls; with the old floors (`>=3.4`, `>=4.0.0`) it never moved.
 - **`shell`, `recall` and the `filters hook` go through the daemon, and the daemon is the only writer of `saidas.sqlite3`** (backlog 6.1.2). Each Bash command the agent runs through the hook becomes a new `delegation-core shell` process. Measured on 23/11/2026: 65 to 76 ms per `shell` and 65 ms per hook, 50 ms of which was importing the CLI and building the argparse of every subcommand, plus about 20 ms loading the TOML filters again. The `delegation-core` entry point is now `entrada_rapida`, which recognizes those three forms exactly and asks the daemon (`cliente_fino`, stdlib only, raw HTTP to the local API with the bearer token). The command still runs once, in the agent's own process, directory and environment; the daemon only plans how to run it and filters the captured output. Measured with a test daemon: `make all` 76 to 23 ms, `echo` 75 to 21 ms, hook 65 to 15 ms. `git`, `gh`, `ls`, `grep` and `wc` keep running locally (their modules call the tool more than once) and gain only the faster entry, 67 to 51 ms, with their recall store written by the daemon.

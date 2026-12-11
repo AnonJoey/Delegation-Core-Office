@@ -157,3 +157,31 @@ def test_o_estado_padrao_da_migracao_segue_o_redirecionamento_da_suite(tmp_path,
     from delegation_core import config as config_mod
     monkeypatch.setattr(config_mod, "CONFIG_DIR", tmp_path / "estado")
     assert mig._pasta_de_estado() == tmp_path / "estado"
+
+
+def _bytes(pasta):
+    import hashlib
+    return {str(f.relative_to(pasta)): hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in sorted(pasta.rglob("*")) if f.is_file()}
+
+
+def test_os_bytes_do_chroma_de_origem_nao_mudam_na_migracao(tmp_path, cfg):
+    """Mais forte que o teste de conteudo acima: arquivo nenhum da origem muda. Abrir o Chroma regrava o
+    chroma.sqlite3, e o export regravava tambem os arquivos do HNSW da origem (medido em 11/12/2026, chromadb
+    1.5.9). No CI do Windows, numa rodada, a origem ficou ilegivel depois da migracao ("Error creating hnsw
+    segment reader: Nothing found on disk"). O export agora le uma copia."""
+    origem = _chroma(tmp_path)
+    antes = _bytes(origem)
+    mig.migrar(cfg, origem=origem, destino=tmp_path / "d", amostra=5, pasta_de_trabalho=tmp_path / "t")
+    assert _bytes(origem) == antes
+    assert not (tmp_path / "t" / "chroma-copia").exists(), "a copia da origem ficou no trabalho"
+
+
+def test_os_bytes_do_chroma_de_origem_nao_mudam_no_comparar(tmp_path, cfg):
+    origem = _chroma(tmp_path)
+    mig.migrar(cfg, origem=origem, destino=cfg.sqlite_path, amostra=5, pasta_de_trabalho=tmp_path / "t")
+    antes = _bytes(origem)
+    r = mig.comparar(cfg, amostra=10, origem=origem, pasta_de_trabalho=tmp_path / "cmp")
+    assert r["colecoes"]["vault_x"]["sobreposicao_media"] >= 0.9
+    assert _bytes(origem) == antes
+    assert not (tmp_path / "cmp" / "chroma-copia").exists()

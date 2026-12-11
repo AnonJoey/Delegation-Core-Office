@@ -383,6 +383,9 @@ def update(check_only: bool = False, restart: bool = True,
         atras = estado.get("behind")
         status = (("behind" if atras else "up_to_date") if estado.get("git")
                   else "unknown_not_a_checkout")
+        if estado.get("git") and not estado.get("upstream"):
+            # sem upstream o `behind` vem None, e None nao e "em dia" (11/12/2026: HEAD destacado 77 commits atras)
+            status = "no_upstream"
         # Instalacao editavel e o proprio checkout: nao ha copia para divergir.
         diferem = None if is_editable() else instalado_difere_da_fonte(raiz)
         if diferem and status != "behind":
@@ -403,6 +406,21 @@ def update(check_only: bool = False, restart: bool = True,
                 f"{estado['dirty_files']} uncommitted change(s) in {raiz}. "
                 "Committing or stashing them is your call, not this command's: "
                 "a pull here could conflict or discard work."
+            ),
+        }
+
+    if estado.get("git") and not ref and not estado.get("upstream"):
+        # Sem ref, o caminho e `git pull --ff-only`, que falha sem upstream (HEAD destacado ou ramo sem rastreio).
+        # Recusa antes de parar o servico: antes ele parava o daemon, falhava no pull e o religava na versao velha.
+        onde = (f"a detached HEAD at {estado.get('commit')}" if estado.get("branch") == "HEAD"
+                else f"branch {estado.get('branch')}, which has no upstream")
+        return {
+            "status": "refused_no_upstream",
+            "steps": passos,
+            "detail": (
+                f"The checkout in {raiz} is on {onde}: there is nothing to pull. "
+                "Check out a branch that tracks a remote (`git checkout master`), set one "
+                "(`git branch --set-upstream-to`), or update to a tag with `--channel stable`."
             ),
         }
 
@@ -1034,6 +1052,15 @@ def install_dashboard(root: Path) -> dict:
 
     sistema = _platform.system()
     manual = ("Build it manually: cd dashboard && npm install && npm run tauri build")
+    # Pastas do download: saem no fim, achado o pacote ou nao. Todo caminho abaixo ja consumiu o arquivo antes de
+    # voltar (dpkg, rpm, msiexec e o instalador NSIS rodaram; o AppImage foi copiado; o .dmg foi montado, copiado e
+    # desmontado). Antes elas ficavam no /tmp para sempre (151 vazias no servidor em 11/12/2026).
+    baixados: list[Path] = []
+
+    def _pasta_de_download() -> Path:
+        d = Path(tempfile.mkdtemp(prefix="dc-dashboard-"))
+        baixados.append(d)
+        return d
 
     try:
         if sistema == "Linux":
@@ -1042,7 +1069,7 @@ def install_dashboard(root: Path) -> dict:
             appimage = _dashboard_artifact(root, "appimage", ".AppImage")
 
             if not (deb or rpm or appimage):
-                tmp = Path(tempfile.mkdtemp(prefix="dc-dashboard-"))
+                tmp = _pasta_de_download()
                 if shutil.which("dpkg"):
                     deb = _download_release_asset(root, "*.deb", tmp)
                 elif shutil.which("rpm"):
@@ -1073,7 +1100,7 @@ def install_dashboard(root: Path) -> dict:
         if sistema == "Darwin":
             dmg = _dashboard_artifact(root, "dmg", ".dmg")
             if dmg is None:
-                dmg = _download_release_asset(root, "*.dmg", Path(tempfile.mkdtemp(prefix="dc-dashboard-")))
+                dmg = _download_release_asset(root, "*.dmg", _pasta_de_download())
             if dmg is None:
                 return {"method": None, "status": "not_found", "detail": manual}
 
@@ -1109,7 +1136,7 @@ def install_dashboard(root: Path) -> dict:
             msi = _dashboard_artifact(root, "msi", ".msi")
             nsis = _dashboard_artifact(root, "nsis", ".exe")
             if not (msi or nsis):
-                tmp = Path(tempfile.mkdtemp(prefix="dc-dashboard-"))
+                tmp = _pasta_de_download()
                 msi = _download_release_asset(root, "*.msi", tmp) or None
                 if msi is None:
                     nsis = _download_release_asset(root, "*.exe", tmp)
@@ -1126,6 +1153,9 @@ def install_dashboard(root: Path) -> dict:
 
     except (OSError, subprocess.SubprocessError) as e:
         return {"method": None, "status": "failed", "detail": str(e)}
+    finally:
+        for d in baixados:
+            shutil.rmtree(d, ignore_errors=True)
 
     return {"method": None, "status": "unsupported", "detail": f"no dashboard bundle for {sistema}"}
 

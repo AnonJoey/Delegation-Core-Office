@@ -22,7 +22,7 @@ class VaultFalso:
         self.cfg = SimpleNamespace(vault=raiz, vault_folders=list(pastas), historico_enabled=True)
         self.indexadas, self.carimbadas = [], []
 
-    def index_note(self, texto, meta):
+    def index_note(self, texto, meta, reaproveitar_de=""):
         self.indexadas.append(meta["path"])
         return True
 

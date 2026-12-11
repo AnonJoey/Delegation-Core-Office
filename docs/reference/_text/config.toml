@@ -76,6 +76,9 @@ description = "Size, in characters, of the pieces a vault note is split into for
 [vault_chunk_overlap]
 description = "Characters shared between consecutive pieces of a vault note, so a sentence cut at a boundary is still found."
 
+[vault_chunk_at_line_end]
+description = "Cut a vault note at the end of a line, at a point chosen from the text around it, instead of every N characters from the start. An edit in the middle of a long note then changes one or two pieces, not every piece after it. A note stored with the old cut stays valid until its text changes, so switching does not re-embed the vault."
+
 # embeddings.py
 [embed_max_seq_length]
 description = "Token ceiling the embedding model is run with. Set explicitly because attention memory grows with the square of the sequence: bge-m3's own limit (8192) can exhaust a 16 GB GPU during a reindex. `0` keeps the model's own default."
@@ -466,7 +469,7 @@ description = "Hours a pending approval request stays valid."
 
 # canais.py
 [update_channel]
-description = "What `delegation-core update` installs: `branch` pulls the current branch of the source checkout; `stable` checks out the newest `v*` tag (detached HEAD)."
+description = "What `delegation-core update` installs: `branch` pulls the current branch of the source checkout; `stable` checks out the newest `v*` tag of the remote the checkout follows (detached HEAD)."
 
 # adaptador_paperclip.py
 [paperclip_memory_folder]

@@ -52,7 +52,7 @@ ESCRITA = frozenset({
     "export_session", "extract_source_maps", "graph_build", "graph_build_bg", "graph_export",
     "graph_hook_install", "graph_hook_uninstall", "ingest_configured", "ingest_configured_bg",
     "ingest_folder", "ingest_folder_bg", "ingest_forget", "local_task_cancel", "local_task_submit", "memory_capture", "memory_forget", "memory_upsert",
-    "process_claim", "process_create", "process_update", "question_record", "question_resolve", "question_update", "compress_output", "filter_output", "rea_import_evidence", "relink_folder", "relink_folder_bg", "run_maintenance",
+    "process_claim", "process_create", "process_update", "process_update_full", "question_record", "question_resolve", "question_update", "compress_output", "filter_output", "rea_import_evidence", "relink_folder", "relink_folder_bg", "run_maintenance",
     "run_maintenance_bg", "schedule_run", "status_card_delete", "status_card_save", "vault_note_restore", "vault_reindex_bg", "vault_rename_note",
     "vault_correct_note", "vault_forget_note", "vault_update_note", "window_close", "window_open", "workspace_apply", "workspace_save", "write_note",
     "handoff_create", "handoff_pickup", "handoff_cancel", "vault_forget_sweep", "vault_note_feedback",

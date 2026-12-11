@@ -19,9 +19,18 @@ def notas_do_vault(cfg) -> list[str]:
         base = raiz / pasta
         if not base.is_dir():
             continue
-        for dirpath, dirnames, arquivos in os.walk(base):
+        # Por fatia de string, e nao Path(...).relative_to por arquivo: no gss, em
+        # 09/12/2026, 81.527 notas, 1,94 s contra 0,03 s, com a mesma lista. Sete
+        # chamadores, entre eles tres regras da tarefa `alertas` (a cada 10 min) e a
+        # sincronia do indice lexico da busca. O os.walk devolve cada dirpath
+        # comecando pelo topo exatamente como foi passado, por isso o corte e pela
+        # pasta e nao pela raiz (com o vault em ".", a raiz some do caminho).
+        topo = str(base)
+        prefixo_base = base.relative_to(raiz).as_posix()
+        for dirpath, dirnames, arquivos in os.walk(topo):
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+            prefixo = prefixo_base + dirpath[len(topo):].replace(os.sep, "/")
             for a in arquivos:
                 if a.endswith(".md"):
-                    saida.append((Path(dirpath) / a).relative_to(raiz).as_posix())
+                    saida.append(f"{prefixo}/{a}")
     return saida

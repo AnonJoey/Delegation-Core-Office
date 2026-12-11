@@ -1080,7 +1080,13 @@
    "arquivo": "server.py",
    "classe": "escrita",
    "nome": "process_update",
-   "resumo": "Update a tracked process. All parameters optional — only set what changed."
+   "resumo": "Update a tracked process and get a short receipt back. Only set what changed."
+  },
+  {
+   "arquivo": "server.py",
+   "classe": "escrita",
+   "nome": "process_update_full",
+   "resumo": "Same update as process_update, returning the whole process (every step and note)."
   },
   {
    "arquivo": "server.py",
@@ -1248,7 +1254,7 @@
    "arquivo": "server.py",
    "classe": "leitura",
    "nome": "vault_dead_refs",
-   "resumo": "Paths cited in notes (between backticks, absolute or ~/) that no longer exist on this machine."
+   "resumo": "Paths cited in notes (between backticks, absolute or ~/) that do not exist on the daemon's machine."
   },
   {
    "arquivo": "server.py",
@@ -1421,13 +1427,13 @@
  ],
  "modulos": [
   {
-   "arquivos": 126,
+   "arquivos": 129,
    "caminho": "",
-   "linhas": 33181,
+   "linhas": 33861,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 33181
+    "autoral": 33861
    }
   },
   {
@@ -1770,19 +1776,19 @@
   }
  ],
  "totais": {
-  "arquivos": 354,
-  "ferramentas": 127,
+  "arquivos": 357,
+  "ferramentas": 128,
   "ferramentas_por_classe": {
    "destrutiva": 9,
-   "escrita": 50,
+   "escrita": 51,
    "leitura": 68
   },
-  "linhas": 86632,
-  "linhas_autorais": 40641,
+  "linhas": 87312,
+  "linhas_autorais": 41321,
   "modulos": 26,
   "testes": {
-   "arquivos": 350,
-   "funcoes": 3452
+   "arquivos": 362,
+   "funcoes": 3549
   }
  },
  "versao": "0.17.0"

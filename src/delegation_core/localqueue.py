@@ -62,6 +62,27 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _instante(texto: str) -> datetime | None:
+    """Um ISO-8601 como instante em UTC; sem fuso, e a hora local do daemon. None se nao le."""
+    try:
+        dt = datetime.fromisoformat(str(texto).strip())
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.astimezone()
+    return dt.astimezone(timezone.utc)
+
+
+def _vencida(run_after: str, now: str) -> bool:
+    # Comparar as strings errava o fuso: "07:50-03:00" (10:50 UTC) ficava antes de
+    # "08:50+00:00" e rodava duas horas cedo. Registro antigo que nao se le segue
+    # na comparacao de antes, para nao mudar de comportamento por baixo.
+    a, b = _instante(run_after), _instante(now)
+    if a is None or b is None:
+        return run_after <= now
+    return a <= b
+
+
 #: O ultimo conteudo lido ou gravado, e a assinatura do arquivo que o produziu.
 #: Medido em 06/10/2026 sem isto: com 545 tarefas (2 MB) cada `get` relia e
 #: parseava o arquivo inteiro, 5,9 ms por chamada, e o coletor que consultava
@@ -140,11 +161,18 @@ def submit(prompt: str, system: str = "", task: str = "default",
            note: str = "") -> dict:
     """Put a task in the line. Returns the stored record, including its id.
 
-    `run_after` is an ISO-8601 timestamp; until it passes the task is
+    `run_after` is an ISO-8601 timestamp, stored in UTC (without an offset it is
+    the daemon's local time); until it passes the task is
     `scheduled` rather than `queued` and the worker skips it.
     """
     if not prompt.strip():
         raise ValueError("a task needs a prompt")
+    if run_after:
+        quando = _instante(run_after)
+        if quando is None:
+            # Antes ficava "scheduled" para sempre: "tomorrow 3am" nunca e <= um ISO.
+            raise ValueError(f"run_after must be an ISO-8601 timestamp, got {run_after!r}")
+        run_after = quando.isoformat()
 
     record = {
         "id": uuid.uuid4().hex[:12],
@@ -218,7 +246,7 @@ def claim_next(now: str = "") -> dict | None:
         tasks = _read()
         promovidas = 0
         for t in sorted(tasks, key=lambda t: t["created"]):
-            if t["status"] == "scheduled" and t["run_after"] and t["run_after"] <= now:
+            if t["status"] == "scheduled" and t["run_after"] and _vencida(t["run_after"], now):
                 t["status"] = "queued"
                 promovidas += 1
             if t["status"] != "queued":

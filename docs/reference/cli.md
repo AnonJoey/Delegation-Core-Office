@@ -807,7 +807,7 @@ Update the installed package from its source, stopping the daemon first
 
 | Argument | Description |
 |---|---|
-| `--channel` | branch: pull the current branch (default); stable: newest v* tag (one of: `branch`, `stable`) |
+| `--channel` | branch: pull the current branch (default); stable: newest v* tag of the remote (one of: `branch`, `stable`) |
 | `--rollback` | go back to the commit recorded before the last update |
 | `--check` | Report what would change; touch nothing |
 | `--no-restart` | Leave the daemon stopped after updating |
