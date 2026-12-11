@@ -13,6 +13,28 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **A large transcript no longer starts over, and no longer holds the digest queue for hours.** Reported from a
+  Mac running mlx_lm.server on 11/12/2026: the first transcript in the queue was 3,605 KB (the median of the 168
+  pending was 39 KB), about 370 requests to the model before any summary is written. The server got stuck halfway,
+  and the next run started that transcript from its first piece again. The hourly task's deadline (900 s) was only
+  checked between transcripts, and the log did not say which transcript was in progress. Now:
+  - each map answer is appended to `~/.delegation_core/digestao-progresso/<transcript>.jsonl`, and the next run
+    skips the pieces already there. The first line records the transcript's size and mtime and the piece size; if
+    either changed, the saved progress is dropped. A line cut short by a crash loses only that piece. The file is
+    removed once the transcript is summarized or found empty;
+  - the deadline is checked before every new piece, after at least one new piece per run. When it runs out, the
+    result carries `interrompida_pelo_prazo` and the transcript stays in the queue, not counted as a failure. The
+    reduce step is not interrupted, since none of it is saved;
+  - the log says which transcript started, in how many pieces and how many came from an earlier run; every 25
+    pieces, where it is; and how it ended (summarized, deadline, stuck server or failure);
+  - when the fact lists together exceed one piece (10,000 characters), the reduce runs in groups and then over the
+    group summaries, at most 6 rounds. Before, all lists went in one request: about 370 of them for that transcript.
+    Ported from delegation-core-agents, where a 274,412-character transcript (36 pieces) was refused by llama.cpp
+    six nights in a row for this reason.
+
+  Limit: not run against the real 3.6 MB transcript or the Mac's model; the quality of a summary reduced in rounds
+  was not measured.
+
 - **The Chroma to SQLite migration wrote into the source Chroma's files.** The export child (and the one of
   `index-compare`) opened the source in place: opening Chroma rewrites `chroma.sqlite3`, and reading
   and querying rewrote the HNSW files (`data_level0.bin`, `length.bin`; measured on 11/12/2026 with chromadb 1.5.9,

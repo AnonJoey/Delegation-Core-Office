@@ -23,7 +23,7 @@ description = "Writes a bulletin note in Sessions covering the last `horas` hour
 description = "Summarizes up to `maximo` raw transcripts that have no curated session note (needs `digestao_enabled` and the local model)."
 
 [digestao-continua]
-description = "Every hour, summarizes up to `maximo` more pending transcripts and stops starting new ones after `prazo_s` seconds, so the backlog drains without an external script. Returns at once when nothing is pending (needs `digestao_enabled` and the local model)."
+description = "Every hour, summarizes up to `maximo` more pending transcripts and stops after `prazo_s` seconds, so the backlog drains without an external script. The deadline is checked between the pieces of one transcript too: the pieces already answered are kept, and the next run continues from there. Returns at once when nothing is pending (needs `digestao_enabled` and the local model)."
 
 [fatos-noturno]
 description = "Extracts facts from up to `maximo` notes still waiting for extraction (needs `fatos_enabled` and the local model)."
