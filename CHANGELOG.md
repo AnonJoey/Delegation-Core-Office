@@ -117,6 +117,9 @@ This changelog is derived directly from the canonical versioning recorded across
   - **`vault_find_notes` and the vault listing slice the path string** (PRs 194 and 221) instead of calling
     `relative_to` per file (1.94 s against 0.03 s on 81,527 notes), and the cloud-files rule of the watcher returns
     early where `stat` has no `st_flags` (Linux, Windows), where it could never fire.
+- **The vault health section moved from `vault.py` to `saude_vault.py`** (fork PR 199), as the fork did: the ports
+  above took `vault.py` from 1,893 to 1,986 lines, past the 1,900 ceiling of the size test. The bodies are unchanged
+  except `self` becoming `vault`; `VaultManager` keeps the five methods, which only forward.
 - **`process_update` returns a short receipt** (fork PR 198): `id`, `name`, `status`, `steps_done`, `steps_total`,
   the counts of `notes` and `evidence`, `updated`, and `verification`, `owner` or `blocked_by` when set. The whole
   process was 4,000 to 6,000 characters per call on one install. `process_update_full` makes the same update and
