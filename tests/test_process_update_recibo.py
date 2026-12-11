@@ -1,8 +1,8 @@
 """process_update devolve um recibo curto; process_update_full devolve o processo inteiro.
 
 09/12/2026: cada process_update devolvia o processo com todas as notas, de 4 a 6 mil
-caracteres medidos num install, so para confirmar uma linha. O Jordan pediu o recibo
-curto no process_update e o processo inteiro numa ferramenta separada.
+caracteres medidos num install, so para confirmar uma linha. Agora o recibo curto vem
+no process_update e o processo inteiro numa ferramenta separada.
 """
 from __future__ import annotations
 
