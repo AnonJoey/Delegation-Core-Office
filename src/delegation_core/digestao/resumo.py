@@ -137,13 +137,39 @@ def _reduzir(fatos: list[str], perguntar: Callable[[str, str], str], alvo: int) 
 
 
 def resumir(transcricao: str, perguntar: Callable[[str, str], str], alvo: int = 10_000,
-            teto_reduce: int = 10_000) -> dict:
+            teto_reduce: int = 10_000, *, feitas: dict[int, str] | None = None,
+            guardar: Callable[[int, str], None] | None = None,
+            parar: Callable[[], bool] | None = None) -> dict:
     """`teto_reduce`: o maior pedido do reduce, em caracteres; o padrao e o tamanho dos pedacos do map,
-    que o servidor ja aceita."""
+    que o servidor ja aceita.
+
+    Retomada, para transcricao que nao termina numa execucao so. No Mac com mlx_lm.server de 11/12/2026 a
+    primeira da fila tinha 3.605 KB, uns 370 pedacos a 15 ou 20 s cada: mais de duas horas antes de gravar
+    qualquer coisa, e um servidor travado ou um reinicio do daemon no meio jogava tudo fora.
+
+    - `feitas`: respostas do map ja obtidas, por indice do pedaco; o pedaco que esta ali nao vai ao modelo.
+      Quem chama garante que sao da mesma transcricao, cortada com o mesmo `alvo`.
+    - `guardar(i, resposta)`: chamado a cada resposta nova do map, antes do proximo pedido.
+    - `parar()`: conferido antes de cada pedaco novo, depois de pelo menos um pedaco novo nesta chamada
+      (para que toda chamada ande). Verdadeiro devolve `interrompido` sem fazer o reduce. O reduce nao e
+      interrompido: comecado, ele vai ate o fim, porque nada dele fica guardado.
+    """
     partes = pedacos(transcricao, alvo)
+    feitas = dict(feitas or {})
+    novas = 0
     fatos = []
     for i, p in enumerate(partes):
-        r = (perguntar(MAPA, p) or "").strip()
+        if i in feitas:
+            r = feitas[i]
+        else:
+            if novas and parar is not None and parar():
+                return {"resumo": "", "partes": len(partes), "sem_lastro": [], "vazio": False,
+                        "interrompido": True, "feitas": len(feitas)}
+            r = (perguntar(MAPA, p) or "").strip()
+            feitas[i] = r
+            novas += 1
+            if guardar is not None:
+                guardar(i, r)
         if r and r.upper() != "NOTHING":
             fatos.append(f"(parte {i + 1})\n{r}")
     if not fatos:

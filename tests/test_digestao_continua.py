@@ -39,7 +39,7 @@ def _preparar(monkeypatch, tmp_path, n):
     monkeypatch.setattr(digestao_vault, "_gravar", lambda vault, titulo, corpo, data: {"path": titulo})
     chamadas = []
 
-    def resumir(texto, pergunta):
+    def resumir(texto, pergunta, *a, **k):
         chamadas.append(texto)
         return {"vazio": False, "resumo": "r", "partes": 1, "sem_lastro": []}
 
