@@ -45,6 +45,12 @@ This changelog is derived directly from the canonical versioning recorded across
     3 recorded merges joined different transcript parts). `try_merge` now skips a target that holds less than half of
     the incoming text's 5-word sequences. Limit: siblings sharing more than half of their text still merge.
 
+- **The dashboard installer left its download in the temp folder.** Without a local build, `install_dashboard`
+  downloaded the release package (the `.dmg` on macOS, the `.msi` or setup `.exe` on Windows, the Linux package) into
+  a `mkdtemp` folder that was never removed, on every install and update; the tests that pass through it left an empty
+  folder per run (151 in one machine's `/tmp` on 11/12/2026). The download folders are now removed in a `finally`,
+  after every branch has used the file. Ported from delegation-core-agents (PR 272 there). Limit: the new test runs
+  the Linux AppImage branch; the macOS and Windows branches were not run here.
 - **`vault_rename_note` left links written with the folder (`[[Reference/note]]`) pointing at the old name.** Only the
   bare-stem link was repointed, and `links_rewritten` counted only those. On the delegation-core-agents server vault,
   measured read-only on 11/12/2026, 39,156 folder-prefixed links pointed at existing notes, in 37,448 notes, for 208
