@@ -19,7 +19,12 @@ o hermes comprime trajetoria. Aqui o modelo local faz o resumo, fora de hora.
    local sem partir uma mensagem no meio.
 2. **Map**: cada pedaco vira uma lista curta de fatos (decisao, o que foi
    feito, problema e solucao, pendencia), no idioma da conversa.
-3. **Reduce**: as listas viram um resumo com secoes fixas.
+3. **Reduce**: as listas viram um resumo com secoes fixas. Quando as listas
+   juntas passam de 10 mil caracteres, o reduce e feito em grupos e depois sobre os resumos
+   dos grupos: a transcricao de 274 mil caracteres que o servidor tentou
+   digerir de 03 a 08/12/2026 deu 36 pedacos, e as 36 listas juntas pediam
+   12,5 mil tokens a um slot de 11.008. O llama.cpp recusou o reduce seis dias
+   seguidos e a transcricao nunca foi resumida.
 4. **Conferencia**: nome de arquivo e comando citados no resumo tem que
    aparecer na transcricao; o que nao aparece e contado como possivel invencao
    e vai no rodape da nota, em vez de ser escondido.
@@ -101,7 +106,40 @@ def citacoes_sem_lastro(resumo: str, transcricao: str) -> list[str]:
     return sorted({c for c in _CODIGO.findall(resumo) if c not in transcricao})
 
 
-def resumir(transcricao: str, perguntar: Callable[[str, str], str], alvo: int = 10_000) -> dict:
+def _grupos(fatos: list[str], alvo: int) -> list[list[str]]:
+    """Fatos consecutivos em grupos de ate `alvo` caracteres; fato maior que o alvo fica sozinho."""
+    grupos, atual = [], []
+    for f in fatos:
+        if atual and len("\n\n".join(atual + [f])) > alvo:
+            grupos.append(atual)
+            atual = []
+        atual.append(f)
+    if atual:
+        grupos.append(atual)
+    return grupos
+
+
+def _reduzir(fatos: list[str], perguntar: Callable[[str, str], str], alvo: int) -> str:
+    """O reduce, em etapas quando as listas juntas nao cabem num pedido do tamanho de um pedaco."""
+    for _ in range(6):  # 6 etapas reduzem mais de 2 elevado a 6 grupos; o teto so evita laco sem fim
+        grupos = _grupos(fatos, alvo)
+        if len(grupos) == 1:
+            break
+        novos = []
+        for g in grupos:
+            r = (perguntar(REDUZIR, "\n\n".join(g)) or "").strip()
+            if r:
+                novos.append(r)
+        if not novos:
+            return ""
+        fatos = novos
+    return (perguntar(REDUZIR, "\n\n".join(fatos)) or "").strip()
+
+
+def resumir(transcricao: str, perguntar: Callable[[str, str], str], alvo: int = 10_000,
+            teto_reduce: int = 10_000) -> dict:
+    """`teto_reduce`: o maior pedido do reduce, em caracteres; o padrao e o tamanho dos pedacos do map,
+    que o servidor ja aceita."""
     partes = pedacos(transcricao, alvo)
     fatos = []
     for i, p in enumerate(partes):
@@ -110,6 +148,6 @@ def resumir(transcricao: str, perguntar: Callable[[str, str], str], alvo: int = 
             fatos.append(f"(parte {i + 1})\n{r}")
     if not fatos:
         return {"resumo": "", "partes": len(partes), "sem_lastro": [], "vazio": True}
-    resumo = (perguntar(REDUZIR, "\n\n".join(fatos)) or "").strip()
+    resumo = _reduzir(fatos, perguntar, teto_reduce)
     return {"resumo": resumo, "partes": len(partes), "sem_lastro": citacoes_sem_lastro(resumo, transcricao),
             "vazio": not resumo}
