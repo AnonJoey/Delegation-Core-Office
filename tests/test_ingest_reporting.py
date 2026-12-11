@@ -13,6 +13,7 @@ still answering searches with paths that no longer resolve.
 """
 
 import json
+import os
 
 import pytest
 
@@ -328,7 +329,7 @@ def test_forget_de_subpasta_tira_os_carimbos_abaixo_dela_e_so_eles(cfg, tmp_path
 
     assert r["registry_files_removed"] == 2
     files = manager.status(detalhe=True)["sources"][str(src.resolve())]["files"]
-    assert sorted(p.rsplit("/", 1)[1] for p in files) == ["fica.md", "subvizinha.md"]
+    assert sorted(os.path.basename(p) for p in files) == ["fica.md", "subvizinha.md"]
 
 
 def test_status_sem_arquivo_sumido_nao_traz_a_chave_nem_a_dica(cfg, tmp_path):
