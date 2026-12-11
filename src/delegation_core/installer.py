@@ -1034,6 +1034,15 @@ def install_dashboard(root: Path) -> dict:
 
     sistema = _platform.system()
     manual = ("Build it manually: cd dashboard && npm install && npm run tauri build")
+    # Pastas do download: saem no fim, achado o pacote ou nao. Todo caminho abaixo ja consumiu o arquivo antes de
+    # voltar (dpkg, rpm, msiexec e o instalador NSIS rodaram; o AppImage foi copiado; o .dmg foi montado, copiado e
+    # desmontado). Antes elas ficavam no /tmp para sempre (151 vazias no servidor em 11/12/2026).
+    baixados: list[Path] = []
+
+    def _pasta_de_download() -> Path:
+        d = Path(tempfile.mkdtemp(prefix="dc-dashboard-"))
+        baixados.append(d)
+        return d
 
     try:
         if sistema == "Linux":
@@ -1042,7 +1051,7 @@ def install_dashboard(root: Path) -> dict:
             appimage = _dashboard_artifact(root, "appimage", ".AppImage")
 
             if not (deb or rpm or appimage):
-                tmp = Path(tempfile.mkdtemp(prefix="dc-dashboard-"))
+                tmp = _pasta_de_download()
                 if shutil.which("dpkg"):
                     deb = _download_release_asset(root, "*.deb", tmp)
                 elif shutil.which("rpm"):
@@ -1073,7 +1082,7 @@ def install_dashboard(root: Path) -> dict:
         if sistema == "Darwin":
             dmg = _dashboard_artifact(root, "dmg", ".dmg")
             if dmg is None:
-                dmg = _download_release_asset(root, "*.dmg", Path(tempfile.mkdtemp(prefix="dc-dashboard-")))
+                dmg = _download_release_asset(root, "*.dmg", _pasta_de_download())
             if dmg is None:
                 return {"method": None, "status": "not_found", "detail": manual}
 
@@ -1109,7 +1118,7 @@ def install_dashboard(root: Path) -> dict:
             msi = _dashboard_artifact(root, "msi", ".msi")
             nsis = _dashboard_artifact(root, "nsis", ".exe")
             if not (msi or nsis):
-                tmp = Path(tempfile.mkdtemp(prefix="dc-dashboard-"))
+                tmp = _pasta_de_download()
                 msi = _download_release_asset(root, "*.msi", tmp) or None
                 if msi is None:
                     nsis = _download_release_asset(root, "*.exe", tmp)
@@ -1126,6 +1135,9 @@ def install_dashboard(root: Path) -> dict:
 
     except (OSError, subprocess.SubprocessError) as e:
         return {"method": None, "status": "failed", "detail": str(e)}
+    finally:
+        for d in baixados:
+            shutil.rmtree(d, ignore_errors=True)
 
     return {"method": None, "status": "unsupported", "detail": f"no dashboard bundle for {sistema}"}
 
