@@ -2482,12 +2482,18 @@ def dream_apply(old: str, new: str) -> str:
 
 @mcp.tool()
 async def vault_dead_refs(note: str = "", folder: str = "", limit: int = 30) -> str:
-    """Paths cited in notes (between backticks, absolute or ~/) that no longer exist on this machine.
+    """Paths cited in notes (between backticks, absolute or ~/) that do not exist on the daemon's machine.
 
     With `note`: that note's dead paths. Otherwise: the notes with the most dead
     paths in `folder` (or the whole vault). `now_at` lists files with the same
     name that exist today (from plocate), closest path first: a hint, not a fact.
     search_vault already marks results with `dead_refs`.
+
+    `checked_on` (and `dead_refs_checked_on` in search results) names the machine
+    the check ran on. A note written on another machine cites that machine's
+    paths, and they show as dead here: on 08/12/2026, with the daemon on the
+    server and the notes written on the PC, 321 of 591 "dead" paths existed on
+    the PC. Check on the machine the note talks about before calling it stale.
     """
     cfg = _vault.cfg
     if not referencias_vault.ligado(cfg):

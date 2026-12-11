@@ -84,7 +84,8 @@ def test_marcar_na_busca_pula_nota_historica(tmp_path):
             {"path": "Reference/g.md"}, {"path": "fora.pdf"}]
     rv.marcar_mortas(cfg, hits)
     assert hits[0]["dead_refs"] == [f"{base}/sumiu/b.conf"]
-    assert all("dead_refs" not in h for h in hits[1:])
+    assert hits[0]["dead_refs_checked_on"] == rv.maquina()
+    assert all("dead_refs" not in h and "dead_refs_checked_on" not in h for h in hits[1:])
     cfg.referencias_enabled = False
     h = [{"path": "Fixes/a.md"}]
     rv.marcar_mortas(cfg, h)
@@ -153,3 +154,14 @@ def test_casa_do_config_vence_o_home(tmp_path, monkeypatch):
     (cfg.vault / "Fixes" / "til.md").write_text("abra `~/vivo.txt` e `~/sumiu.txt`")
     cfg.referencias_casa = str(base)
     assert rv.mortas(cfg, "Fixes/til.md") == [f"{base}/sumiu.txt"]
+
+
+def test_diz_em_que_maquina_conferiu(tmp_path, monkeypatch):
+    """Daemon no servidor, nota escrita no PC: 'morto' e morto la, e a saida tem de dizer onde e la."""
+    cfg, base = _vault(tmp_path)
+    monkeypatch.setattr(rv.socket, "gethostname", lambda: "servidor")
+    assert rv.da_nota(cfg, "Fixes/a.md", localizar=lambda n: [])["checked_on"] == "servidor"
+    assert rv.varrer(cfg, localizar=lambda n: [])["checked_on"] == "servidor"
+    hits = [{"path": "Fixes/a.md"}]
+    rv.marcar_mortas(cfg, hits)
+    assert hits[0]["dead_refs_checked_on"] == "servidor"

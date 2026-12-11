@@ -59,6 +59,7 @@ def test_compor_junta_as_fontes(cfg, tmp_path, monkeypatch):
     assert d["itens"][0]["chave"] == "alerta:saude|links|100"
     assert "`8181`" in d["itens"][2]["texto"] and "`8080`" in d["itens"][2]["texto"]
     assert d["itens"][3]["chave"] == "mortos:1"
+    assert f"do not exist on {referencias_vault.maquina()}," in d["itens"][3]["texto"]
 
 
 def test_fonte_quebrada_nao_cala_as_outras(cfg, monkeypatch):

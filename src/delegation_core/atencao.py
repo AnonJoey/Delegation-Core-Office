@@ -86,7 +86,9 @@ def _mortos(cfg) -> list[dict]:
     if not n:
         return []
     return [{"chave": f"mortos:{n}", "tipo": "dead_paths",
-             "texto": f"{n} paths cited in {r.get('notes_with_dead', 0)} live notes no longer exist on this machine",
+             # a maquina pelo nome: lido num cliente em outra maquina, "this machine" seria a do leitor
+             "texto": f"{n} paths cited in {r.get('notes_with_dead', 0)} live notes do not exist on "
+                      f"{r.get('checked_on') or 'this machine'}, where the check ran",
              "dica": "vault_dead_refs()"}]
 
 
