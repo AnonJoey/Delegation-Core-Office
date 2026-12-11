@@ -90,6 +90,23 @@ def _proteger(cfg, texto: str) -> tuple[str, dict]:
     return proteger(cfg, texto)
 
 
+def _sem_a_data_de_hoje(title: str, today: str) -> str:
+    """O titulo sem a data de hoje na frente, que o nome do arquivo ja leva.
+
+    Agentes seguem a convencao dos nomes do vault e mandam `2026-11-24 Decisoes ...`
+    como titulo, e o arquivo saia `2026-11-24-2026-11-24 Decisoes ....md`, com a data
+    dobrada tambem no titulo do frontmatter e no apelido. No gss, em 10/12/2026, eram
+    24 notas assim, todas de `write_note`. Uma data diferente da de hoje fica: e a
+    data do assunto (a reuniao de anteontem), e o par de datas diz alguma coisa.
+    Um titulo que e so a data tambem fica, para nao sobrar titulo vazio.
+    """
+    m = re.match(re.escape(today) + r"[\s_\-\u2013\u2014:]+", title.lstrip())
+    if m is None:
+        return title
+    resto = title.lstrip()[m.end():]
+    return resto if resto.strip() else title
+
+
 def create_note(vault, folder: str, title: str, content: str,
                 ai_generated: bool = True, extras: tuple = ()) -> dict:
     """Write a new dated note into `folder` and index it.
@@ -112,6 +129,7 @@ def create_note(vault, folder: str, title: str, content: str,
         return {"error": raiz_vault.mensagem(cfg.vault)}
 
     today = datetime.now().strftime("%Y-%m-%d")
+    title = _sem_a_data_de_hoje(title, today)
     dest = cfg.vault / folder / f"{today}-{safe_filename(title)}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest = unique_note_path(dest)

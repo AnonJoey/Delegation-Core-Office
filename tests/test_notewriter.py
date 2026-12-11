@@ -80,6 +80,54 @@ def test_create_note_does_not_overwrite_a_same_day_same_title_note(vault):
     assert "second" in (vault.cfg.vault / b["path"]).read_text(encoding="utf-8")
 
 
+class _Hoje:
+    """`datetime` com o dia fixo: o teste nao depende de rodar antes da meia-noite."""
+
+    @staticmethod
+    def now():
+        from datetime import datetime
+        return datetime(2026, 12, 10, 5, 40)  # noqa: DTZ001 (o notewriter usa a hora local, sem fuso)
+
+
+@pytest.mark.parametrize("titulo", [
+    "2026-12-10-Conferencia antes do deploy",
+    "2026-12-10 Conferencia antes do deploy",
+    "2026-12-10_Conferencia antes do deploy",
+    "2026-12-10 \u2014 Conferencia antes do deploy",
+    "  2026-12-10: Conferencia antes do deploy",
+])
+def test_create_note_nao_dobra_a_data_de_hoje(vault, monkeypatch, titulo):
+    """No gss, em 10/12/2026, 24 notas de `write_note` tinham a data dobrada no nome."""
+    monkeypatch.setattr(notewriter, "datetime", _Hoje)
+    r = notewriter.create_note(vault, "Reference", titulo, "## Corpo\n")
+    assert r["name"] == "2026-12-10-Conferencia antes do deploy.md"
+    disco = (vault.cfg.vault / r["path"]).read_text(encoding="utf-8")
+    assert 'title: "Conferencia antes do deploy"' in disco
+    assert vault.indexed[0][1]["title"] == "Conferencia antes do deploy"
+
+
+@pytest.mark.parametrize("titulo, nome", [
+    ("2026-12-08 Reuniao com o cliente", "2026-12-10-2026-12-08 Reuniao com o cliente.md"),
+    ("2026-12-10", "2026-12-10-2026-12-10.md"),
+    ("2026-12-10 - ", "2026-12-10-2026-12-10 -.md"),
+    ("2026-12-101 itens", "2026-12-10-2026-12-101 itens.md"),
+    ("Notas de 2026-12-10", "2026-12-10-Notas de 2026-12-10.md"),
+])
+def test_create_note_guarda_data_que_nao_e_prefixo_de_hoje(vault, monkeypatch, titulo, nome):
+    """A data de outro dia e a do assunto; titulo que e so a data nao fica vazio."""
+    monkeypatch.setattr(notewriter, "datetime", _Hoje)
+    assert notewriter.create_note(vault, "Reference", titulo, "x")["name"] == nome
+
+
+def test_create_note_titulo_longo_com_a_data_tem_o_apelido_sem_ela_dobrada(vault, monkeypatch):
+    monkeypatch.setattr(notewriter, "datetime", _Hoje)
+    titulo = "2026-12-10-" + "Uma conferencia com um titulo comprido demais para caber no nome"
+    r = notewriter.create_note(vault, "Reference", titulo, "x")
+    disco = (vault.cfg.vault / r["path"]).read_text(encoding="utf-8")
+    assert "2026-12-10-2026-12-10" not in disco and "2026-12-10-2026-12-10" not in r["name"]
+    assert '"2026-12-10-Uma conferencia com um titulo comprido demais para caber no nome"' in disco
+
+
 def test_save_note_overwrites_verbatim_and_reindexes(vault):
     created = notewriter.create_note(vault, "Reference", "Edit Me", "original")
     vault.indexed.clear()
