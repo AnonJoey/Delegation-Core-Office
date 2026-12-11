@@ -129,6 +129,16 @@ This changelog is derived directly from the canonical versioning recorded across
 - **Console windows popping up on Windows.** A console program started with `DETACHED_PROCESS`, or by a process without a console (pythonw), gets a new visible console, and its own children inherit nothing hidden. On Windows, importing `delegation_core` now installs a guard on `subprocess.Popen` (which also covers `run`, `check_output`, `os.popen` and asyncio) and on `os.system`: `DETACHED_PROCESS` becomes `CREATE_NO_WINDOW`, `CREATE_NO_WINDOW` is added when the parent has no console, and `CREATE_NEW_CONSOLE` is respected. `engine.py` and `embed_llama.py` no longer ask for `DETACHED_PROCESS`. On the Windows 11 VM: a detached grandchild opened a window without the guard and none with it. `tests/test_guarda_janela_windows.py`; 7 mutations of the guard are caught.
 ### Added
 
+- **`comando_reinicio_servidor`: the daemon restarts a stuck local model server itself.** Reported from a Mac on
+  11/12/2026: mlx_lm.server got stuck at 22:36, the digest noticed within 15 minutes and stopped, as it should,
+  and nobody restarted the server until 09:41, 11 hours later. `launchctl kickstart -k` brought it back, and a
+  5-token request answered in 8 s. With the new setting (a command as a list, run without a shell), when a request
+  runs past its deadline and the 1-token probe does too, the engine runs the command, waits up to 300 s for the
+  server to answer a probe, and repeats the request with at least one more attempt. At most one restart every 30
+  minutes per process; a command that fails or a server that does not come back ends in `ServidorTravado` with the
+  reason. Empty (the default), nothing changes: the engine only reports, and the message now names the setting.
+  Limit: not run against a real launchd service; why that server gets stuck (0% CPU, 17 MB of memory) is unknown.
+
 - **`delegation-core recover-notes`** reads the note history's blobs, with or without its database, and writes into a separate folder the notes the vault no longer has: by original path when the database knows it, otherwise grouped by title plus the frontmatter date (when there is one) with the newest version by blob date, under `_sem_caminho/`. Files are written byte for byte as stored, so CRLF and notes that are not UTF-8 come back as they were. Without `--write` it only counts. It never writes inside the vault and never overwrites the destination, and it also reads a hand-made copy of an `objetos/` folder.
 - **Alert `notas_so_na_nuvem`** (macOS): notes the cloud client left without a copy on disk (`SF_DATALESS`). It only reads the `stat` flag.
 - **`scripts/experimentos/gpu_apple.py`** tests, on a real Mac, whether two threads using the same model on the Apple GPU crash the process or corrupt vectors, whether the lock prevents it, whether the daily bulletin crossing a burst of note writes and searches crashes it, and how long the reranker takes per search on the CPU and on the GPU. Each attempt runs in a child process with a temporary home. GitHub's macOS runners could not run the GPU part: PyTorch refuses their virtual GPU.

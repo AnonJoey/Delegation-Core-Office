@@ -186,6 +186,14 @@ Por que cada campo:
   `delegation-core doctor` avisa isso.
 - `budget_mode: auto` usa a velocidade medida (`tok_sec`) para limitar tokens por
   tarefa. Rode a calibração depois da etapa 9 para preencher `tok_sec`.
+- `comando_reinicio_servidor` (opcional, fora do exemplo acima): o comando que o daemon
+  roda quando o `mlx_lm.server` trava, isto é, quando um pedido estoura o prazo e uma sonda
+  de 1 token também. Com o serviço da etapa 5:
+  `["launchctl", "kickstart", "-k", "gui/<uid>/com.local.mlx-server"]`, com o número de
+  `id -u` no lugar de `<uid>` (o comando roda sem shell, então `$(id -u)` não é expandido).
+  O daemon espera até 5 minutos o servidor responder e repete o pedido; reinicia no máximo
+  uma vez a cada 30 minutos. Sem o campo, a digestão só para e diz no log o que fazer.
+  Num Mac em 11/12/2026 o servidor travou às 22h36 e só foi reiniciado às 09h41.
 - Não mexa em `server_token`, `vault_path` nem nas pastas do vault.
 
 ## 9. Registrar no Claude Code e verificar ponta a ponta

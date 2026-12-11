@@ -18,6 +18,10 @@ description = "Folders inside the vault that hold notes. Names are matched case-
 [motor_local]
 description = "Which server runs the local model: `llamacpp` (llama-server with a GGUF file) or `mlx` (mlx_lm.server on Apple Silicon). With `mlx`, `llama_binary` points at mlx_lm.server and `llama_model` is the MLX model folder or its Hugging Face repository id."
 
+# engine.py
+[comando_reinicio_servidor]
+description = "Command, as a list, that restarts the local model server when the engine confirms it is stuck (a request ran past its deadline and a 1-token probe did too). The daemon runs it without a shell, waits up to 300 s for the server to answer, and repeats the request; at most one restart every 30 minutes per process. Empty: the engine only reports. Example for an mlx_lm.server kept by launchd: `[\"launchctl\", \"kickstart\", \"-k\", \"gui/501/com.local.mlx-server\"]`, with the number from `id -u`."
+
 # engine.py, config.is_configured
 [llama_binary]
 description = "Path to the local model server binary (llama-server, or mlx_lm.server when `motor_local` is `mlx`). Required unless `engine_mode` is `agent`."
