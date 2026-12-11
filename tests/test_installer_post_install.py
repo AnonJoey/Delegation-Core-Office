@@ -345,3 +345,40 @@ def test_o_cache_de_saude_e_invalidado(checkout, sem_maquina, _sem_escrita_no_es
     r = installer.post_install(checkout)
     assert r["health_cache"] == "invalidated"
     assert not (cfg_dir / "vault_health.json").exists()
+
+
+def test_o_download_do_dashboard_nao_fica_no_tmp(monkeypatch, tmp_path):
+    """A pasta temporaria do download do painel sai junto com a instalacao, tenha o download achado o arquivo ou
+    nao. Antes ela ficava para sempre: 151 pastas dc-dashboard-* vazias no /tmp do servidor em 11/12/2026, uma por
+    rodada dos testes que passam por aqui, e uma com o pacote baixado a cada instalacao de verdade."""
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    import platform
+    import tempfile
+
+    # o install_dashboard importa os dois dentro da funcao: o patch vai no proprio modulo
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    monkeypatch.setattr(installer, "_dashboard_artifact", lambda *a, **k: None)
+    monkeypatch.setattr(installer.shutil, "which", lambda nome: None)
+
+    vistos = []
+
+    def baixar(root, padrao, destino):
+        vistos.append(Path(destino))
+        arq = Path(destino) / "painel.AppImage"
+        arq.write_bytes(b"x")
+        return arq
+
+    monkeypatch.setattr(installer, "_download_release_asset", baixar)
+    monkeypatch.setattr(installer, "_install_appimage",
+                        lambda root, app: {"method": "appimage", "status": "installed", "lido": app.read_bytes()})
+    r = installer.install_dashboard(tmp_path)
+    assert r["status"] == "installed" and r["lido"] == b"x"  # o arquivo ainda existia quando foi instalado
+    assert vistos and vistos[0].parent == temp
+    assert list(temp.iterdir()) == []
+
+    monkeypatch.setattr(installer, "_download_release_asset", lambda *a, **k: None)
+    r = installer.install_dashboard(tmp_path)
+    assert r["status"] == "not_found"
+    assert list(temp.iterdir()) == []
