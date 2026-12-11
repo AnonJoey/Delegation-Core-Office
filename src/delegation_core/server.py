@@ -434,6 +434,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     receive the ranked 'sources' and synthesize yourself. Set use_local=true to
     force the local model to write the summary (hybrid mode).
     Cite 'sources' titles when referencing notes. Flat token cost regardless of vault size.
+    Sources come best first. 'similarity' is the dense (BGE) score and stays 0.0
+    for a source only the lexical index found (fonte='lexico'); with the reranker
+    on, the order does not follow it. Read the order, not that number.
 
     scope narrows what is searched — 'notes' (hand-written only),
     'generated' (graph_build wiki articles), 'external' (ingest_folder'd files),
