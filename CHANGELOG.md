@@ -13,6 +13,16 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **The Chroma to SQLite migration wrote into the source Chroma's files.** The export child (and the one of
+  `index-compare`) opened the source in place: opening Chroma rewrites `chroma.sqlite3`, and reading
+  and querying rewrote the HNSW files (`data_level0.bin`, `length.bin`; measured on 11/12/2026 with chromadb 1.5.9,
+  with or without `close` in the child). In this repository's Windows CI, once, the source was unreadable after the
+  migration ("Error creating hnsw segment reader: Nothing found on disk"), in the test that promises it does not
+  change. Both now read a copy of the source in the work folder, removed at the end; the migration needs free space
+  the size of the Chroma folder. New tests compare the bytes of every source file before and after. Ported from
+  delegation-core-agents (PR 274 there). Limit: the Windows failure was not reproduced; that the copy removes it is
+  inferred (the source is no longer opened).
+
 - **`update` stopped the daemon and then failed at the pull when the checkout had no upstream.** On a detached
   HEAD (after `git checkout <commit>`) or a branch that tracks nothing, the path without a ref is `git pull
   --ff-only`, which fails: the daemon was stopped, the pull failed, and the old version was started again. It now

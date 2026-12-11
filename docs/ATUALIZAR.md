@@ -58,7 +58,9 @@ delegation-core doctor
 ```
 
 A migração confere linha a linha antes de trocar, e o índice antigo nunca é
-apagado. Para voltar atrás, ponha `"index_backend": "chroma"` no `config.json`.
+apagado nem aberto: ela lê uma cópia dele na pasta de trabalho (abrir o ChromaDB
+regrava os arquivos dele), então precisa de espaço livre do tamanho da pasta do
+índice antigo, além do novo. Para voltar atrás, ponha `"index_backend": "chroma"` no `config.json`.
 Os detalhes, o que fazer com um índice já danificado e a tabela de escala estão
 em [`indice-sqlite.md`](indice-sqlite.md).
 
