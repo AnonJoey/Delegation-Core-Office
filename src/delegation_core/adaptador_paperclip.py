@@ -112,7 +112,10 @@ def _snippet(cfg, p: Path, fm: dict, corpo: str, limite: int = 0, score=None) ->
 def _gravar(vault, escopo: dict, texto: str, *, resumo: str = "", metadados=None, origem=None,
             tipo: str = "record", caminho_existente: str = "") -> str:
     from .notewriter import _proteger
+    from . import raiz_vault
     cfg = vault.cfg
+    # a pasta da empresa nasce aqui; a raiz do vault nao (raiz_vault.py)
+    raiz_vault.garantir(cfg.vault)
     pasta = pasta_da_empresa(cfg, escopo)
     pasta.mkdir(parents=True, exist_ok=True)
     if caminho_existente:

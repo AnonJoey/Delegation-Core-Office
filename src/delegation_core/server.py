@@ -2824,10 +2824,13 @@ async def standup(hours: float = 24, project: str = "") -> str:
 
 def _memoria_paperclip(funcao, *args, **kw) -> str:
     from .adaptador_paperclip import ErroDeEscopo
+    from . import raiz_vault
     try:
         return json.dumps(funcao(_vault, *args, **kw), ensure_ascii=False)
     except ErroDeEscopo as e:
         return json.dumps(erros.entrada_invalida(str(e)))
+    except raiz_vault.VaultAusente as e:
+        return json.dumps(erros.indisponivel(str(e)))
 
 
 @mcp.tool()

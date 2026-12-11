@@ -83,6 +83,8 @@ def falso(tmp_path):
     binario.chmod(0o755)
     gguf = tmp_path / "bge.gguf"
     gguf.write_bytes(b"GGUF")
+    # a pasta do vault existe numa instalacao (o setup cria); o _init nao a cria mais (raiz_vault.py)
+    (tmp_path / "vault").mkdir()
     cfg = Config(vault_path=str(tmp_path / "vault"))
     cfg.bge_model = "BAAI/bge-base-en-v1.5"
     cfg.embed_llama_binary = str(binario)
