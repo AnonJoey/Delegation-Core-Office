@@ -338,6 +338,27 @@ def test_search_vault_poe_depois_o_acerto_cuja_fonte_sumiu(cfg, monkeypatch):
 
 # ── guarda da CPU: uma busca lenta demais desliga o reordenador ate reiniciar ──
 
+class _RelogioFalso:
+    """O relogio que o busca_hibrida ve nestes testes: so anda quando um duble gasta tempo, nunca pela carga.
+
+    Com o relogio de verdade, o duble "rapido" (sleep(0)) passou do prazo de 0,01 s no CI do Windows com a suite em
+    paralelo, e a guarda desligou o reordenador no meio de test_uma_busca_rapida_no_meio_zera_a_contagem: la o
+    time.monotonic anda em passos de cerca de 15,6 ms, e a carga atrasa o sleep(0)."""
+
+    def __init__(self):
+        self.agora = 1000.0
+
+    def monotonic(self):
+        return self.agora
+
+    def avancar(self, segundos):
+        self.agora += segundos
+
+    def __getattr__(self, nome):
+        import time as _t
+        return getattr(_t, nome)
+
+
 class _DubleNaCpu(Dublê):
     dispositivo = "cpu"
 
@@ -348,12 +369,13 @@ class _DubleNaCpu(Dublê):
         self.profundidade_max = profundidade_max
 
     def pontuar(self, consulta, textos):
-        import time as _t
-        _t.sleep(self.espera)
+        busca_hibrida.time.avancar(self.espera)
         return super().pontuar(consulta, textos)
 
 
 def _buscar_com(cfg, monkeypatch, duble):
+    if not isinstance(busca_hibrida.time, _RelogioFalso):
+        monkeypatch.setattr(busca_hibrida, "time", _RelogioFalso())
     monkeypatch.setattr(busca_hibrida, "reordenador", lambda c: duble)
     return busca_hibrida.buscar(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "embed_device", limit=5)
 
@@ -414,11 +436,10 @@ def test_perfil_reduzido_manda_no_maximo_profundidade_max_candidatos(cfg, monkey
 def test_nota_lenta_no_disco_nao_conta_contra_o_reordenador(cfg, monkeypatch):
     """A leitura das notas acontece antes da pontuacao; uma nota que a nuvem demora
     a entregar desligava o reordenador ate o daemon reiniciar."""
-    import time as _t
     original = busca_hibrida.ler_nota
 
     def lenta(caminho):
-        _t.sleep(0.05)
+        busca_hibrida.time.avancar(0.05)  # o relogio falso de _buscar_com: se a leitura contasse, passaria do prazo
         return original(caminho)
 
     monkeypatch.setattr(busca_hibrida, "ler_nota", lenta)

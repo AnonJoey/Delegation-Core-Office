@@ -121,6 +121,10 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Changed
 
+- **The test suite runs in parallel** (`pytest-xdist` in the `dev` extra; CI runs `-n auto`). Measured on the
+  server on 11/12/2026 on this tree: 8 processes, 61.6 s and 62.0 s, two green runs (4267 passed). The Ubuntu CI
+  took 5 to 6 minutes serially. Windows and macOS are checked only by the CI itself.
+
 - **Ported from delegation-core-agents, for the cost of each write and each status call.**
   - **`index_note` reuses the stored vector of a piece whose text is already in the index** (PR 233), so a note that
     changed in one place is not re-embedded whole; `reindex_vault(force=True)` still re-embeds everything (after a
