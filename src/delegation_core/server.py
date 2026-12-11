@@ -138,7 +138,7 @@ from .localworker import LocalTaskWorker
 from .organizer import heal as _heal_notes
 from .organizer import relink_folder as _relink_folder
 from .organizer import run as _run_maintenance
-from .tracker import VALID_STATUSES as _STATUS_DE_PROCESSO, ProcessTracker
+from .tracker import VALID_STATUSES as _STATUS_DE_PROCESSO, ProcessTracker, recibo as recibo_processo
 from fastmcp import Context
 from . import progresso as _progresso
 from .vault import VaultManager, resolve_vault_folder
@@ -2631,21 +2631,40 @@ def process_list(status: str = "active", query: str = "") -> str:
 @_serialized
 def process_update(process_id: str, note: str = "", step_done: int = -1, status: str = "",
                    evidence: str = "", blocked_by: str | None = None) -> str:
-    """Update a tracked process. All parameters optional — only set what changed.
+    """Update a tracked process and get a short receipt back. Only set what changed.
 
     evidence: what proves the work (a commit, a path, a test run). Marking done
     without any evidence is accepted but flagged verification=missing_evidence.
     blocked_by: comma-separated ids; an empty string clears the blockers.
+    The receipt has status, step and note counts, and a warning when step_done
+    is out of range. For the whole process use process_get, or process_update_full.
     """
-    _VALID_STATUSES = {"", "active", "paused", "done", "cancelled"}
-    if status not in _VALID_STATUSES:
-        return json.dumps(erros.entrada_invalida(f"Invalid status '{status}'. Valid: active, paused, done, cancelled"))
+    proc = _atualizar_processo(process_id, note, step_done, status, evidence, blocked_by)
+    return json.dumps(proc if "error" in proc else recibo_processo(proc, step_done))
+
+
+@mcp.tool()
+@_serialized
+def process_update_full(process_id: str, note: str = "", step_done: int = -1, status: str = "",
+                        evidence: str = "", blocked_by: str | None = None) -> str:
+    """Same update as process_update, returning the whole process (every step and note).
+
+    Costs several thousand characters on a process with history: use it only
+    when you need the full state right after the update.
+    """
+    return json.dumps(_atualizar_processo(process_id, note, step_done, status, evidence, blocked_by))
+
+
+def _atualizar_processo(process_id: str, note: str, step_done: int, status: str,
+                        evidence: str, blocked_by: str | None) -> dict:
+    if status not in {"", "active", "paused", "done", "cancelled"}:
+        return erros.entrada_invalida(f"Invalid status '{status}'. Valid: active, paused, done, cancelled")
     proc = _tracker.update(process_id=process_id, note=note, step_done=step_done, status=status,
                            evidence=evidence,
                            blocked_by=None if blocked_by is None else separar(blocked_by))
     if proc is None:
-        return json.dumps(erros.nao_encontrado(f"Process not found: {process_id}"))
-    return json.dumps(proc)
+        return erros.nao_encontrado(f"Process not found: {process_id}")
+    return proc
 
 
 @mcp.tool()

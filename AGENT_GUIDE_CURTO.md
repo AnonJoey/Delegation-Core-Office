@@ -31,7 +31,7 @@ by default. Read the part you need when a tool surprises you.
 | Fix or workaround found | `write_note` to `Fixes` |
 | Research finished | `write_note` to `Reference` |
 | Follow-up on an existing topic | `vault_update_note`, never a duplicate note |
-| Multi-step or multi-session task | `process_create`, then `process_update` |
+| Multi-step or multi-session task | `process_create`, then `process_update` (a short receipt; `process_update_full` returns the whole process) |
 | Large job (reindex, ingest, maintenance) | the `_bg` tool, then `task_status` |
 
 Folder names come from `heartbeat()` under `vault.folder_counts`. Start a note

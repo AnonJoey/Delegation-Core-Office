@@ -43,6 +43,28 @@ def _find_process(processes: list, process_id: str) -> dict | None:
     return matches[0] if matches else None
 
 
+def recibo(proc: dict, step_done: int = -1) -> dict:
+    """O que o agente precisa saber depois de atualizar um processo, sem o processo inteiro.
+
+    Medido em 09/12/2026: cada process_update devolvia o processo com todas as notas,
+    de 4 a 6 mil caracteres, para confirmar uma linha. O recibo diz o estado que mudou
+    e quanto ha la; o inteiro continua em process_get e em process_update_full.
+    """
+    passos = proc.get("steps", [])
+    r = {
+        "id": proc.get("id"), "name": proc.get("name"), "status": proc.get("status"),
+        "steps_done": sum(1 for x in passos if x.get("done")), "steps_total": len(passos),
+        "notes": len(proc.get("notes", [])), "evidence": len(proc.get("evidence", [])),
+        "updated": proc.get("updated"),
+    }
+    for campo in ("verification", "owner", "blocked_by"):
+        if proc.get(campo):
+            r[campo] = proc[campo]
+    if step_done >= len(passos):
+        r["warning"] = f"step_done={step_done} ignored: the process has {len(passos)} steps (0 to {len(passos) - 1})"
+    return r
+
+
 class ProcessTracker:
     def __init__(self, store_path: Path):
         self.store_path = store_path

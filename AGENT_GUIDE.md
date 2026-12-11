@@ -895,6 +895,13 @@ Update progress on a tracked process. All parameters are optional.
 `step_done` is the zero-based index of a step to mark complete.
 `status`: `"active"` | `"paused"` | `"done"` | `"cancelled"`.
 
+It returns a short receipt: `id`, `name`, `status`, `steps_done`, `steps_total`,
+the number of `notes` and `evidence` entries, `updated`, and `verification`,
+`owner` or `blocked_by` when set. A `step_done` past the last step is ignored
+and the receipt carries a `warning` saying so. `process_update_full` takes the
+same arguments and returns the whole process, every step and note; `process_get`
+reads it without changing anything.
+
 ```json
 // Mark step 0 done and add a note:
 process_update("proc_a1b2c3", note="IT submitted budget", step_done=0)
