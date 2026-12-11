@@ -199,3 +199,41 @@ def test_rename_nao_cai_por_causa_de_uma_nota_que_nao_e_utf8(vault):
     assert ruim.read_bytes() == antes, "reescreveu (e corrompeu) a nota que nao decodifica"
     assert result["skipped_unreadable"] == ["Reference/rascunho-cp1252.md"]
     assert set(result["referrers"]) == {"Reference/plain.md", "Reference/fancy.md"}
+
+
+# ---------------------------------------------------------------- link escrito com a pasta (11/12/2026)
+# O vault do servidor do delegation-core-agents tinha 39.156 links com a pasta no alvo apontando para nota que existe (208
+# alvos distintos). O rename so reapontava o link sem pasta e deixava esses quebrados.
+
+def _com_pasta(vault, texto):
+    (vault.cfg.vault / "Decisions" / "com-pasta.md").write_text(texto, encoding="utf-8")
+
+
+def test_rename_repoints_a_link_written_with_the_folder(vault):
+    _com_pasta(vault, "a [[Reference/2026-08-01-old name]] b [[Reference/2026-08-01-old name#Summary|o resumo]]\n")
+    r = notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    texto = _read(vault, "Decisions/com-pasta.md")
+    assert "[[Reference/2026-08-01-new name]]" in texto
+    assert "[[Reference/2026-08-01-new name#Summary|o resumo]]" in texto
+    assert "old name" not in texto
+    assert "Decisions/com-pasta.md" in r["referrers"]
+
+
+def test_rename_keeps_the_folder_spelling_and_the_md_suffix(vault):
+    _com_pasta(vault, "a [[reference/2026-08-01-Old Name.md]] b\n")
+    notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    assert "[[reference/2026-08-01-new name.md]]" in _read(vault, "Decisions/com-pasta.md")
+
+
+def test_rename_leaves_the_same_stem_in_another_folder_alone(vault):
+    _com_pasta(vault, "a [[Decisions/2026-08-01-old name]] b [[Outra/Reference/2026-08-01-old name]]\n")
+    r = notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    assert _read(vault, "Decisions/com-pasta.md") == (
+        "a [[Decisions/2026-08-01-old name]] b [[Outra/Reference/2026-08-01-old name]]\n")
+    assert "Decisions/com-pasta.md" not in r["referrers"]
+
+
+def test_retarget_without_the_path_keeps_the_old_behaviour():
+    texto = "[[x]] [[F/x]]"
+    assert notewriter._retarget(texto, "x", "y") == "[[y]] [[F/x]]"
+    assert notewriter._retarget(texto, "x", "y", "F/x.md") == "[[y]] [[F/y]]"

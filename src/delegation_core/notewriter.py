@@ -197,18 +197,39 @@ def save_note(vault, rel_path: str, content: str) -> dict:
 _LINK_RE = re.compile(r"\[\[([^\]|#]+)((?:#[^\]|]+)?(?:\|[^\]]+)?)\]\]")
 
 
-def _retarget(content: str, old_stem: str, new_stem: str) -> str:
-    """Point every `[[old_stem…]]` at new_stem, keeping section and display parts."""
+def _retarget(content: str, old_stem: str, new_stem: str, old_rel: str = "") -> str:
+    """Point every `[[old_stem…]]` at new_stem, keeping section and display parts.
+
+    With `old_rel` (the note's vault-relative path, with or without `.md`), a link
+    written with the folder, `[[Reference/old_stem]]`, is repointed too, keeping
+    the folder as it was written. Until 11/12/2026 only the bare stem matched. On
+    the delegation-core-agents server vault there were 39,156 folder-prefixed
+    links to existing notes (208 distinct targets, one of them cited 36,911
+    times), and renaming any of those notes left every such link pointing at a
+    file that no longer existed, with `links_rewritten` counting only the bare
+    ones. A folder-prefixed link to the same stem in another folder names
+    another file and is left alone.
+    """
     target = old_stem.strip().lower()
+    caminho = old_rel.strip().lower()
+    if caminho.endswith(".md"):
+        caminho = caminho[:-3]
 
     def sub(m):
         # Both sides stripped: safe_filename used to leave a trailing space on a
         # truncated stem, so five notes in this vault are named "…for the .md"
         # and 85 links spell the target with that space. Comparing a stripped
         # link target against an unstripped stem matched none of them.
-        if m.group(1).strip().lower() != target:
-            return m.group(0)
-        return f"[[{new_stem}{m.group(2)}]]"
+        alvo = m.group(1).strip()
+        baixo = alvo.lower()
+        if baixo == target:
+            return f"[[{new_stem}{m.group(2)}]]"
+        if caminho and "/" in alvo:
+            com_md = baixo.endswith(".md")
+            if (baixo[:-3] if com_md else baixo) == caminho:
+                pasta = alvo.rsplit("/", 1)[0]
+                return f"[[{pasta}/{new_stem}{alvo[-3:] if com_md else ''}{m.group(2)}]]"
+        return m.group(0)
     return _LINK_RE.sub(sub, content)
 
 
@@ -235,6 +256,10 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
         return {"error": "new_title is required"}
 
     old_stem = src.stem
+    try:
+        src_rel = src.relative_to(cfg.vault.resolve()).as_posix()
+    except ValueError:
+        src_rel = rel_path
     # Keep a leading YYYY-MM-DD-: the note's creation date does not change
     # because its title did.
     date_prefix = ""
@@ -284,7 +309,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
                 skipped_unreadable.append(f.relative_to(cfg.vault).as_posix())
                 logger.warning("rename_note: %s is not UTF-8; its links, if any, were not repointed", f)
                 continue
-            retargeted = _retarget(text, old_stem, new_stem)
+            retargeted = _retarget(text, old_stem, new_stem, src_rel)
             if retargeted != text:
                 staged.append((f, text, retargeted))
                 referrers.append(f.relative_to(cfg.vault).as_posix())
