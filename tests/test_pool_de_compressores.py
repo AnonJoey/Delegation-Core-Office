@@ -107,6 +107,10 @@ def test_pool_quebrado_cai_para_a_thread_sem_derrubar_a_chamada(monkeypatch):
 
 
 def test_workers_zero_desliga_o_pool(monkeypatch):
+    # O pool e global do modulo: um teste de outro arquivo no mesmo processo (com a suite em paralelo, qualquer
+    # um) pode te-lo deixado criado, e com 0 workers o comprimir nem toca nele. Medido: test_compressao_roteador.py
+    # antes deste derruba o teste sem esta linha.
+    pool.encerrar()
     monkeypatch.setenv("DELEGATION_CORE_COMPRESS_WORKERS", "0")
     r = asyncio.run(pool.comprimir(LOG, "", "log", kompress=False))
     assert r["compressor"] == "log" and pool._POOL is None
