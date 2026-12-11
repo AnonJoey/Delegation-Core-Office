@@ -368,6 +368,12 @@ class Config:
     # cleanly aligns with 1024 tokens for bge-m3 / bge-base).
     vault_chunk_size: int = 3072
     vault_chunk_overlap: int = 200
+    # Corta a nota em fim de linha, num ponto que depende so do texto em volta
+    # (embeddings.chunk_text_em_linha), em vez de a cada N caracteres do comeco.
+    # Uma edicao no meio de uma nota grande muda um trecho ou dois, nao todos os
+    # de depois dela. A nota guardada no corte antigo continua valendo ate o
+    # texto dela mudar: o reindex nao reembute o vault por causa da troca.
+    vault_chunk_at_line_end: bool = True
 
     # ── v0.12: embedding execution limits ────────────────────────────────────
     # Both pinned explicitly rather than inherited from the model card. bge-m3

@@ -41,6 +41,7 @@ from .config import Config
 from .index_lock import abrir_cliente, close_chroma_client, index_lock_of, reads_index, uses_index
 from .embeddings import (
     chunk_text,
+    chunk_text_em_linha,
     texto_indexavel,
     effective_chunk_chars,
     construir_embedding_function,
@@ -509,12 +510,17 @@ class VaultManager:
         cortassem de jeito diferente, a comparacao diria "igual" ou "diferente"
         por engano.
         """
-        return chunk_text(content,
-                          max_chars=effective_chunk_chars(
-                              self.cfg.bge_model,
-                              self.cfg.vault_chunk_size,
-                              self.cfg.embed_max_seq_length),
-                          overlap=self.cfg.vault_chunk_overlap)
+        em_linha = getattr(self.cfg, "vault_chunk_at_line_end", True)
+        return self._pedacos(content, em_linha)
+
+    def _pedacos(self, content: str, em_linha: bool) -> list[str]:
+        cortar = chunk_text_em_linha if em_linha else chunk_text
+        return cortar(content,
+                      max_chars=effective_chunk_chars(
+                          self.cfg.bge_model,
+                          self.cfg.vault_chunk_size,
+                          self.cfg.embed_max_seq_length),
+                      overlap=self.cfg.vault_chunk_overlap)
 
     def _indexada_igual(self, rel: str, content: str) -> bool:
         """O indice ja guarda exatamente o texto que `index_note` gravaria agora?
@@ -536,12 +542,22 @@ class VaultManager:
             esperado_texto = texto_indexavel(content)
             if not esperado_texto:
                 return False
-            esperado = {f"{rel}::chunk_{i}": c
-                        for i, c in enumerate(self._pedacos_da_nota(esperado_texto))}
             guardado = self.collection.get(where={"path": rel}, include=["documents"])
             ids = guardado.get("ids") or []
             docs = guardado.get("documents") or []
-            return len(ids) == len(docs) and dict(zip(ids, docs)) == esperado
+            if len(ids) != len(docs):
+                return False
+            linhas = dict(zip(ids, docs))
+            # Os dois cortes valem: a nota guardada no corte por tamanho fixo, de
+            # antes do `vault_chunk_at_line_end`, segue igual enquanto o texto nao
+            # mudar. Sem isso, a primeira regravacao em massa sem mudanca de texto
+            # (41.685 notas em 28 e 29/10/2026) reembutiria toda nota longa.
+            for em_linha in (True, False):
+                esperado = {f"{rel}::chunk_{i}": c
+                            for i, c in enumerate(self._pedacos(esperado_texto, em_linha))}
+                if linhas == esperado:
+                    return True
+            return False
         except Exception as e:  # noqa: BLE001 - na duvida, reembute
             logger.debug("comparacao com o indice falhou em %s: %s", rel, e)
             return False
