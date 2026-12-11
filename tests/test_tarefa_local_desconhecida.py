@@ -25,6 +25,10 @@ def fila(tmp_path, monkeypatch):
 
 @pytest.fixture
 def em_sao_paulo(monkeypatch):
+    if not hasattr(time, "tzset"):
+        # No Windows o fuso do processo nao muda pela variavel TZ (o time nao tem tzset): o CI do
+        # Office no Windows caia aqui com AttributeError, antes do teste.
+        pytest.skip("time.tzset so existe no POSIX")
     monkeypatch.setenv("TZ", "America/Sao_Paulo")
     time.tzset()
     yield
