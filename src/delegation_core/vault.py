@@ -1462,7 +1462,7 @@ class VaultManager:
             return [{"error": f"Could not read note: {note_name} — {e}"}]
         source_path = f.relative_to(self.cfg.vault).as_posix()
         hits = self.search(source_content[:1000], limit=limit + 1)
-        return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold]
+        return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold][:limit]
 
     def update_note(self, note_name: str, append_content: str) -> dict:
         """Append content to an existing note and re-index it.

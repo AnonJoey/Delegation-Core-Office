@@ -815,7 +815,8 @@ async def vault_health_detail(limit: int = 50) -> str:
     and ingested_link_items, links to files ingested from outside the vault,
     which resolve through search_vault(scope="external").
     """
-    return json.dumps(await asyncio.to_thread(_vault.health_detail, limit))
+    # 0 e pedido valido (so os `_total`); negativo cortava o ultimo item de cada lista.
+    return json.dumps(await asyncio.to_thread(_vault.health_detail, max(0, int(limit))))
 
 
 @mcp.tool()
@@ -1349,7 +1350,7 @@ def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5) 
 
     note_name follows read_note: path, exact stem, or a part only one note has.
     """
-    results = _vault.find_similar(note_name, threshold=threshold, limit=limit)
+    results = _vault.find_similar(note_name, threshold=threshold, limit=max(1, min(int(limit), 50)))
     if results and "error" in results[0]:
         # O erro no topo, tipado: dentro de `similar` ele passava por resultado vazio.
         e = results[0]
@@ -2893,7 +2894,8 @@ async def memory_query(scope: dict, query: str, top_k: int = 5, intent: str = "a
     from . import adaptador_paperclip as ap
     base = getattr(_vault.cfg, "paperclip_memory_folder", "") or "Reference"
     buscar = lambda q, n: _buscar_caminhos(q, n, "notes", base)  # noqa: E731
-    return await asyncio.to_thread(_memoria_paperclip, ap.query, scope, query, top_k, intent,
+    # top_k <= 0 devolvia 1 trecho; um top_k enorme pedia top_k*6 caminhos a busca e lia cada arquivo.
+    return await asyncio.to_thread(_memoria_paperclip, ap.query, scope, query, max(1, min(int(top_k), 50)), intent,
                                    metadata_filter, buscar=buscar)
 
 
@@ -3252,7 +3254,8 @@ def cores_skills_search(query: str, limit: int = 5) -> str:
     """
     from .cores import get_cores_bridge
     bridge = get_cores_bridge()
-    results = bridge.search_skills(query, limit=limit)
+    # O limit vai direto ao LIMIT do SQLite, onde -1 e "sem limite": "test" casava 6.755 das 12.480.
+    results = bridge.search_skills(query, limit=max(1, min(int(limit), 50)))
     return json.dumps({"status": "ok", "query": query, "count": len(results), "results": results})
 
 
