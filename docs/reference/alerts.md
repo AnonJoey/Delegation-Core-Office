@@ -14,7 +14,7 @@ Severities are the values the program reports: `info`, `aviso` (warning) and `cr
 | Rule | Severity | Waits | What it watches |
 |---|---|---|---|
 | `indice_atrasado` | `aviso` | 3600 s | More than `alerta_indice_atrasado` notes changed and were not reindexed. |
-| `vault_ausente` | `critico` | no wait | The configured vault folder does not exist: renamed, moved, or its disk or cloud folder is not mounted. Until it is back, delegation-core writes nothing there and does not recreate it: the session-end export, maintenance, `write_note`, `export_session` and every scheduled task except `alertas` stop. Bring the folder back or point `vault_path` at it; do not move another folder over it, since a folder moved over another replaces it. |
+| `vault_ausente` | `critico` | no wait | The configured vault folder does not exist: renamed, moved, or its disk or cloud folder is not mounted. Until it is back, delegation-core writes nothing there and does not recreate it: the session-end export, maintenance, `write_note`, `export_session`, the Paperclip memory, restoring a note from its history, opening the index, and every scheduled task except `alertas` stop. Bring the folder back or point `vault_path` at it; do not move another folder over it, since a folder moved over another replaces it. |
 | `saude_do_vault` | `aviso` | 1800 s | More than 5 notes marked for repair, any broken wikilink, or any note whose frontmatter cannot be read. |
 | `agenda_falhando` | `critico` | no wait | A scheduled task failed twice or more in a row. |
 | `sentinela_esquecida` | `aviso` | 86400 s | A sentinel file that turns a behavior off (`no_auto_reindex` in `~/.delegation_core`) is still there. |

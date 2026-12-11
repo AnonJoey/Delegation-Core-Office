@@ -34,7 +34,7 @@ import threading
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from . import gpu, recuperacao
+from . import gpu, raiz_vault, recuperacao
 from .config import Config
 from .index_lock import abrir_cliente, close_chroma_client, index_lock_of, reads_index, uses_index
 from .embeddings import (
@@ -190,6 +190,11 @@ class VaultManager:
                     "build the Config with Config.load()."
                 )
             try:
+                # O indice mora dentro do vault (.indice_sqlite): o mkdir com parents
+                # recriava a raiz ausente so com ele (medido em 10/12/2026). Levantar
+                # aqui vira init_error, que o heartbeat mostra, e a proxima chamada
+                # tenta de novo: com a pasta de volta, o indice abre.
+                raiz_vault.garantir(self.cfg.vault)
                 self.cfg.index_dir.mkdir(parents=True, exist_ok=True)
                 # Reuse the embedding function across reopens. Rebuilding it
                 # reloads BGE onto the GPU, which a reload triggered by someone

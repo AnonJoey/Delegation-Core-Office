@@ -95,6 +95,8 @@ def test_o_vault_conta_o_motivo_no_init_error_e_se_recupera_quando_a_carga_termi
         solta.wait(5)
         return Ef()
     monkeypatch.setattr(vault_mod, "make_bge_embedding_function", lenta)
+    # a pasta do vault existe numa instalacao (o setup cria); o _init nao a cria mais (raiz_vault.py)
+    (tmp_path / "v").mkdir()
     cfg = Config(vault_path=str(tmp_path / "v"), index_backend="sqlite", embed_device="cpu",
                  embed_load_timeout_sec=0.3)
     vm = VaultManager(cfg)

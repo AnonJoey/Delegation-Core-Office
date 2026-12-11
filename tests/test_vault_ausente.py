@@ -259,3 +259,83 @@ def test_regra_disco_cala_com_o_vault_ausente(renomeado, v, monkeypatch):
     assert len(vigia.regra_disco(v.contexto())) == 1  # controle: com o vault no lugar, dispara
     _trocar_nome(renomeado)
     assert vigia.regra_disco(v.contexto()) == []
+
+
+# ── abrir o indice ────────────────────────────────
+
+def _vault_manager(vault, monkeypatch):
+    import delegation_core.vault as vm
+    from delegation_core.config import Config
+
+    # o modelo de embedding nao importa aqui: a guarda roda antes dele, e sem a guarda
+    # o mkdir tambem vem antes dele. Falhar rapido evita baixar o BGE no teste.
+    monkeypatch.setattr(vm, "make_bge_embedding_function",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("sem BGE no teste")))
+    cfg = Config(vault_path=str(vault), index_backend="sqlite", engine_mode="agent")
+    return vm.VaultManager(cfg)
+
+
+@pytest.fixture
+def vault_local(tmp_path):
+    """Vault fora de pasta sincronizada: e ai que o indice mora dentro dele (.indice_sqlite).
+    Num vault em pasta de nuvem (o `renomeado` acima) o indice vai para a pasta de estado."""
+    vault = tmp_path / "Documentos" / "Vault"
+    (vault / "Reference").mkdir(parents=True)
+    return vault
+
+
+def test_abrir_o_indice_nao_recria_o_vault(vault_local, monkeypatch):
+    """O mkdir com parents do _init recriava a raiz ausente so com .indice_sqlite (medido em
+    10/12/2026)."""
+    os.rename(vault_local, vault_local.with_name("Vault-renomeado"))
+    v = _vault_manager(vault_local, monkeypatch)
+    assert v.cfg.index_dir.parent == vault_local
+    v._init()
+    assert not vault_local.exists()
+    assert not v._initialized
+    assert "does not exist" in (v.init_error or "")
+
+
+def test_abrir_o_indice_com_o_vault_no_lugar_passa_da_guarda(vault_local, monkeypatch):
+    v = _vault_manager(vault_local, monkeypatch)
+    v._init()
+    assert (vault_local / ".indice_sqlite").is_dir()
+    assert "sem BGE no teste" in (v.init_error or "")
+
+
+# ── memoria do Paperclip e historico ─────────────────────────────────────────────
+
+def test_memoria_do_paperclip_nao_recria_o_vault(vault_local, monkeypatch):
+    import json as _json
+    from delegation_core import adaptador_paperclip as ap, server
+
+    cfg = SimpleNamespace(vault=vault_local, vault_folders=["Reference"], redigir_segredos=True,
+                          paperclip_memory_folder="Reference", historico_enabled=False)
+    v = SimpleNamespace(cfg=cfg, index_note=lambda *a: True, stamp_indexed=lambda *a: None)
+    os.rename(vault_local, vault_local.with_name("Vault-renomeado"))
+    with pytest.raises(raiz_vault.VaultAusente):
+        ap.capture(v, {"companyId": "acme"}, None, {"text": "x"})
+    monkeypatch.setattr(server, "_vault", v)
+    r = _json.loads(server.memory_capture(scope={"companyId": "acme"}, payload={"text": "x"}))
+    assert r["error_type"] == "unavailable" and "does not exist" in r["error"]
+    assert not vault_local.exists()
+
+
+def test_restaurar_do_historico_nao_recria_o_vault(vault_local, tmp_path):
+    estado = tmp_path / "estado-historico"
+    (vault_local / "Fixes").mkdir()
+    (vault_local / "Fixes" / "a.md").write_text("versao original\n", encoding="utf-8")
+    cfg = SimpleNamespace(vault=vault_local, vault_folders=["Fixes"], historico_enabled=True,
+                          historico_path=str(estado), redigir_segredos=True)
+    v = SimpleNamespace(cfg=cfg, index_note=lambda *a: True, stamp_indexed=lambda *a: None)
+    historico_vault._INSTANCIAS.clear()
+    try:
+        historico_vault.fotografar(cfg)
+        os.rename(vault_local, vault_local.with_name("Vault-renomeado"))
+        r = historico_vault.restaurar(v, "Fixes/a.md", 1)
+    finally:
+        for h in historico_vault._INSTANCIAS.values():
+            h.fechar()
+        historico_vault._INSTANCIAS.clear()
+    assert "does not exist" in r.get("error", ""), r
+    assert not vault_local.exists()

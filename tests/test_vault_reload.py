@@ -126,6 +126,8 @@ def test_the_embedding_function_survives_a_reopen(tmp_path, monkeypatch):
     fake_chromadb.PersistentClient = lambda **kw: FakeClient()
     monkeypatch.setitem(sys.modules, "chromadb", fake_chromadb)
 
+    # a pasta do vault existe numa instalacao (o setup cria); o _init nao a cria mais (raiz_vault.py)
+    (tmp_path / "vault").mkdir()
     manager = VaultManager(Config(vault_path=str(tmp_path / "vault")))
     manager._init()
     assert manager.collection is not None, "the fixture never got as far as opening"
@@ -164,6 +166,8 @@ def test_the_configured_execution_caps_reach_the_embedding_function(tmp_path, mo
     fake_chromadb.PersistentClient = lambda **kw: FakeClient()
     monkeypatch.setitem(sys.modules, "chromadb", fake_chromadb)
 
+    # a pasta do vault existe numa instalacao (o setup cria); o _init nao a cria mais (raiz_vault.py)
+    (tmp_path / "vault").mkdir()
     cfg = Config(vault_path=str(tmp_path / "vault"))
     cfg.embed_max_seq_length = 777
     cfg.embed_batch_size = 3

@@ -314,6 +314,10 @@ def restaurar(vault, rel: str, n: int) -> dict:
         h.registrar(rel, dest.read_bytes(), origem="antes de restaurar")
         r = save_note(vault, rel, texto)
     else:
+        # a pasta da nota volta aqui; a raiz do vault nao (raiz_vault.py)
+        from . import raiz_vault
+        if not raiz_vault.presente(cfg.vault):
+            return {"error": raiz_vault.mensagem(cfg.vault)}
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(texto, encoding="utf-8")
         folder = rel.split("/")[0]
