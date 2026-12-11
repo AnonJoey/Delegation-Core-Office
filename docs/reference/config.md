@@ -3,7 +3,7 @@
 
 # Configuration keys (`config.json`)
 
-`~/.delegation_core/config.json` accepts **125 keys**. A key that is absent takes the
+`~/.delegation_core/config.json` accepts **126 keys**. A key that is absent takes the
 default below; a key the program does not know is ignored, and `delegation-core doctor`
 reports it. Paths may start with `~`.
 
@@ -96,6 +96,7 @@ reports it. Paths may start with `~`.
 | [`ingest_dedup_repeated_text`](#ingest_dedup_repeated_text) | `bool` | `true` |
 | [`vault_chunk_size`](#vault_chunk_size) | `int` | `3072` |
 | [`vault_chunk_overlap`](#vault_chunk_overlap) | `int` | `200` |
+| [`vault_chunk_at_line_end`](#vault_chunk_at_line_end) | `bool` | `true` |
 | [`embed_max_seq_length`](#embed_max_seq_length) | `int` | `2048` |
 | [`embed_batch_size`](#embed_batch_size) | `int` | `8` |
 | [`embed_load_timeout_sec`](#embed_load_timeout_sec) | `float` | `600.0` |
@@ -563,7 +564,7 @@ Hours a pending approval request stays valid.
 
 **Type:** `str` · **Default:** `"branch"`
 
-What `delegation-core update` installs: `branch` pulls the current branch of the source checkout; `stable` checks out the newest `v*` tag (detached HEAD).
+What `delegation-core update` installs: `branch` pulls the current branch of the source checkout; `stable` checks out the newest `v*` tag of the remote the checkout follows (detached HEAD).
 
 ## paperclip_memory_folder
 
@@ -678,6 +679,12 @@ Size, in characters, of the pieces a vault note is split into for indexing. Ever
 **Type:** `int` · **Default:** `200`
 
 Characters shared between consecutive pieces of a vault note, so a sentence cut at a boundary is still found.
+
+## vault_chunk_at_line_end
+
+**Type:** `bool` · **Default:** `true`
+
+Cut a vault note at the end of a line, at a point chosen from the text around it, instead of every N characters from the start. An edit in the middle of a long note then changes one or two pieces, not every piece after it. A note stored with the old cut stays valid until its text changes, so switching does not re-embed the vault.
 
 ## embed_max_seq_length
 

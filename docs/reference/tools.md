@@ -3,7 +3,7 @@
 
 # MCP tools
 
-The daemon registers **127 tools**. A tool tied to a config key is hidden from
+The daemon registers **128 tools**. A tool tied to a config key is hidden from
 clients while that key is off (see [feature flags](feature-flags.md)); `capabilities()` lists
 the hidden ones and why. A client whose token has the `read` scope can only call tools marked
 *read*.
@@ -81,6 +81,7 @@ the hidden ones and why. A client whose token has the `read` scope can only call
 | [`process_get`](#process_get) | read |  |
 | [`process_list`](#process_list) | read |  |
 | [`process_update`](#process_update) | write |  |
+| [`process_update_full`](#process_update_full) | write |  |
 | [`process_watchdog`](#process_watchdog) | read |  |
 | [`proxy_stats`](#proxy_stats) | read |  |
 | [`question_list`](#question_list) | read |  |
@@ -864,6 +865,8 @@ Returns llama.cpp status, vault stats, active background jobs, and configuration
 mention the ones that touch the user's request.
 If status is 'degraded', warn the user before proceeding.
 Pass force=true to bypass the 5-minute vault_health cache and recalculate live.
+An expired cache answers at once, with stale_seconds and refreshing=true, and
+is recomputed in the background (the full pass takes ~20 s on a large vault).
 
 **Access:** read
 
@@ -1036,7 +1039,12 @@ so a task outlives the session that submitted it.
 run_after: ISO-8601 timestamp. The task waits until then instead of queueing
 now — that is how you schedule work for the local model (overnight batches,
 "do this after the ingest finishes"). Omit it to run as soon as the line
-clears.
+clears. Without an offset it is the daemon's local time; the stored value
+is in UTC.
+
+task: the token budget, by name: classify, compress, search_summary, summary,
+section_title, synthesize, resposta, digestao, sonho, fatos or default. An
+unknown name is refused (it used to fall back to default without a word).
 
 Note the local model runs even when engine_mode is "agent": a task queued
 here is an explicit request for llama.cpp, so it starts on demand. It shares
@@ -1206,11 +1214,31 @@ List tracked processes. status: active|paused|done|cancelled|all (case does not 
 
 ## process_update
 
-Update a tracked process. All parameters optional — only set what changed.
+Update a tracked process and get a short receipt back. Only set what changed.
 
 evidence: what proves the work (a commit, a path, a test run). Marking done
 without any evidence is accepted but flagged verification=missing_evidence.
 blocked_by: comma-separated ids; an empty string clears the blockers.
+The receipt has status, step and note counts, and a warning when step_done
+is out of range. For the whole process use process_get, or process_update_full.
+
+**Access:** write
+
+| Parameter | Type | Required | Default |
+|---|---|---|---|
+| `process_id` | string | yes |  |
+| `note` | string | no | `""` |
+| `step_done` | integer | no | `-1` |
+| `status` | string | no | `""` |
+| `evidence` | string | no | `""` |
+| `blocked_by` | string or null | no | `null` |
+
+## process_update_full
+
+Same update as process_update, returning the whole process (every step and note).
+
+Costs several thousand characters on a process with history: use it only
+when you need the full state right after the update.
 
 **Access:** write
 
@@ -1464,6 +1492,9 @@ In local mode the summary is written by llama.cpp; in agent/hybrid mode you
 receive the ranked 'sources' and synthesize yourself. Set use_local=true to
 force the local model to write the summary (hybrid mode).
 Cite 'sources' titles when referencing notes. Flat token cost regardless of vault size.
+Sources come best first. 'similarity' is the dense (BGE) score and stays 0.0
+for a source only the lexical index found (fonte='lexico'); with the reranker
+on, the order does not follow it. Read the order, not that number.
 
 scope narrows what is searched — 'notes' (hand-written only),
 'generated' (graph_build wiki articles), 'external' (ingest_folder'd files),
@@ -1641,12 +1672,18 @@ reason is appended. The prior text stays in note history.
 
 ## vault_dead_refs
 
-Paths cited in notes (between backticks, absolute or ~/) that no longer exist on this machine.
+Paths cited in notes (between backticks, absolute or ~/) that do not exist on the daemon's machine.
 
 With `note`: that note's dead paths. Otherwise: the notes with the most dead
 paths in `folder` (or the whole vault). `now_at` lists files with the same
 name that exist today (from plocate), closest path first: a hint, not a fact.
 search_vault already marks results with `dead_refs`.
+
+`checked_on` (and `dead_refs_checked_on` in search results) names the machine
+the check ran on. A note written on another machine cites that machine's
+paths, and they show as dead here: on 08/12/2026, with the daemon on the
+server and the notes written on the PC, 321 of 591 "dead" paths existed on
+the PC. Check on the machine the note talks about before calling it stale.
 
 **Access:** read · **Config key:** `referencias_enabled`
 
@@ -2071,6 +2108,9 @@ right for you: you are an agent, and you wrote it. It exists because the CLI
 `note write` carries a person's text from stdin and has to say so, and
 because that command now routes here instead of opening the index as a
 second writer alongside this daemon.
+tags (optional): a list, or one comma-separated string, written as
+`tags: [...]` in the generated frontmatter; a leading `#` is dropped. Tags in
+a frontmatter block of your own at the top of content win over these.
 
 **Access:** write
 
@@ -2080,3 +2120,4 @@ second writer alongside this daemon.
 | `title` | string | yes |  |
 | `content` | string | yes |  |
 | `ai_generated` | boolean | no | `true` |
+| `tags` | array of string or string or null | no | `null` |
