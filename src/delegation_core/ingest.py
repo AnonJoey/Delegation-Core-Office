@@ -153,6 +153,43 @@ def _remove_source_entry(source_key: str) -> bool:
         return False
 
 
+def _remove_file_entries(grafias: set) -> int:
+    """Tira do mapa `files` de cada fonte os arquivos em `grafias` ou abaixo delas, sob a trava.
+
+    Sem isto, `forget` de um arquivo apagado dentro de uma fonte que existe
+    tirava os trechos do indice e deixava o arquivo no carimbo da fonte. O
+    `ingest_status` seguia relatando o arquivo como sumido e mandando rodar o
+    mesmo `ingest_forget`, que nao mudava nada. Medido no servidor gss em
+    10/12/2026: 19 arquivos esquecidos, 1 a 83 trechos removidos de cada, e o
+    `missing_file_count` continuou 19. Devolve quantos carimbos sairam.
+    """
+    # As chaves do `files` sao str(Path): no Windows, com "\\". O fork so roda em Linux e
+    # cortava so por "/"; no Office, forget de uma subpasta no Windows deixava os carimbos de dentro.
+    seps = {"/", os.sep}
+    alvos = {_caminho_nfc(g).rstrip("/" + os.sep) for g in grafias}
+
+    def _alvo(caminho: str) -> bool:
+        c = _caminho_nfc(caminho)
+        return any(c == a or any(c.startswith(a + s) for s in seps) for a in alvos)
+
+    removidos = 0
+    try:
+        with arquivo_travado(_REGISTRY_FILE):
+            fresh = _load_registry()
+            for entry in fresh.values():
+                files = entry.get("files") if isinstance(entry, dict) else None
+                if not isinstance(files, dict):
+                    continue
+                for caminho in [c for c in files if _alvo(c)]:
+                    del files[caminho]
+                    removidos += 1
+            if removidos:
+                _atomic_write_registry(fresh)
+    except Exception as e:
+        logger.warning("Could not remove file entries for %s: %s", sorted(grafias), e)
+    return removidos
+
+
 def _ids_da_fonte(linhas, grafias, pais, forma) -> list:
     """Ids das linhas que pertencem a fonte, com os caminhos passados por `forma`.
 
@@ -1012,7 +1049,11 @@ class IngestManager:
         had_entry = False
         for chave in sorted(grafias):
             had_entry = _remove_source_entry(chave) or had_entry
-        return {"source": source_str, "removed_chunks": removed, "registry_entry_removed": had_entry}
+        # Um arquivo (ou subpasta) dentro de uma fonte que segue registrada: o
+        # carimbo dele mora no `files` da fonte, nao numa entrada propria.
+        carimbos = _remove_file_entries(grafias)
+        return {"source": source_str, "removed_chunks": removed, "registry_entry_removed": had_entry,
+                "registry_files_removed": carimbos}
 
 
     def status(self, detalhe: bool = False) -> dict:
