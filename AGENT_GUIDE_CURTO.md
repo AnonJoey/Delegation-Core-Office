@@ -35,7 +35,9 @@ by default. Read the part you need when a tool surprises you.
 | Large job (reindex, ingest, maintenance) | the `_bg` tool, then `task_status` |
 
 Folder names come from `heartbeat()` under `vault.folder_counts`. Start a note
-at its first heading: `write_note` adds the frontmatter.
+at its first heading: `write_note` adds the frontmatter, the date in the file
+name, and `tags` when you pass them (a list, or one comma-separated string).
+Do not repeat today's date in the title.
 
 ## Rules
 

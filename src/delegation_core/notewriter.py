@@ -90,6 +90,23 @@ def _proteger(cfg, texto: str) -> tuple[str, dict]:
     return proteger(cfg, texto)
 
 
+def etiquetas(tags) -> list[str]:
+    """As etiquetas de uma nota como lista limpa, na ordem em que vieram.
+
+    Aceita lista ou texto separado por virgula (um agente manda `"deploy, gss"`),
+    tira o `#` da frente, que no frontmatter nao vai, e as repetidas.
+    """
+    if not tags:
+        return []
+    itens = re.split(r"[,\n]", tags) if isinstance(tags, str) else list(tags)
+    limpas: list[str] = []
+    for item in itens:
+        e = str(item).strip().lstrip("#").strip()
+        if e and e not in limpas:
+            limpas.append(e)
+    return limpas
+
+
 def _sem_a_data_de_hoje(title: str, today: str) -> str:
     """O titulo sem a data de hoje na frente, que o nome do arquivo ja leva.
 
@@ -108,8 +125,12 @@ def _sem_a_data_de_hoje(title: str, today: str) -> str:
 
 
 def create_note(vault, folder: str, title: str, content: str,
-                ai_generated: bool = True, extras: tuple = ()) -> dict:
+                ai_generated: bool = True, extras: tuple = (), tags=None) -> dict:
     """Write a new dated note into `folder` and index it.
+
+    `tags` vira `tags: [...]` no frontmatter gerado (ver `etiquetas`). Um bloco de
+    frontmatter que o chamador manda no `content` com `tags` proprio vence, pela
+    mesma regra de mesclagem das outras chaves.
 
     Filename is `{date}-{safe title}.md`, disambiguated by unique_note_path so a
     second note with the same title on the same day cannot overwrite the first —
@@ -130,6 +151,9 @@ def create_note(vault, folder: str, title: str, content: str,
 
     today = datetime.now().strftime("%Y-%m-%d")
     title = _sem_a_data_de_hoje(title, today)
+    limpas = etiquetas(tags)
+    if limpas:
+        extras = tuple(extras) + (("tags", "[" + ", ".join(yaml_quote_scalar(e) for e in limpas) + "]"),)
     dest = cfg.vault / folder / f"{today}-{safe_filename(title)}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest = unique_note_path(dest)

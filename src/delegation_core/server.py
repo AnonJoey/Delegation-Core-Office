@@ -676,7 +676,7 @@ def read_note(note_name: str) -> str:
 @mcp.tool()
 @_serialized
 def write_note(folder: str, title: str, content: str,
-                     ai_generated: bool = True) -> str:
+                     ai_generated: bool = True, tags: list[str] | str | None = None) -> str:
     """
     Persist information to the vault and index it immediately with BGE embeddings.
     CALL THIS automatically after: any decision, meeting summary, research finding,
@@ -689,13 +689,17 @@ def write_note(folder: str, title: str, content: str,
     `note write` carries a person's text from stdin and has to say so, and
     because that command now routes here instead of opening the index as a
     second writer alongside this daemon.
+    tags (optional): a list, or one comma-separated string, written as
+    `tags: [...]` in the generated frontmatter; a leading `#` is dropped. Tags in
+    a frontmatter block of your own at the top of content win over these.
     """
     from .notes import yaml_quote_scalar
     from .client_tracking import current_client_name
     autor = current_client_name("")
     result = _notewriter.create_note(_vault, folder, title, content,
                                      ai_generated=ai_generated,
-                                     extras=(("written_by", yaml_quote_scalar(autor)),) if autor else ())
+                                     extras=(("written_by", yaml_quote_scalar(autor)),) if autor else (),
+                                     tags=tags)
     if "error" in result:
         return json.dumps(result)
     # Historic response shape: bare filename, not the vault-relative path.

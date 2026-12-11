@@ -88,9 +88,14 @@ Returns raw markdown. Use when you need the full content of one known note.
 
 ---
 
-### `write_note(folder, title, content, ai_generated=True)`
+### `write_note(folder, title, content, ai_generated=True, tags=None)`
 Write a markdown note to the vault and index it immediately with BGE embeddings.
 The note is searchable in the same session as soon as it is written.
+
+`tags` takes a list (`["deploy", "gss"]`) or one comma-separated string, and lands as
+`tags: [...]` in the generated frontmatter, without a leading `#`. Do not repeat today's
+date in `title`: the file name already starts with it, and a title that starts with
+today's date has it removed.
 
 `ai_generated` stamps the frontmatter and defaults to true, which is right for
 you: you are an agent, and you wrote it. Leave it alone. It exists because the
