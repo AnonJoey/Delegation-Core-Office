@@ -1053,19 +1053,30 @@ def local_task_submit(prompt: str, system: str = "", task: str = "default",
     run_after: ISO-8601 timestamp. The task waits until then instead of queueing
     now — that is how you schedule work for the local model (overnight batches,
     "do this after the ingest finishes"). Omit it to run as soon as the line
-    clears.
+    clears. Without an offset it is the daemon's local time; the stored value
+    is in UTC.
+
+    task: the token budget, by name: classify, compress, search_summary, summary,
+    section_title, synthesize, resposta, digestao, sonho, fatos or default. An
+    unknown name is refused (it used to fall back to default without a word).
 
     Note the local model runs even when engine_mode is "agent": a task queued
     here is an explicit request for llama.cpp, so it starts on demand. It shares
     the GPU with BGE-m3, so queue what is worth that, not everything.
     """
+    from .engine import _TASK_BUDGETS
+    task = (task or "default").strip().lower()
+    if task not in _TASK_BUDGETS:
+        return json.dumps(erros.entrada_invalida(
+            f"Unknown task '{task}'. Valid: {', '.join(sorted(_TASK_BUDGETS))}"))
     try:
         record = _localqueue.submit(
             prompt=prompt, system=system, task=task,
             submitted_by=_current_client_name(), run_after=run_after, note=note,
         )
     except ValueError as e:
-        return json.dumps(erros.falha(str(e)))
+        # Prompt vazio e run_after que nao se le: os dois sao do pedido.
+        return json.dumps(erros.entrada_invalida(str(e)))
     return json.dumps({
         "task_id": record["id"],
         "status": record["status"],
