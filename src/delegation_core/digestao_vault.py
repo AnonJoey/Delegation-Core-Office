@@ -16,6 +16,7 @@ de reduzir precisa de ~1.200, e nao dos 400 do sonho.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from pathlib import Path
@@ -25,6 +26,12 @@ _DATA = re.compile(r"(\d{4}-\d{2}-\d{2})")
 _DIGERE = re.compile(r"^digere:\s*[\"']?(.+?)[\"']?\s*$", re.M)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
 _PARTE = re.compile(r"^(.+)-parte-\d+$")
+
+logger = logging.getLogger("digestao")
+
+# Tamanho dos pedacos do map. Vai no cabecalho do progresso guardado: com outro corte, os indices
+# guardados apontariam para outros pedacos.
+ALVO = 10_000
 
 
 def _sem_travessao(texto: str) -> str:
@@ -101,6 +108,73 @@ def _travada(falhas: dict, p: Path) -> bool:
 def travadas(cfg) -> list[str]:
     """Transcricoes fora da fila por falhar LIMITE_FALHAS vezes seguidas, com o arquivo igual."""
     return sorted(n for n, f in _falhas_conhecidas(cfg).items() if f.get("n", 0) >= LIMITE_FALHAS)
+
+
+# Progresso do map, por transcricao. No Mac com mlx_lm.server de 11/12/2026 a primeira da fila tinha
+# 3.605 KB (a mediana da fila era 39 KB): uns 370 pedidos ao modelo antes de gravar o resumo. O servidor
+# travou no meio, e o que estava feito se perdia; a transcricao recomecava do zero na execucao seguinte.
+# Uma linha JSON por pedaco, acrescentada a cada resposta; a primeira linha diz de qual arquivo e de qual
+# corte elas sao. Fica fora do vault, como a trava: e estado desta maquina, e o vault pode estar numa
+# pasta sincronizada.
+def _arquivo_de_progresso(p: Path) -> Path:
+    from . import config
+    return Path(config.CONFIG_DIR) / "digestao-progresso" / f"{p.name}.jsonl"
+
+
+def _apagar_progresso(p: Path) -> None:
+    try:
+        _arquivo_de_progresso(p).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _progresso(p: Path, assinatura: str) -> dict[int, str]:
+    """Respostas do map guardadas por uma execucao anterior, se o arquivo e o corte ainda sao os mesmos."""
+    arq = _arquivo_de_progresso(p)
+    try:
+        linhas = arq.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    try:
+        cab = json.loads(linhas[0]) if linhas else {}
+    except ValueError:
+        cab = {}
+    if not isinstance(cab, dict) or cab.get("assinatura") != assinatura or cab.get("alvo") != ALVO:
+        _apagar_progresso(p)  # a transcricao mudou: os pedacos de antes nao sao os de agora
+        return {}
+    feitas = {}
+    for linha in linhas[1:]:
+        try:
+            d = json.loads(linha)
+            feitas[int(d["i"])] = str(d["r"])
+        except (ValueError, KeyError, TypeError):
+            continue  # linha cortada por uma queda no meio da escrita: o pedaco e pedido de novo
+    return feitas
+
+
+def _guardador(p: Path, assinatura: str, partes: int):
+    """`guardar(i, resposta)` para o resumir: acrescenta uma linha e, de 25 em 25 pedacos, diz no log onde esta."""
+    arq = _arquivo_de_progresso(p)
+
+    def guardar(i: int, resposta: str) -> None:
+        try:
+            arq.parent.mkdir(parents=True, exist_ok=True)
+            with arq.open("a+b") as fh:
+                linhas = []
+                if fh.tell() == 0:
+                    linhas.append(json.dumps({"assinatura": assinatura, "alvo": ALVO}))
+                else:
+                    fh.seek(-1, 2)
+                    if fh.read(1) != b"\n":
+                        linhas.append("")  # fecha a linha que uma queda deixou pela metade
+                linhas.append(json.dumps({"i": i, "r": resposta}, ensure_ascii=False))
+                fh.write(("\n".join(linhas) + "\n").encode("utf-8"))
+        except OSError:
+            pass  # sem o progresso, a transcricao recomeca do zero na proxima vez, como antes
+        if (i + 1) % 25 == 0:
+            logger.info("digestao: %s, pedaco %d de %d", p.name, i + 1, partes)
+
+    return guardar
 
 
 def _sessoes(cfg) -> Path:
@@ -245,7 +319,7 @@ def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None
 
 
 def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
-    from .digestao import resumir
+    from .digestao import pedacos, resumir
     from .engine import ServidorTravado, perguntar_local
 
     cfg = vault.cfg
@@ -271,29 +345,49 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     # So feito e erro real gastam a cota de `maximo`. Nota sem o que resumir custa uma resposta
     # curta do modelo e fica lembrada; o teto de tentativas evita que uma fila toda de vazias
     # prenda a execucao.
-    # prazo_s para o laco entre uma transcricao e outra quando o tempo acaba; a que ja comecou termina.
+    # prazo_s para o laco entre uma transcricao e outra quando o tempo acaba, e tambem entre um pedaco e
+    # outro dentro de uma transcricao: o que foi feito fica guardado e a proxima execucao continua dali.
+    # Antes a que ja tinha comecado ia ate o fim, e a de 3.605 KB do Mac de 11/12/2026 segurava a tarefa
+    # horaria de 900 s por mais de duas horas. O reduce, uma vez comecado, termina.
     fim = time.monotonic() + prazo_s if prazo_s is not None else None
+    parar = (lambda: time.monotonic() >= fim) if fim is not None else None
     travado = ""
+    interrompida = None
     for tentativa, p in enumerate(fila):
         if len(feitos) + len(falhas) >= maximo or tentativa >= maximo * 5:
             break
         if fim is not None and time.monotonic() >= fim:
             break
+        partes, antes = 0, 0
         try:
             texto = p.read_text(encoding="utf-8", errors="ignore")
-            r = resumir(texto, pergunta)
+            assinatura = _assinatura(p)
+            feitas = _progresso(p, assinatura)
+            partes, antes = len(pedacos(texto, ALVO)), len(feitas)
+            logger.info("digestao: comeca %s (%d KB, %d pedacos%s)", p.name, len(texto) // 1024, partes,
+                        f", {antes} ja feitos numa execucao anterior" if antes else "")
+            r = resumir(texto, pergunta, ALVO, feitas=feitas, guardar=_guardador(p, assinatura, partes),
+                        parar=parar)
         except ServidorTravado as e:
             # O servidor do modelo parou, nao a transcricao: a proxima esperaria o mesmo
             # prazo no mesmo servidor, e a falha nao conta contra esta.
             travado = str(e)[:300]
+            logger.warning("digestao: servidor travado em %s; os pedacos ja respondidos ficam guardados", p.name)
             break
         except Exception as e:  # noqa: BLE001 - uma transcricao ruim nao para a fila
+            logger.warning("digestao: %s falhou: %s", p.name, str(e)[:200])
             falhas.append({"transcricao": p.name, "erro": str(e)[:200]})
             try:
                 novas_falhas[p.name] = (_assinatura(p), str(e)[:200])
             except OSError:
                 pass
             continue
+        if r.get("interrompido"):
+            interrompida = {"transcricao": p.name, "pedacos_feitos": r["feitas"], "pedacos": r["partes"]}
+            logger.info("digestao: prazo acabou em %s com %d de %d pedacos feitos; a proxima execucao continua",
+                        p.name, r["feitas"], r["partes"])
+            break
+        _apagar_progresso(p)
         if falhas_antes.pop(p.name, None) is not None:
             falhas_mudaram = True
         if r["vazio"]:
@@ -317,8 +411,12 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
         corpo = ("---\ngerado_por: digestao\ntype: session\n"
                  f"digere: {p.stem}\n---\n\n" + resumo + "\n\n" + "\n".join(rodape) + "\n")
         nota = _gravar(vault, titulo, corpo, d.group(1) if d else None)
-        feitos.append({"transcricao": p.name, "resumo": nota.get("path") or nota.get("error"),
-                       "partes": r["partes"], "sem_lastro": len(r["sem_lastro"])})
+        feito = {"transcricao": p.name, "resumo": nota.get("path") or nota.get("error"),
+                 "partes": r["partes"], "sem_lastro": len(r["sem_lastro"])}
+        if antes:
+            feito["pedacos_de_execucao_anterior"] = antes
+        feitos.append(feito)
+        logger.info("digestao: %s resumida (%d pedacos) em %s", p.name, r["partes"], feito["resumo"])
     if vazias:
         _lembrar_vazias(cfg, conhecidas)
     # A falha so conta contra a transcricao se outra deu certo na mesma execucao: com o modelo
@@ -336,4 +434,6 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
              "travadas": sum(1 for f in falhas_antes.values() if f.get("n", 0) >= LIMITE_FALHAS)}
     if travado:
         saida["servidor_travado"] = travado
+    if interrompida:
+        saida["interrompida_pelo_prazo"] = interrompida
     return saida

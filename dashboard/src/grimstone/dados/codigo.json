@@ -1429,11 +1429,11 @@
   {
    "arquivos": 129,
    "caminho": "",
-   "linhas": 33861,
+   "linhas": 33949,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 33861
+    "autoral": 33949
    }
   },
   {
@@ -1619,6 +1619,16 @@
   },
   {
    "arquivos": 2,
+   "caminho": "digestao/",
+   "linhas": 156,
+   "nome": "digestao",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 156
+   }
+  },
+  {
+   "arquivos": 2,
    "caminho": "imagens/",
    "linhas": 153,
    "nome": "imagens",
@@ -1665,16 +1675,6 @@
    "origem": "autoral",
    "por_origem": {
     "autoral": 108
-   }
-  },
-  {
-   "arquivos": 2,
-   "caminho": "digestao/",
-   "linhas": 98,
-   "nome": "digestao",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 98
    }
   },
   {
@@ -1783,12 +1783,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 87312,
-  "linhas_autorais": 41321,
+  "linhas": 87458,
+  "linhas_autorais": 41467,
   "modulos": 26,
   "testes": {
-   "arquivos": 362,
-   "funcoes": 3549
+   "arquivos": 363,
+   "funcoes": 3562
   }
  },
  "versao": "0.17.0"

@@ -69,6 +69,54 @@ def test_resumir_faz_map_e_reduce():
     assert m.chamadas.count(MAPA) == r["partes"] and m.chamadas.count(REDUZIR) == 1
 
 
+def _transcricao_longa(n_turnos=36, tamanho=9_000):
+    falas = []
+    for i in range(n_turnos):
+        falas.append(f"### You *(2026-12-03 10:{i % 60:02d})*\n\n" + f"pedido {i} " + "x" * tamanho + "\n\n")
+    return "---\ntitle: longa\n---\n\n" + "".join(falas)
+
+
+def test_reduce_nunca_pede_mais_que_um_pedaco():
+    """36 pedacos como a transcricao do servidor (03 a 08/12/2026): o reduce de uma vez so passava do slot."""
+    pedidos = []
+
+    def modelo(system, prompt):
+        pedidos.append((system, len(prompt)))
+        return ("- DONE: " + "y" * 1_400) if system == MAPA else ("## Resumo\n" + "z" * 3_000)
+
+    r = resumir(_transcricao_longa(), modelo)
+    assert r["partes"] == 36 and r["resumo"].startswith("## Resumo")
+    reduces = [n for s_, n in pedidos if s_ == REDUZIR]
+    assert len(reduces) > 1
+    assert max(reduces) <= 10_000
+    assert max(n for _, n in pedidos) <= 10_000
+
+
+def test_reduce_que_cabe_continua_um_pedido_so_com_as_listas_inteiras():
+    pedidos = []
+
+    def modelo(system, prompt):
+        pedidos.append((system, prompt))
+        return "- DONE: algo" if system == MAPA else "## Resumo\nok"
+
+    resumir(_transcricao_longa(n_turnos=3, tamanho=500), modelo, alvo=1_000, teto_reduce=1_000)
+    reduces = [p for s_, p in pedidos if s_ == REDUZIR]
+    assert len(reduces) == 1 and reduces[0].count("(parte ") == 3
+
+
+def test_reduce_em_etapas_para_mesmo_com_fato_maior_que_o_alvo():
+    """Um fato sozinho maior que o alvo nao cabe em grupo nenhum: o laco tem que terminar."""
+    chamadas = []
+
+    def modelo(system, prompt):
+        chamadas.append(system)
+        assert len(chamadas) < 100, "o reduce em etapas nao terminou"
+        return ("- DONE: " + "y" * 3_000) if system == MAPA else ("## Resumo\n" + "z" * 3_000)
+
+    r = resumir(_transcricao_longa(n_turnos=4, tamanho=2_000), modelo, alvo=2_500, teto_reduce=2_500)
+    assert r["resumo"].startswith("## Resumo") and chamadas.count(REDUZIR) <= 4 * 6 + 1
+
+
 def test_nada_a_resumir_nao_chama_o_reduce():
     m = _modelo(mapa="NOTHING")
     r = resumir(TRANS, m, alvo=80)
