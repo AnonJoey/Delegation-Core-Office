@@ -477,6 +477,10 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
         if not pasta:
             return json.dumps(erros.entrada_invalida(f"Invalid folder '{folder}'. Valid: {_vault.cfg.vault_folders}"))
         folder = pasta
+    if not (query or "").strip():
+        # Consulta em branco devolvia o vizinho mais proximo de um vetor vazio (no gss, dados de teste
+        # de um repositorio clonado) com confidence "high". vault_find_notes ja devolvia nada.
+        return json.dumps(erros.entrada_invalida("query is empty: say what to search for"))
     desde, ate = facetas.data_valida(since) if since else "", facetas.data_valida(until) if until else ""
     if desde is None or ate is None:
         return json.dumps(erros.entrada_invalida("since/until must be dates like 2026-09-20"))
