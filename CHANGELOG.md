@@ -13,6 +13,15 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **`update` stopped the daemon and then failed at the pull when the checkout had no upstream.** On a detached
+  HEAD (after `git checkout <commit>`) or a branch that tracks nothing, the path without a ref is `git pull
+  --ff-only`, which fails: the daemon was stopped, the pull failed, and the old version was started again. It now
+  refuses before stopping anything (`refused_no_upstream`, naming the commit or branch and the ways out: a branch
+  that tracks a remote, or `--channel stable`), and `update --check` answers `no_upstream` instead of `up_to_date`
+  (`behind` is None without an upstream). With a ref (stable channel, `--rollback`) nothing changes. Ported from
+  delegation-core-agents (PR 273 there), where the server's checkout was found in this state on 11/12/2026. New
+  tests include one with a real repository on a detached HEAD.
+
 - **Ported from delegation-core-agents (fork PRs 188 to 262), one commit per PR.** Each item names the fork PR; the
   numbers were measured on the fork's server vault (81,500 notes) unless said otherwise.
   - **Input errors came back as `failure`** (PR 188): `vault_facts` with a malformed `as_of` and `relink_folder(_bg)`

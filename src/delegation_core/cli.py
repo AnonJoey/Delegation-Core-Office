@@ -188,7 +188,7 @@ def cmd_update(args):
     if estado == "cannot_locate_source":
         console.print(f"[red]Cannot update:[/red] {resultado['detail']}")
         return 1
-    if estado == "refused_dirty_checkout":
+    if estado in ("refused_dirty_checkout", "refused_no_upstream"):
         console.print(f"[yellow]Refused:[/yellow] {resultado['detail']}")
         return 1
 
