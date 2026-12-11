@@ -30,6 +30,7 @@ v0.12 improvements:
 
 import json
 import logging
+import os
 import threading
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -1196,14 +1197,13 @@ class VaultManager:
         q = (query or "").strip().lower()
         if not q:
             return []
-        scored = []
+        scored, corte = [], len(str(self.cfg.vault).rstrip("/\\")) + 1  # por fatia: relative_to custava 1,6 s em 81.549 notas
         for folder in self.cfg.vault_folders:
             root = self.cfg.vault / folder
             if not root.exists():
                 continue
             for f in root.rglob("*.md"):
-                stem = f.stem.lower()
-                rel = f.relative_to(self.cfg.vault).as_posix()
+                stem, rel = f.name[:-3].lower(), str(f)[corte:].replace(os.sep, "/")
                 if stem == q:
                     rank = 0
                 elif stem.startswith(q):
