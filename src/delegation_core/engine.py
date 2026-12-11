@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import platform
+import shlex
 import subprocess
 import threading
 import time
@@ -88,6 +89,19 @@ _PRAZO_FOLGA_S = 60.0
 _PRAZO_FATOR = 3.0
 _CHARS_POR_TOKEN = 3.0       # menos caracteres por token do que o real: mais tokens, mais prazo
 _SONDA_TETO_S = 600.0
+
+# Reinicio do servidor pelo proprio daemon, quando a sonda confirma a trava. So com
+# `comando_reinicio_servidor` na config: o daemon nao sabe sozinho quem mantem o
+# servidor (launchd, systemd, outro processo). No Mac de 11/12/2026 o servidor travou
+# as 22h36, a digestao percebeu em 15 minutos, e ninguem reiniciou ate as 09h41:
+# 11 horas paradas. O `launchctl kickstart -k` de la trouxe o servidor de volta, e
+# um pedido de 5 tokens respondeu em 8 s.
+_REINICIO_PRAZO_COMANDO_S = 120.0   # quanto o comando pode levar
+_REINICIO_ESPERA_S = 300.0          # quanto esperar o servidor responder depois dele
+_REINICIO_PASSO_S = 2.0             # entre uma sonda e outra enquanto ele sobe
+_REINICIO_INTERVALO_S = 1800.0      # no maximo um reinicio a cada meia hora, no processo todo
+_reinicio_trava = threading.Lock()
+_ultimo_reinicio: float | None = None
 
 
 def _prazo_de_leitura(tok_sec: float, tokens_resposta: int, chars_prompt: int) -> float:
@@ -522,7 +536,10 @@ class DelegationEngine:
         prazo = _prazo_de_leitura(calibracao.ler(self.cfg.tok_sec), effective_tokens,
                                   len(prompt) + len(system))
         prazo_da_vez = prazo
-        for attempt in range(1, max_retries + 1):
+        limite = max_retries
+        attempt = 0
+        while attempt < limite:
+            attempt += 1
             try:
                 r = await self._async_client.post(
                     f"{self.cfg.llama_url}/v1/chat/completions",
@@ -532,21 +549,31 @@ class DelegationEngine:
                 if r.status_code == 200:
                     return self._answer_of(r.json())
                 if r.status_code in (503, 429):
-                    logger.warning("llama.cpp busy (%s). Retry %d/%d", r.status_code, attempt, max_retries)
+                    logger.warning("llama.cpp busy (%s). Retry %d/%d", r.status_code, attempt, limite)
                     await asyncio.sleep(retry_delay)
                     continue
                 r.raise_for_status()
             except httpx.TimeoutException:
                 logger.warning("Inference timeout after %.0fs. Retry %d/%d",
-                               prazo_da_vez, attempt, max_retries)
+                               prazo_da_vez, attempt, limite)
                 sonda = min(prazo, _SONDA_TETO_S)
                 if not await self._servidor_responde(sonda):
-                    raise ServidorTravado(
-                        f"the local model server is stuck: no answer to a {task!r} request "
-                        f"in {prazo_da_vez:.0f}s, nor to a 1-token test request in {sonda:.0f}s. "
-                        "Restart the server (an mlx_lm.server kept by launchd: "
-                        "launchctl kickstart -k gui/$(id -u)/<its label>)."
-                    )
+                    travado = (f"the local model server is stuck: no answer to a {task!r} request "
+                               f"in {prazo_da_vez:.0f}s, nor to a 1-token test request in {sonda:.0f}s.")
+                    reinicio = await self._reiniciar_servidor()
+                    if reinicio is None:
+                        raise ServidorTravado(
+                            travado + " Restart the server (an mlx_lm.server kept by launchd: "
+                            "launchctl kickstart -k gui/$(id -u)/<its label>), or set "
+                            "comando_reinicio_servidor in config.json to let the daemon do it."
+                        )
+                    if reinicio:
+                        raise ServidorTravado(travado + " " + reinicio)
+                    # Voltou: o mesmo pedido de novo, com o prazo calculado, e pelo menos mais uma
+                    # tentativa, mesmo que esta fosse a ultima.
+                    prazo_da_vez = prazo
+                    limite = max(limite, attempt + 1)
+                    continue
                 # Vivo e so lento: as proximas tentativas esperam como antes.
                 prazo_da_vez = _PRAZO_TETO_S
                 await asyncio.sleep(retry_delay)
@@ -559,11 +586,47 @@ class DelegationEngine:
                 # actually happened. Raise it as it is.
                 raise
             except Exception as e:
-                if attempt >= max_retries:
-                    raise RuntimeError(f"Delegation failed after {max_retries} attempts: {e}") from e
+                if attempt >= limite:
+                    raise RuntimeError(f"Delegation failed after {limite} attempts: {e}") from e
                 await asyncio.sleep(retry_delay)
 
         raise RuntimeError("Exhausted retries without success.")
+
+    async def _reiniciar_servidor(self) -> str | None:
+        """Roda `comando_reinicio_servidor` e espera o servidor responder a uma sonda de 1 token.
+
+        None: nao ha comando na config. "": o servidor voltou. Outro texto: por que nao voltou,
+        em ingles, para a mensagem do ServidorTravado. O comando roda sem shell, como lista.
+        """
+        global _ultimo_reinicio
+        bruto = getattr(self.cfg, "comando_reinicio_servidor", None) or []
+        if isinstance(bruto, str):
+            bruto = shlex.split(bruto)  # escrito como uma linha so na config: vira a lista que seria
+        cmd = [str(c) for c in bruto if str(c).strip()]
+        if not cmd:
+            return None
+        with _reinicio_trava:
+            agora = time.monotonic()
+            if _ultimo_reinicio is not None and agora - _ultimo_reinicio < _REINICIO_INTERVALO_S:
+                return (f"The daemon restarted it {agora - _ultimo_reinicio:.0f}s ago and restarts it at most "
+                        f"once every {_REINICIO_INTERVALO_S:.0f}s.")
+            _ultimo_reinicio = agora
+        logger.warning("local model server stuck: running comando_reinicio_servidor: %s", " ".join(cmd))
+        try:
+            r = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True,
+                                        timeout=_REINICIO_PRAZO_COMANDO_S)
+        except (OSError, subprocess.SubprocessError) as e:
+            return f"The restart command failed: {e}"
+        if r.returncode != 0:
+            saida = ((r.stderr or "") + (r.stdout or "")).strip()[:200]
+            return f"The restart command exited with {r.returncode}: {saida}"
+        fim = time.monotonic() + _REINICIO_ESPERA_S
+        while (restante := fim - time.monotonic()) > 0:
+            if await self._servidor_responde(min(restante, _SONDA_TETO_S)):
+                logger.warning("local model server answered after the restart")
+                return ""
+            await asyncio.sleep(_REINICIO_PASSO_S)
+        return f"After the restart command, the server did not answer within {_REINICIO_ESPERA_S:.0f}s."
 
     async def _servidor_responde(self, prazo: float) -> bool:
         """Um pedido de 1 token: qualquer resposta HTTP quer dizer que o servidor anda.

@@ -142,6 +142,11 @@ class Config:
     #: para o mlx_lm.server e `llama_model` e a pasta do modelo MLX ou o id do
     #: repositorio no Hugging Face (ex.: mlx-community/Qwen3.8-27B-8bit).
     motor_local: str = "llamacpp"
+    #: Comando, como lista, que reinicia o servidor do modelo quando o motor confirma
+    #: que ele travou (um pedido estourou o prazo e uma sonda de 1 token tambem).
+    #: Vazio: o motor so avisa. Ex. no Mac com launchd:
+    #: ["launchctl", "kickstart", "-k", "gui/501/com.local.mlx-server"].
+    comando_reinicio_servidor: list[str] = field(default_factory=list)
     llama_binary: str = ""
     llama_model: str = ""
     llama_port: int = 8181

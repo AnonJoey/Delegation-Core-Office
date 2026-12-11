@@ -3,7 +3,7 @@
 
 # Configuration keys (`config.json`)
 
-`~/.delegation_core/config.json` accepts **126 keys**. A key that is absent takes the
+`~/.delegation_core/config.json` accepts **127 keys**. A key that is absent takes the
 default below; a key the program does not know is ignored, and `delegation-core doctor`
 reports it. Paths may start with `~`.
 
@@ -12,6 +12,7 @@ reports it. Paths may start with `~`.
 | [`vault_path`](#vault_path) | `str` | `""` |
 | [`vault_folders`](#vault_folders) | `list` | `["decisions", "research", "tools", "fixes", "reference", "sessions"]` |
 | [`motor_local`](#motor_local) | `str` | `"llamacpp"` |
+| [`comando_reinicio_servidor`](#comando_reinicio_servidor) | `list[str]` | `[]` |
 | [`llama_binary`](#llama_binary) | `str` | `""` |
 | [`llama_model`](#llama_model) | `str` | `""` |
 | [`llama_port`](#llama_port) | `int` | `8181` |
@@ -153,6 +154,12 @@ Folders inside the vault that hold notes. Names are matched case-insensitively, 
 **Type:** `str` · **Default:** `"llamacpp"`
 
 Which server runs the local model: `llamacpp` (llama-server with a GGUF file) or `mlx` (mlx_lm.server on Apple Silicon). With `mlx`, `llama_binary` points at mlx_lm.server and `llama_model` is the MLX model folder or its Hugging Face repository id.
+
+## comando_reinicio_servidor
+
+**Type:** `list[str]` · **Default:** `[]`
+
+Command, as a list, that restarts the local model server when the engine confirms it is stuck (a request ran past its deadline and a 1-token probe did too). The daemon runs it without a shell, waits up to 300 s for the server to answer, and repeats the request; at most one restart every 30 minutes per process. Empty: the engine only reports. Example for an mlx_lm.server kept by launchd: `["launchctl", "kickstart", "-k", "gui/501/com.local.mlx-server"]`, with the number from `id -u`.
 
 ## llama_binary
 
