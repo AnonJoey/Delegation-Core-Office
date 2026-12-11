@@ -58,7 +58,7 @@ def test_compor_junta_as_fontes(cfg, tmp_path, monkeypatch):
     assert tipos == ["alert", "superseded", "divergent_fact", "dead_paths"] and d["erros"] == {}
     assert d["itens"][0]["chave"] == "alerta:saude|links|100"
     assert "`8181`" in d["itens"][2]["texto"] and "`8080`" in d["itens"][2]["texto"]
-    assert d["itens"][3]["chave"] == "mortos:1"
+    assert d["itens"][3]["chave"] == f"mortos:{referencias_vault.maquina()}|0"
     assert f"do not exist on {referencias_vault.maquina()}," in d["itens"][3]["texto"]
 
 
@@ -209,3 +209,42 @@ def test_ordem_de_importancia():
     """O que diz 'isto esta errado' vem antes do que diz 'confira': so 8 chegam por sessao."""
     assert list(atencao.FONTES) == ["alertas", "achados", "codigo_sumido", "divergencias", "codigo_mudado",
                                     "lacunas", "mortos"]
+
+
+def _mortos_falsos(monkeypatch, estado):
+    from delegation_core import referencias_vault
+    monkeypatch.setattr(referencias_vault, "ligado", lambda c: True)
+    monkeypatch.setattr(referencias_vault, "varrer",
+                        lambda c, limite=0, localizar=None: {"paths_dead": estado["n"], "notes_with_dead": 345,
+                                                             "checked_on": estado["maquina"]})
+
+
+def test_caminho_morto_a_mais_nao_e_aviso_novo(cfg, monkeypatch):
+    # no gss em 09/12/2026 o claude-code viu o mesmo resumo com 738, 739 e 740 caminhos
+    estado = {"n": 738, "maquina": "GSSHardwareServer"}
+    _mortos_falsos(monkeypatch, estado)
+    chaves = set()
+    for n in (738, 739, 740):
+        estado["n"] = n
+        chaves.add(atencao._mortos(cfg)[0]["chave"])
+    assert len(chaves) == 1
+    (base,) = chaves
+    for n in (950, 560):  # um quarto a mais ou a menos volta a avisar
+        estado["n"] = n
+        assert atencao._mortos(cfg)[0]["chave"] != base
+    estado.update(n=738, maquina="outra-maquina")
+    assert atencao._mortos(cfg)[0]["chave"] != base
+
+
+def test_cliente_ve_o_resumo_de_mortos_uma_vez(cfg, monkeypatch, tmp_path):
+    estado = {"n": 738, "maquina": "GSSHardwareServer"}
+    _mortos_falsos(monkeypatch, estado)
+    monkeypatch.setattr(cfg, "sonho_enabled", False)
+    monkeypatch.setattr(cfg, "fatos_enabled", False)
+    vistos = []
+    for n in (738, 739, 740):
+        estado["n"] = n
+        atencao.gravar(cfg, tmp_path)
+        r = atencao.para_cliente(tmp_path, "claude-code") or {"new": []}
+        vistos += [x for x in r["new"] if x["kind"] == "dead_paths"]
+    assert len(vistos) == 1 and vistos[0]["what"].startswith("738 paths")
