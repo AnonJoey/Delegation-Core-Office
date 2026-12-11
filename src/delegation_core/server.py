@@ -103,6 +103,7 @@ from . import graph_hook
 from . import capabilities as _capabilities
 from . import graphbridge
 from . import jobs
+from . import saude_sem_espera
 from . import localqueue as _localqueue
 from . import notewriter as _notewriter
 from . import recuperacao
@@ -369,7 +370,8 @@ def _default_scope() -> str:
         logger.warning("default_search_scope %r is not a search scope (%s); using the vault default",
                        configured, ", ".join(ESCOPOS_DE_BUSCA))
     try:
-        health = _vault.get_health_summary()
+        # Sem esperar: e chamado dentro do search_vault, no laco de eventos do daemon.
+        health = saude_sem_espera.resumo(_vault)
         total = health.get("total_notes") or 0
         generated = health.get("generated_notes") or 0
         return "notes+external" if total and generated > total * 0.5 else "all"
@@ -845,6 +847,8 @@ async def heartbeat(force: bool = False) -> str:
     mention the ones that touch the user's request.
     If status is 'degraded', warn the user before proceeding.
     Pass force=true to bypass the 5-minute vault_health cache and recalculate live.
+    An expired cache answers at once, with stale_seconds and refreshing=true, and
+    is recomputed in the background (the full pass takes ~20 s on a large vault).
     """
     cfg = _engine.cfg
     # Na partida o BGE e o indice carregam numa thread, e get_stats() abaixo espera por
@@ -886,7 +890,7 @@ async def heartbeat(force: bool = False) -> str:
         else:
             status, llama_state = "degraded", "offline"
     stats, health, processes = await asyncio.to_thread(
-        lambda: (_vault.get_stats(), _vault.get_health_summary(force=force),
+        lambda: (_vault.get_stats(), saude_sem_espera.resumo(_vault, force=force),
                  _tracker.summary()))
     # Um indice sendo reconstruido responde, mas responde pouco: sem isto a
     # busca parece so pior, e nada diz que vai melhorar sozinha.
@@ -1753,7 +1757,7 @@ async def capabilities() -> str:
               for t in sorted(tools, key=lambda t: t.name)]
     # O escopo padrao vai CALCULADO e nao escrito: veja capabilities.describe.
     try:
-        health = _vault.get_health_summary()
+        health = saude_sem_espera.resumo(_vault)
         total = health.get("total_notes") or 0
         gerados = health.get("generated_notes") or 0
         configurado = (getattr(_vault.cfg, "default_search_scope", "") or "").strip()
