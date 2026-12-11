@@ -50,7 +50,7 @@ WHEN A MULTI-STEP OR MULTI-SESSION TASK BEGINS:
 
 WHEN SOMETHING WORTH KEEPING HAPPENS:
   → search_vault(<topic>) first — check if a note already exists
-  → If similarity > 0.80 in results: vault_update_note() to append
+  → If quality.confidence is "high" and the top note is on the same topic: vault_update_note() to append
   → Otherwise: write_note() to create
   Triggers: decision reached · meeting summarized · research done ·
             fix found · reusable script or prompt created
@@ -59,10 +59,11 @@ WHEN SOMETHING WORTH KEEPING HAPPENS:
 ## Verification rules
 
 After search_vault():
-  - Check quality.confidence in the response
-  - "high" (similarity ≥ 0.80): trust and use the summary
-  - "medium" (0.65–0.79): use with caution, note lower confidence to the user if relevant
-  - "low" (< 0.65): do not present as vault context — treat as no result found
+  - Check quality.confidence in the response (quality.top_similarity is the raw score; the cut-offs
+    behind the label depend on the embedding model, so read the label, not the number)
+  - "high": trust and use the summary
+  - "medium": use with caution, note lower confidence to the user if relevant
+  - "low": do not present as vault context; treat it as no result found
   - quality.output_empty = true: the local model returned nothing — answer from your own knowledge
   - degraded = true / summary = null: llama.cpp is offline. Use the raw `sources` snippets
     directly (they came from the vector index, not the local model) and tell the user the local
@@ -114,9 +115,10 @@ signals to decide whether to trust the output. If quality fails, Claude falls ba
 capabilities rather than presenting bad output to the user.
 
 **Tuning thresholds:**
-Similarity thresholds (0.80/0.65) and compression ratio (0.85) are conservative defaults.
-If your vault has short notes or domain-specific jargon that BGE doesn't embed well, lower
-the confidence thresholds in the system prompt.
+The cut-offs behind quality.confidence come from the measured profile of the embedding model
+(`MODEL_PROFILES` in `embeddings.py`): 0.80 and 0.65 for `BAAI/bge-base-en-v1.5`, 0.62 and 0.50
+for `BAAI/bge-m3`, whose scores sit on a compressed scale. The prompt reads the label, so it does
+not need editing when the model changes. The compression ratio (0.85) is a conservative default.
 
 **Per-user variants:**
 Users who only want search (no auto-save) can remove the "WHEN SOMETHING WORTH KEEPING HAPPENS"
