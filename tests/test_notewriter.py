@@ -187,3 +187,26 @@ def test_resolve_vault_folder():
     assert resolve_vault_folder(cfg, None) is None
     assert resolve_vault_folder(cfg, "") is None
 
+
+
+def test_resolve_vault_folder_aceita_o_nome_da_pasta_padrao_em_portugues():
+    """write_note(folder="Decisoes") foi recusado 2 vezes nos transcritos do PC (12/12/2026)."""
+    from delegation_core.vault import resolve_vault_folder
+    cfg = Config(vault_folders=["Projects", "Decisions", "Fixes", "Reference", "decisoes-antigas"])
+    assert resolve_vault_folder(cfg, "Decisoes") == "Decisions"
+    assert resolve_vault_folder(cfg, "Decisões/") == "Decisions"
+    assert resolve_vault_folder(cfg, "correções") == "Fixes"
+    assert resolve_vault_folder(cfg, "Referência") == "Reference"
+    assert resolve_vault_folder(cfg, "Sessoes") is None          # a padrao Sessions nao esta configurada aqui
+    assert resolve_vault_folder(cfg, "decisoes-antigas") == "decisoes-antigas"
+
+
+def test_pasta_configurada_com_o_nome_em_portugues_vence():
+    from delegation_core.vault import resolve_vault_folder
+    cfg = Config(vault_folders=["Decisions", "Decisoes"])
+    assert resolve_vault_folder(cfg, "decisoes") == "Decisoes"
+
+
+def test_create_note_em_pasta_dita_em_portugues_grava_na_padrao(vault):
+    r = notewriter.create_note(vault, "Decisões", "decisao de teste", "corpo")
+    assert r["status"] == "ok" and r["folder"] == "Decisions" and r["path"].startswith("Decisions/")
