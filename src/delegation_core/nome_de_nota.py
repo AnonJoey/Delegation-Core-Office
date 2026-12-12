@@ -29,7 +29,10 @@ def resolver_unica(vault, nota: str) -> tuple[Path | None, dict | None]:
     if caminho:
         p = resolve_in_vault(raiz, caminho)
         if p is not None and p.is_file():
-            return p, None
+            # O resolve_in_vault devolve o caminho resolvido; quem chama faz relative_to contra a raiz
+            # do config. Com o vault atras de um link simbolico os dois nao casavam (ValueError no
+            # vault_update_note por caminho, ate 12/12/2026), entao o caminho volta para baixo da raiz.
+            return raiz / p.relative_to(raiz.resolve()), None
     if "/" in nota:
         # Caminho que nao existe: nenhum nome de arquivo tem barra, a busca por parte nao acharia nada.
         return None, erros.nao_encontrado(f"Note not found: {nota}")
