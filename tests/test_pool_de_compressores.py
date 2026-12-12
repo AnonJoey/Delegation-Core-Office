@@ -31,7 +31,15 @@ def test_o_resultado_do_pool_e_o_do_roteador_sem_kompress():
     assert via_pool == direto and via_pool["compressor"] == "log"
 
 
-async def _maior_atraso_do_laco(trabalho, k):
+async def _laco_parado(trabalho, k):
+    """Quanto o laco ficou parado durante o trabalho: a soma dos atrasos do relogio, menos o maior.
+
+    O maior atraso sozinho pegava qualquer pico da maquina: na CI de 12/12/2026 o macOS deu 0,30 s
+    com o pool numa rodada e passou nas outras. Esta medida, no PC no mesmo dia, 6 chamadas, 5
+    rodadas paradas e 5 com um laco ocupado em cada nucleo: com o pool, de 0,039 a 0,058 s; com a
+    thread, de 5,9 a 8,4 s, espalhados pela compressao inteira. Um pico sai junto com o maior; o
+    compressor segurando o laco nao sai. A guarda e a razao entre os dois, que nao depende da
+    velocidade da maquina; o limite absoluto so pega o caso grosseiro."""
     atrasos, parar = [], asyncio.Event()
 
     async def relogio():
@@ -45,7 +53,7 @@ async def _maior_atraso_do_laco(trabalho, k):
     await asyncio.gather(*[trabalho() for _ in range(k)])
     parar.set()
     await r
-    return max(atrasos)
+    return sum(atrasos) - max(atrasos)
 
 
 def test_o_laco_de_eventos_nao_para_com_varias_chamadas_juntas(monkeypatch):
@@ -53,19 +61,15 @@ def test_o_laco_de_eventos_nao_para_com_varias_chamadas_juntas(monkeypatch):
     # aquece os workers antes de medir: a partida dos processos nao e o que se mede aqui
     asyncio.run(pool.comprimir(LOG[:2000], "", "log", kompress=False))
 
-    async def com_pool():
-        return await _maior_atraso_do_laco(lambda: pool.comprimir(LOG, "", "log", kompress=False), 6)
+    def medir():
+        return asyncio.run(_laco_parado(lambda: pool.comprimir(LOG, "", "log", kompress=False), 6))
 
     monkeypatch.setenv("DELEGATION_CORE_COMPRESS_WORKERS", "0")
-
-    async def com_thread():
-        return await _maior_atraso_do_laco(lambda: pool.comprimir(LOG, "", "log", kompress=False), 6)
-
-    thread = asyncio.run(com_thread())
+    thread = medir()
     monkeypatch.delenv("DELEGATION_CORE_COMPRESS_WORKERS")
-    processo = asyncio.run(com_pool())
-    assert processo < 0.25, f"o laco parou {processo:.2f} s mesmo com o pool"
-    assert thread > 2 * processo, f"thread {thread:.3f} s contra pool {processo:.3f} s"
+    processo = medir()
+    assert processo < 0.5, f"o laco ficou parado {processo:.2f} s mesmo com o pool"
+    assert thread > 10 * processo, f"thread {thread:.3f} s contra pool {processo:.3f} s"
 
 
 def test_o_worker_guarda_o_original_no_mesmo_lugar_que_o_pai():
