@@ -11,6 +11,29 @@ This changelog is derived directly from the canonical versioning recorded across
 
 - **The project now has a license: Apache License 2.0.** The README pointed to a `LICENSE` file that did not exist, so nobody outside could legally use the code. `LICENSE` is the official text and `NOTICE` names the four projects code was taken from. Apache-2.0 is the license of three of them (Graphify, Headroom, RTK) and accepts the MIT code of the fourth (ai-memory); it also carries the NOTICE mechanism two of them already require. The package metadata declares it (`license = "Apache-2.0"`), which raises the build requirement to setuptools 77.
 
+### Added
+
+- **`heartbeat` says which code the daemon loaded: `version`, with the package version, the short commit, the branch
+  and whether the install is editable.** The commit is read once at startup (`run_server`) and kept, so a checkout
+  changed without a restart, or a restart that failed, does not mislead a deploy check. It also comes in the
+  `starting` answer. New module `versao_em_execucao.py`.
+- **`process_get(process_id, last_notes=N)` returns only the newest N notes and N evidence items**, plus
+  `notes_total` and `evidence_total`. Measured on 12/12/2026 on a server's `processes.json`: a process with 22 notes
+  came back at 20,118 characters; with `last_notes=5`, 5,177. The default (0) still returns everything. The output
+  no longer escapes accented letters (only 3% smaller on the same process).
+
+### Fixed
+
+- **`standup` lists a note updated on the cutoff day under `modified` again.** Without a file creation time (Linux),
+  the file name decided alone: a note named with the cutoff day's date, updated after the cutoff hour, and a name
+  with no date at all went to `created`. Measured on 12/12/2026: `standup(hours=30)` with 13 `vault_update_note`
+  calls in the window returned an empty `modified`. On the cutoff day, the `*Updated YYYY-MM-DD HH:MM*` mark that
+  `vault_update_note` writes now decides.
+- **`vault_find_notes` ranks a match at the start of a word before one in the middle of a word, inside each rank.**
+  "GSS" returned 40 generated graph articles ("settingsstore" has "gss" inside) before the notes named "GSS em
+  11-12". `match_rank` keeps its four values. The name search moved out of `vault.py` (which would pass its size
+  ceiling) to `nome_de_nota.achar_por_nome`.
+
 ### Fixed
 
 - **`delegation-core update` finds the source checkout on Windows.** Measured on 11/12/2026 on a Windows install of
