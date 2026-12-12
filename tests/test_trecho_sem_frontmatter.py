@@ -128,3 +128,24 @@ def test_vizinhas_buscam_pelo_corpo_e_nao_pelo_cabecalho(tmp_path):
     v = _VaultQueGuardaAConsulta(Config(vault_path=str(tmp_path), vault_folders=["Notes"]))
     v.find_similar("Notes/rota.md")
     assert v.consultas == [CORPO]
+
+
+# ── separador de atualização no começo do pedaço (12/12/2026) ────────────────
+
+from delegation_core.cabeca_da_nota import sem_frontmatter as _sem_fm
+
+
+def test_pedaco_que_comeca_pelo_separador_de_atualizacao_guarda_o_texto():
+    pedaco = ("---\n*Updated 2026-12-11 22:10*\n\nPrimeira atualização com a decisão R1.\n\n"
+              "---\n*Updated 2026-12-12 01:00*\n\nSegunda.\n")
+    assert _sem_fm(pedaco) == pedaco
+
+
+@pytest.mark.parametrize("cabeca", [
+    'title: "Nota"\ndate: 2026-12-12',
+    "title: A: B",                                   # YAML quebrado continua sendo frontmatter
+    "tags:\n  - gss\n  - fork\naliases: []",
+    "title: x\n# comentário\nwritten_by: claude",
+])
+def test_frontmatter_de_verdade_continua_saindo(cabeca):
+    assert _sem_fm(f"---\n{cabeca}\n---\n\nCorpo.\n") == "Corpo.\n"

@@ -40,6 +40,18 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **Search snippets keep the text of a chunk that starts with an update separator.** `sem_frontmatter` removed the
+  block between the first and second `---` of every chunk; in a chunk from the middle of a note that starts with the
+  `---` that `vault_update_note` puts before each update, that block is text. It is now removed only when every line
+  looks like frontmatter (a key, a list item, an indented continuation or a comment). Measured on the gss server
+  index on 2026-12-12: 83,595 of 138,462 chunks start with `---`, and 10 of them held conversation text in the
+  block, each checked by hand.
+
+- **Vault configured through a symbolic link: a note asked for by path.** `resolve_in_vault` returns the resolved
+  path, and the callers of `resolver_unica` call `relative_to` against the configured root. With the vault behind a
+  link, `vault_update_note` by path returned an error, `read_note(outline=True)` too, and a plain `read_note` stopped
+  recording the read (the error was swallowed). `resolver_unica` now returns the path under the configured root.
+
 - **`vault_find_notes` returns 10 notes by default and says when more matched (`truncated`).** The default was 30
   and the answer did not say whether the cut left notes out. `truncated` is the name `vault_list_notes` uses; the
   dashboard keeps 30. Port of fork PR 288.

@@ -150,3 +150,19 @@ def test_read_note_outline_devolve_o_sumario_e_nao_o_texto(com_nota):
 def test_read_note_outline_com_secao_e_recusado(com_nota):
     r = json.loads(server.read_note(note_name="decisoes-gss", section="Fontes", outline=True))
     assert r["error_type"] == "invalid_input" and "not both" in r["error"]
+
+
+def test_read_note_outline_com_o_vault_atras_de_link_simbolico(tmp_path, monkeypatch):
+    """resolve_in_vault devolve o caminho resolvido; com o vault configurado por um link, o
+    relative_to contra o caminho do config levantava ValueError (achado na revisão de 12/12)."""
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path / "home")
+    (tmp_path / "home" / ".delegation_core").mkdir(parents=True)
+    real = tmp_path / "vault-real"
+    (real / "Decisions").mkdir(parents=True)
+    (real / "Decisions" / "decisoes-gss.md").write_text(NOTA, encoding="utf-8")
+    link = tmp_path / "vault"
+    link.symlink_to(real, target_is_directory=True)
+    cfg = Config(vault_path=str(link), vault_folders=["Decisions"])
+    monkeypatch.setattr(server, "_vault", SimpleNamespace(cfg=cfg, find_notes_by_stem=lambda nome: []))
+    r = json.loads(server.read_note(note_name="Decisions/decisoes-gss.md", outline=True))
+    assert r["path"] == "Decisions/decisoes-gss.md" and r["headings"]
