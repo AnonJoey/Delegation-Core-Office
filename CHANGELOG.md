@@ -47,6 +47,17 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **`process_update(status="completed")` marks the process done.** In the session transcripts of one PC (2026-12-12),
+  `completed` was refused 4 times and `blocked` twice. `completed`, `complete`, `finished` and `closed` become `done`;
+  `canceled`, `cancelled`; `in_progress`, `active`; `on_hold`, `paused` (case-insensitive; hyphen and space count as
+  `_`), also in the `process_list` filter. `blocked` is still refused, because blocking is `blocked_by`, and the error
+  now says so and points to `paused`.
+
+- **`write_note(folder="Decisoes")` writes to `Decisions`.** Refused twice in the same transcripts.
+  `resolve_vault_folder`, already case-insensitive, accepts the Portuguese name of the default folders (singular or
+  plural, with or without accents), only when no configured folder has the given name and the default one is
+  configured.
+
 - **Search snippets keep the text of a chunk that starts with an update separator.** `sem_frontmatter` removed the
   block between the first and second `---` of every chunk; in a chunk from the middle of a note that starts with the
   `---` that `vault_update_note` puts before each update, that block is text. It is now removed only when every line

@@ -2635,7 +2635,7 @@ def process_create(name: str, description: str = "", steps: str = "",
 @mcp.tool()
 def process_list(status: str = "active", query: str = "") -> str:
     """List tracked processes. status: active|paused|done|cancelled|all (case does not matter)."""
-    status = (status or "active").strip().lower()
+    status = _status_de_processo(status or "active")
     if status != "all" and status not in _STATUS_DE_PROCESSO:
         # Um status que o registro nao conhece filtrava tudo e respondia count 0, igual a
         # "nao ha processo aberto": process_list(status="Active") no daemon, 09/12/2026.
@@ -2687,8 +2687,25 @@ def process_update_full(process_id: str, note: str = "", step_done: int = -1, st
     return json.dumps(_atualizar_processo(process_id, note, step_done, status, evidence, blocked_by))
 
 
+#: Status que os agentes mandam no lugar dos validos. Nos transcritos do PC (12/12/2026), `completed` foi
+#: recusado 4 vezes e `blocked` 2. So os sem ambiguidade viram status; `blocked` nao e status (o bloqueio
+#: e o `blocked_by`), e o erro diz o que usar.
+_SINONIMOS_DE_STATUS = {"completed": "done", "complete": "done", "finished": "done", "closed": "done",
+                        "canceled": "cancelled", "in_progress": "active", "on_hold": "paused"}
+
+
+def _status_de_processo(status: str) -> str:
+    s = (status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return _SINONIMOS_DE_STATUS.get(s, s)
+
+
 def _atualizar_processo(process_id: str, note: str, step_done: int, status: str,
                         evidence: str, blocked_by: str | None) -> dict:
+    status = _status_de_processo(status)
+    if status == "blocked":
+        return erros.entrada_invalida(
+            "status 'blocked' does not exist: pass blocked_by=<process ids> for what it waits on, "
+            "and status='paused' to stop work on it")
     if status not in {"", "active", "paused", "done", "cancelled"}:
         return erros.entrada_invalida(f"Invalid status '{status}'. Valid: active, paused, done, cancelled")
     proc = _tracker.update(process_id=process_id, note=note, step_done=step_done, status=status,
