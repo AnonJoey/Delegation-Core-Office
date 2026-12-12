@@ -29,6 +29,11 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **Accents as characters in every JSON tool answer, in one middleware.** The earlier port fixed four tools one by
+  one; `write_note` still answered `padr\u00e3o`. The new middleware (`acento_sem_escape_mcp.py`, inside the typed-error
+  one) turns each `\uXXXX` of a non-ASCII character into the character, only in an answer that is a whole JSON document
+  (`read_note`'s raw text never changes), and returns the original if the JSON read back is not equal.
+
 - **The `search_vault` snippet and the `vault_find_similar` query start at the note body, without the frontmatter.**
   The first chunk of a note in the index starts with its frontmatter: with `snippet_chars=60`, the four results of a
   search on a server on 12/12/2026 came back with only `---` and `title:`. On that vault (81,559 notes) the
