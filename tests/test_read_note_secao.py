@@ -12,7 +12,7 @@ import pytest
 
 import delegation_core.server as server
 from delegation_core.config import Config
-from delegation_core.secao_da_nota import secao, titulos
+from delegation_core.secao_da_nota import secao, sumario, titulos
 
 NOTA = """---
 title: "Decisões da GSS"
@@ -118,3 +118,35 @@ def test_read_note_com_secao_que_nao_existe_diz_os_titulos(com_nota):
 def test_read_note_com_secao_ambigua_diz_os_candidatos(com_nota):
     r = json.loads(server.read_note(note_name="decisoes-gss", section="fon"))
     assert r["error_type"] == "invalid_input" and r["candidates"] == ["## Fontes", "## Fontes antigas"]
+
+
+# ── o sumário (outline=True) ─────────────────────────────────────────────────
+
+def test_sumario_da_o_tamanho_exato_de_cada_secao():
+    s = sumario(NOTA)
+    assert [(h["level"], h["heading"]) for h in s["headings"]] == [
+        (1, "Decisões da GSS"), (2, "Decisões"), (3, "Detalhe da R1"), (2, "Fontes"), (2, "Fontes antigas")]
+    for h in s["headings"]:
+        trecho, motivo = secao(NOTA, h["heading"])
+        assert motivo is None and h["chars"] == len(trecho), h["heading"]
+    assert s["chars"] == len(NOTA)
+
+
+def test_sumario_conta_o_que_vem_antes_do_primeiro_titulo():
+    s = sumario(NOTA)
+    assert s["before_first_heading"] == len('---\ntitle: "Decisões da GSS"\n---\n')
+    sem = sumario("só texto, sem título\n")
+    assert sem["headings"] == [] and sem["before_first_heading"] == sem["chars"]
+
+
+def test_read_note_outline_devolve_o_sumario_e_nao_o_texto(com_nota):
+    bruto = server.read_note(note_name="decisoes-gss", outline=True)
+    r = json.loads(bruto)
+    assert r["path"] == "Decisions/decisoes-gss.md" and r["chars"] == len(NOTA)
+    assert [h["heading"] for h in r["headings"]][:2] == ["Decisões da GSS", "Decisões"]
+    assert "R1 de 11/12" not in bruto and "Decisões" in bruto   # sem o corpo; acento como caractere
+
+
+def test_read_note_outline_com_secao_e_recusado(com_nota):
+    r = json.loads(server.read_note(note_name="decisoes-gss", section="Fontes", outline=True))
+    assert r["error_type"] == "invalid_input" and "not both" in r["error"]

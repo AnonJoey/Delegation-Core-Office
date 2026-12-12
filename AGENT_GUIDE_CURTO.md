@@ -21,7 +21,8 @@ by default. Read the part you need when a tool surprises you.
    one, `process_get(id, last_notes=5)` before acting: resume from its steps
    and newest notes, not from memory (a process with 22 notes was 20,118
    characters whole and 5,177 with `last_notes=5`, measured on 12/12/2026).
-   A known note's one part: `read_note(name, section=<heading>)`. The brief
+   A known note's one part: `read_note(name, section=<heading>)`; its
+   headings and their sizes first: `read_note(name, outline=true)`. The brief
    comes back after every context summary.
 
 ## While working
