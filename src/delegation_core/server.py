@@ -651,13 +651,17 @@ def aferir_busca(amostras: int = 50, semente: int = 0, gravar: bool = False) -> 
 
 
 @mcp.tool()
-def read_note(note_name: str) -> str:
+def read_note(note_name: str, section: str = "") -> str:
     """
-    Read the full content of one specific vault note.
+    Read the full content of one specific vault note, or one section of it.
     note_name: the vault-relative path (with or without .md), the exact file
     name stem, or a part of the stem that only one note has (case-insensitive).
     A part that several notes share returns invalid_input with `candidates`.
-    Use only when you need the complete text of a known note.
+    section: a heading's text (without the #, any case, accents optional);
+    returns only that heading and what is under it, up to the next heading of
+    the same or a higher level. A section no heading matches returns
+    invalid_input with the note's `headings`; one several match, with `candidates`.
+    Use only when you need the text of a known note.
     For discovery or topic recall, use search_vault instead.
     """
     from .nome_de_nota import resolver_unica
@@ -668,6 +672,15 @@ def read_note(note_name: str) -> str:
         texto = alvo.read_text(encoding="utf-8")
     except OSError as e:
         return json.dumps(erros.falha(f"Could not read note: {e}"))
+    if section.strip():
+        from .secao_da_nota import secao
+        trecho, motivo = secao(texto, section)
+        if motivo is not None:
+            extra = ({"headings": motivo["titulos"]} if "titulos" in motivo
+                     else {"candidates": motivo["candidatos"]})
+            return json.dumps(erros.entrada_invalida(
+                f"section {section!r}: {motivo['motivo']} in {alvo.name}", **extra), ensure_ascii=False)
+        texto = trecho
     try:
         sonho_vault.abriu(_vault.cfg, alvo.relative_to(_vault.cfg.vault).as_posix())
         envelhecimento_vault.registrar_leituras(_vault.cfg, [alvo.relative_to(_vault.cfg.vault).as_posix()])
