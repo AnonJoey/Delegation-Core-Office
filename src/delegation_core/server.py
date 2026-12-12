@@ -877,7 +877,7 @@ async def heartbeat(force: bool = False) -> str:
             "detail": "the embedding model and the index are still loading; search and "
                       "the vault tools answer once that finishes, usually under a minute. "
                       "Call heartbeat again.",
-        })
+        }, ensure_ascii=False)
     # In agent mode there is no local model, so llama being "offline" is the
     # expected healthy state. In hybrid mode llama is started on demand for
     # big/bulk tasks, so "not running yet" is also healthy — only pure local
@@ -962,7 +962,7 @@ async def heartbeat(force: bool = False) -> str:
             "web_search_enabled": cfg.web_search_enabled,
             "hybrid_local_min_chars": cfg.hybrid_local_min_chars,
         },
-    })
+    }, ensure_ascii=False)
 
 
 @mcp.tool()
