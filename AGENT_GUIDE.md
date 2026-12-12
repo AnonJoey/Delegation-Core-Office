@@ -1193,6 +1193,12 @@ token (search, read, graphs, history); `--write` allows every tool. A read-only
 token calling a write tool gets `permission_denied`. The master `server_token`
 still has full access.
 
+To connect another person to a shared server, follow
+`docs/per-user-connection.md` (Portuguese: `docs/CONEXAO-POR-USUARIO.md`): one
+named token per person, read-only by default, over the private network, never
+the master token. Revoking one token does not touch the others and needs no
+restart.
+
 Images (`.png`, `.jpg`, ...) are now documents: EXIF plus OCR text. Notes
 written through delegation-core have secrets covered and the response says so
 in `secrets_redacted`.

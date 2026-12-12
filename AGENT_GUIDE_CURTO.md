@@ -39,6 +39,7 @@ by default. Read the part you need when a tool surprises you.
 | Before a new note, is there one like it? | `vault_find_similar` with `snippet_chars=80`: the snippet is most of the answer (38 results, 40,773 characters at the default 800, 12,910 at 80) |
 | Multi-step or multi-session task | `process_create`, then `process_update` (a short receipt; `process_update_full` returns the whole process) |
 | Large job (reindex, ingest, maintenance) | the `_bg` tool, then `task_status` |
+| Connect another person to this server | `docs/per-user-connection.md` in the repository: one named token per person (`delegation-core token create <name>`), read-only by default; never hand out the master token |
 
 Folder names come from `heartbeat()` under `vault.folder_counts`. Start a note
 at its first heading: `write_note` adds the frontmatter, the date in the file
