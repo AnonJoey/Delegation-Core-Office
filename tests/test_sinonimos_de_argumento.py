@@ -46,21 +46,25 @@ def test_o_que_nao_pode_trocar_volta_o_mesmo_objeto(params, args):
 def _app():
     app = FastMCP("t")
 
-    @app.tool()
+    @app.tool(name="read_note")
     def ler(note_name: str, section: str = "") -> str:
         return json.dumps({"lido": note_name, "section": section})
 
-    @app.tool()
+    @app.tool(name="vault_update_note")
     def anotar(note_name: str, append_content: str) -> str:
         return json.dumps({"nota": note_name, "texto": append_content})
 
-    @app.tool()
+    @app.tool(name="vault_correct_note")
     def corrigir(note: str, old_text: str, new_text: str) -> str:
         return json.dumps({"nota": note})
 
-    @app.tool()
+    @app.tool(name="search_vault")
     def buscar(query: str, path: str = "") -> str:
         return json.dumps({"query": query, "path": path})
+
+    @app.tool(name="process_update")
+    def progresso(process_id: str, note: str = "") -> str:
+        return json.dumps({"processo": process_id, "nota": note})
 
     app.add_middleware(ErroTipadoMiddleware())
     app.add_middleware(SinonimosDeArgumentoMiddleware())
@@ -71,10 +75,10 @@ def test_ponta_a_ponta_pelo_cliente():
     async def roda():
         async with Client(_app()) as c:
             return [json.loads((await c.call_tool(n, a, raise_on_error=False)).content[0].text) for n, a in [
-                ("ler", {"path": "Fixes/x.md", "section": "A"}),
-                ("anotar", {"path": "Decisions/d.md", "content": "acrescimo"}),
-                ("corrigir", {"note_name": "n", "old_text": "a", "new_text": "b"}),
-                ("buscar", {"query": "q", "path": "Fixes"}),
+                ("read_note", {"path": "Fixes/x.md", "section": "A"}),
+                ("vault_update_note", {"path": "Decisions/d.md", "content": "acrescimo"}),
+                ("vault_correct_note", {"note_name": "n", "old_text": "a", "new_text": "b"}),
+                ("search_vault", {"query": "q", "path": "Fixes"}),
             ]]
     ler, anotar, corrigir, buscar = asyncio.run(roda())
     assert ler == {"lido": "Fixes/x.md", "section": "A"}
@@ -86,9 +90,34 @@ def test_ponta_a_ponta_pelo_cliente():
 def test_dois_sinonimos_seguem_para_a_validacao_e_dao_o_mesmo_erro_de_antes():
     async def roda():
         async with Client(_app()) as c:
-            return await c.call_tool("ler", {"path": "a", "title": "b"}, raise_on_error=False)
+            return await c.call_tool("read_note", {"path": "a", "title": "b"}, raise_on_error=False)
     r = asyncio.run(roda())
     assert r.is_error and "note_name" in r.content[0].text
+
+
+def test_fora_das_ferramentas_de_nota_nada_e_trocado():
+    """Em process_update o `note` e o texto do progresso: `name` ali nao e o nome de uma nota.
+    A primeira versao (12/12/2026) trocava `name` por `note` em qualquer ferramenta com `note`, e
+    a chamada, que era recusada, gravava o nome como nota do processo."""
+    async def roda():
+        async with Client(_app()) as c:
+            return await c.call_tool("process_update", {"process_id": "p1", "name": "x"}, raise_on_error=False)
+    r = asyncio.run(roda())
+    assert r.is_error and "name" in r.content[0].text
+
+
+def test_so_read_note_e_vault_sao_ferramentas_de_nota():
+    from delegation_core import server
+    from delegation_core.sinonimos_de_argumento_mcp import SINONIMOS, e_ferramenta_de_nota
+
+    async def com_canonico():
+        return {t.name for t in await server.mcp.list_tools()
+                if set(SINONIMOS) & set((t.parameters or {}).get("properties", {}))}
+    nomes = asyncio.run(com_canonico())
+    # medido em 12/12: nestas quatro o `note` e texto livre, e elas ficam de fora
+    livres = {"process_update", "process_update_full", "local_task_submit", "search_feedback"}
+    assert livres <= nomes
+    assert {n for n in nomes if e_ferramenta_de_nota(n)} == nomes - livres
 
 
 def test_as_ferramentas_reais_tem_os_nomes_canonicos():
