@@ -36,6 +36,7 @@ by default. Read the part you need when a tool surprises you.
 | Fix or workaround found | `write_note` to `Fixes` |
 | Research finished | `write_note` to `Reference` |
 | Follow-up on an existing topic | `vault_update_note`, never a duplicate note |
+| Before a new note, is there one like it? | `vault_find_similar` with `snippet_chars=80`: the snippet is most of the answer (38 results, 40,773 characters at the default 800, 12,910 at 80) |
 | Multi-step or multi-session task | `process_create`, then `process_update` (a short receipt; `process_update_full` returns the whole process) |
 | Large job (reindex, ingest, maintenance) | the `_bg` tool, then `task_status` |
 

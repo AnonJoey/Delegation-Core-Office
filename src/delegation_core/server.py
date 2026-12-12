@@ -1378,12 +1378,19 @@ def vault_inbox_status() -> str:
 
 
 @mcp.tool()
-def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5) -> str:
+def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5, snippet_chars: int = 0) -> str:
     """Find notes semantically similar to the given note. Useful before merging.
 
     note_name follows read_note: path, exact stem, or a part only one note has.
+    snippet_chars caps each result's snippet (0 = the default, 800). The snippet
+    is most of the answer: 38 results came to 40,773 characters with 800 and
+    12,910 with 80. To spot duplicates, 80 tells the notes apart.
     """
-    results = _vault.find_similar(note_name, threshold=threshold, limit=max(1, min(int(limit), 50)))
+    # Medido em 12/12/2026 nas respostas reais de uma sessao do PC: 4 chamadas, media de 24.945
+    # caracteres, e o trecho era 823 dos cerca de 1.070 de cada item.
+    trecho = int(snippet_chars) if int(snippet_chars) > 0 else 800
+    results = _vault.find_similar(note_name, threshold=threshold, limit=max(1, min(int(limit), 50)),
+                                  snippet_chars=trecho)
     if results and "error" in results[0]:
         # O erro no topo, tipado: dentro de `similar` ele passava por resultado vazio.
         e = results[0]

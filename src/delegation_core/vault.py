@@ -1417,8 +1417,9 @@ class VaultManager:
         return matches
 
     @uses_index
-    def find_similar(self, note_name: str, threshold: float = 0.80, limit: int = 5) -> list[dict]:
-        """Find notes semantically similar to the given note."""
+    def find_similar(self, note_name: str, threshold: float = 0.80, limit: int = 5,
+                     snippet_chars: int = 800) -> list[dict]:
+        """Find notes semantically similar to the given note; each snippet up to snippet_chars."""
         self._ensure_ready()
         if not self.collection:
             return [{"error": "Vault not initialized"}]
@@ -1434,7 +1435,7 @@ class VaultManager:
         # A consulta e o comeco do CORPO: com o frontmatter, metade dos 1000
         # caracteres era title, date, written_by e aliases, iguais em toda nota
         # gerada pelo mesmo agente, e as "parecidas" saiam parecidas no cabecalho.
-        hits = self.search(sem_frontmatter(source_content)[:1000], limit=limit + 1)
+        hits = self.search(sem_frontmatter(source_content)[:1000], limit=limit + 1, snippet_chars=snippet_chars)
         return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold][:limit]
 
     def update_note(self, note_name: str, append_content: str) -> dict:

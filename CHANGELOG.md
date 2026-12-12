@@ -12,6 +12,7 @@ This changelog is derived directly from the canonical versioning recorded across
 - **The project now has a license: Apache License 2.0.** The README pointed to a `LICENSE` file that did not exist, so nobody outside could legally use the code. `LICENSE` is the official text and `NOTICE` names the four projects code was taken from. Apache-2.0 is the license of three of them (Graphify, Headroom, RTK) and accepts the MIT code of the fourth (ai-memory); it also carries the NOTICE mechanism two of them already require. The package metadata declares it (`license = "Apache-2.0"`), which raises the build requirement to setuptools 77.
 
 ### Added
+- **`vault_find_similar(snippet_chars=...)`.** Each neighbour came with an 800-character snippet, and the snippets were most of the answer: in the real calls of one session on 12/12/2026, 4 calls averaged 24,945 characters; recomputed on those answers, 38 neighbours came to 40,773 characters at 800, 21,505 at 300 and 12,910 at 80. `snippet_chars` now caps the snippet (0, the default, stays 800, as in `search_vault`), and the short guide says 80 is enough to spot a duplicate. Port of delegation-core-agents #296.
 
 - **`read_note(path=...)` and the other swapped argument names of the note tools now go through.** In the session
   transcripts of one PC (51 sessions, counted on 2026-12-12), 17 calls were refused for an argument name, each with a
