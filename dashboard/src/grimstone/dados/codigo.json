@@ -1619,22 +1619,22 @@
   },
   {
    "arquivos": 2,
+   "caminho": "imagens/",
+   "linhas": 161,
+   "nome": "imagens",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 161
+   }
+  },
+  {
+   "arquivos": 2,
    "caminho": "digestao/",
    "linhas": 156,
    "nome": "digestao",
    "origem": "autoral",
    "por_origem": {
     "autoral": 156
-   }
-  },
-  {
-   "arquivos": 2,
-   "caminho": "imagens/",
-   "linhas": 153,
-   "nome": "imagens",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 153
    }
   },
   {
@@ -1783,12 +1783,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 87986,
-  "linhas_autorais": 41995,
+  "linhas": 87994,
+  "linhas_autorais": 42003,
   "modulos": 26,
   "testes": {
    "arquivos": 373,
-   "funcoes": 3643
+   "funcoes": 3644
   }
  },
  "versao": "0.17.0"

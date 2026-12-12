@@ -147,15 +147,21 @@ def ler_imagem(caminho: str | Path, tessdata: str | Path | None = None,
                idiomas: tuple[str, ...] = IDIOMAS_PADRAO) -> dict:
     p = Path(caminho)
     info = _exif(p)
-    data = info.get("data_exif") or data_da_captura(p.name) or \
-        datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="minutes")
+    # A data vem do EXIF, do nome (capturas de tela) ou, sem os dois, da hora do arquivo, que e a da
+    # copia ou do download e nao a da foto: `data_origem` diz qual, e a nota marca a do arquivo.
+    data, data_origem = info.get("data_exif"), "exif"
+    if not data:
+        data, data_origem = data_da_captura(p.name), "nome"
+    if not data:
+        data = datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="minutes")
+        data_origem = "arquivo"
     if info.get("largura") and (info["largura"] < MIN_LADO or info["altura"] < MIN_LADO):
         texto, motivo = "", f"imagem pequena demais para ter texto ({info['largura']} x {info['altura']})"
     else:
         texto, motivo = ocr(p, tessdata, idiomas)
         if texto and len(_PALAVRA.findall(texto)) < MIN_PALAVRAS:
             texto, motivo = "", "OCR achou so fragmentos"
-    return {"nome": p.name, "data": data, **info, "texto": texto, "ocr_motivo": motivo}
+    return {"nome": p.name, "data": data, "data_origem": data_origem, **info, "texto": texto, "ocr_motivo": motivo}
 
 
 def markdown_tem_texto(md: str) -> bool:
@@ -164,7 +170,9 @@ def markdown_tem_texto(md: str) -> bool:
 
 
 def para_markdown(info: dict) -> str:
-    ln = [f"# {info['nome']}", "", f"- Data: {info['data']}"]
+    data = f"{info['data']} (do arquivo: a imagem nao tem EXIF nem data no nome)" \
+        if info.get("data_origem") == "arquivo" else info["data"]
+    ln = [f"# {info['nome']}", "", f"- Data: {data}"]
     if info.get("largura"):
         ln.append(f"- Dimensoes: {info['largura']} x {info['altura']} ({info.get('formato', '')})")
     if info.get("camera"):
