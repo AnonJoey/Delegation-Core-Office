@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import re
+
 import pytest
 
 from delegation_core.vault import VaultManager
@@ -39,9 +41,15 @@ def _antigo(cfg, query, limit=30):
                 rank = 3
             else:
                 continue
-            scored.append((rank, len(stem), rel))
+            # Desvio declarado (12/12/2026): dentro de cada rank, o casamento no
+            # comeco de uma palavra vem antes do que esta no meio dela.
+            meio = 0
+            if rank >= 2 and q[0].isalnum():
+                alvo = stem if rank == 2 else rel.lower()
+                meio = 0 if re.search(r"(?<![^\W_])" + re.escape(q), alvo) else 1
+            scored.append((rank, meio, len(stem), rel))
     scored.sort()
-    return [(r, rel) for r, _, rel in scored[:limit]]
+    return [(r, rel) for r, _, _, rel in scored[:limit]]
 
 
 @pytest.fixture(params=["direto", "com_ponto_ponto"])
@@ -67,3 +75,20 @@ def test_mesmo_resultado_que_o_laco_antigo(cofre, consulta):
 def test_caminho_vem_com_barra_e_sem_prefixo(cofre):
     r = VaultManager.find_notes(cofre, "2026-12-09-nota")
     assert [x["path"] for x in r] == ["Reference/sub/dir/2026-12-09-nota.md"]
+
+
+def test_comeco_de_palavra_vem_antes_do_meio(tmp_path):
+    """12/12/2026: "GSS" trazia 40 artigos do grafo ("settingsstore" tem "gss" no
+    meio) antes das notas "GSS em 11-12"; o desempate era so o tamanho do nome."""
+    raiz = tmp_path / "v"
+    nomes = ["Reference/SettingsStore.md", "Projects/2026-12-12-GSS em 11-12 regra de datas.md",
+             "Reference/x_gss_y.md"]
+    for n in nomes:
+        (raiz / n).parent.mkdir(parents=True, exist_ok=True)
+        (raiz / n).write_text("x", encoding="utf-8")
+    cfg = SimpleNamespace(vault=raiz, vault_folders=["Reference", "Projects"])
+    cofre = SimpleNamespace(cfg=cfg, _note_row=lambda f: {"path": f.relative_to(cfg.vault).as_posix()})
+    r = [(x["match_rank"], x["path"]) for x in VaultManager.find_notes(cofre, "GSS")]
+    assert r == [(2, "Reference/x_gss_y.md"),
+                 (2, "Projects/2026-12-12-GSS em 11-12 regra de datas.md"),
+                 (2, "Reference/SettingsStore.md")]

@@ -30,6 +30,7 @@ v0.12 improvements:
 
 import logging
 import os
+import re
 import contextvars
 import threading
 from datetime import datetime
@@ -1284,11 +1285,16 @@ class VaultManager:
         needs literal matching, so this walks filenames instead.
 
         Ranked: exact stem, then prefix, then substring in the stem, then
-        anywhere in the path.
+        anywhere in the path. Inside each rank, a match at the start of a word
+        comes before one in the middle of a word: "GSS" found 40 generated
+        graph articles ("settingsstore" has "gss" inside) before the notes
+        named "GSS em 11-12" (12/12/2026). match_rank keeps its four values.
         """
         q = (query or "").strip().lower()
         if not q:
             return []
+        # Lookbehind "nao precedido por letra ou digito": "_" e "-" contam como separador.
+        no_comeco = re.compile(r"(?<![^\W_])" + re.escape(q)).search if q[0].isalnum() else None
         scored, corte = [], len(str(self.cfg.vault).rstrip("/\\")) + 1  # por fatia: relative_to custava 1,6 s em 81.549 notas
         for folder in self.cfg.vault_folders:
             root = self.cfg.vault / folder
@@ -1306,10 +1312,13 @@ class VaultManager:
                     rank = 3
                 else:
                     continue
-                scored.append((rank, len(stem), rel, f))
-        scored.sort(key=lambda t: (t[0], t[1], t[2]))
+                meio = 0
+                if rank >= 2 and no_comeco is not None:
+                    meio = 0 if no_comeco(stem if rank == 2 else rel.lower()) else 1
+                scored.append((rank, meio, len(stem), rel, f))
+        scored.sort(key=lambda t: (t[0], t[1], t[2], t[3]))
         return [dict(self._note_row(f), match_rank=rank)
-                for rank, _, _, f in scored[:limit]]
+                for rank, _, _, _, f in scored[:limit]]
 
     def resolvable_link_targets(self) -> dict[str, Path]:
         """Every name a `[[wikilink]]` in this vault can legitimately resolve to.
