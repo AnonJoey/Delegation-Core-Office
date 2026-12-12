@@ -47,6 +47,13 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **`vault_find_notes` lists notes written by hand before generated graph articles.** After the exact names, every
+  note written by hand comes before every generated article (`notes.classificar_caminho`), whatever their ranks;
+  `match_rank` does not change. Measured on 2026-12-12 on a server vault where 78,055 of 81,560 files are generated,
+  with the 44 distinct queries agents had sent (session transcripts of one PC): 5 left hand-written notes out of the
+  first 10, 33 in all. "ClickUp" matched 14 notes and the first came 11th; "migra" matched 20 and the first came
+  397th. With the new default of 10 results, they did not show. With this order, none is left out. An exact name
+  stays on top even when it is a generated article.
 - **`process_update(status="completed")` marks the process done.** In the session transcripts of one PC (2026-12-12),
   `completed` was refused 4 times and `blocked` twice. `completed`, `complete`, `finished` and `closed` become `done`;
   `canceled`, `cancelled`; `in_progress`, `active`; `on_hold`, `paused` (case-insensitive; hyphen and space count as

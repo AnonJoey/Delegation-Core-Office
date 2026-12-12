@@ -1738,7 +1738,8 @@ Use this when you know what a note is CALLED. search_vault is semantic and
 answers "what is about X"; it cannot reliably answer "open the note named X"
 — searching this vault for the exact title of a note written minutes earlier
 did not return it in the top 3. Results are ranked: exact stem, prefix,
-substring, then anywhere in the path.
+substring, then anywhere in the path; after the exact names, notes written
+by hand come before generated graph articles (paths under graphs/).
 limit defaults to 10; `truncated` is true when more notes matched: raise
 limit or narrow the query.
 

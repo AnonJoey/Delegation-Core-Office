@@ -92,3 +92,41 @@ def test_comeco_de_palavra_vem_antes_do_meio(tmp_path):
     assert r == [(2, "Reference/x_gss_y.md"),
                  (2, "Projects/2026-12-12-GSS em 11-12 regra de datas.md"),
                  (2, "Reference/SettingsStore.md")]
+
+
+def _cofre_com(tmp_path, nomes, pastas):
+    raiz = tmp_path / "v"
+    for n in nomes:
+        (raiz / n).parent.mkdir(parents=True, exist_ok=True)
+        (raiz / n).write_text("x", encoding="utf-8")
+    cfg = SimpleNamespace(vault=raiz, vault_folders=pastas)
+    return SimpleNamespace(cfg=cfg, _note_row=lambda f: {"path": f.relative_to(cfg.vault).as_posix()})
+
+
+def test_nota_escrita_a_mao_vem_antes_do_artigo_gerado(tmp_path):
+    """12/12/2026, vault do servidor: "ClickUp" casava 14 notas e a primeira vinha em 11o,
+    atras de artigos do grafo com rank melhor; com o padrao de 10, nenhuma aparecia."""
+    cofre = _cofre_com(tmp_path, [f"Reference/graphs/repo/clickup_{i}.md" for i in range(12)]
+                       + ["Projects/2026-12-10-Workspace ClickUp da GSS.md", "Reference/graphs/repo/x clickup.md"],
+                       ["Reference", "Projects"])
+    r = [(x["match_rank"], x["path"]) for x in VaultManager.find_notes(cofre, "ClickUp", limit=10)]
+    assert r[0] == (2, "Projects/2026-12-10-Workspace ClickUp da GSS.md")
+    assert [p for _, p in r[1:]] == [f"Reference/graphs/repo/clickup_{i}.md" for i in (0, 1, 2, 3, 4, 5, 6, 7, 8)]
+
+
+def test_nome_exato_fica_no_topo_mesmo_gerado(tmp_path):
+    cofre = _cofre_com(tmp_path, ["Reference/graphs/repo/vault.py.md", "Fixes/vault.py lento.md",
+                                  "Fixes/o vault.py.md"], ["Reference", "Fixes"])
+    r = [(x["match_rank"], x["path"]) for x in VaultManager.find_notes(cofre, "vault.py")]
+    assert r == [(0, "Reference/graphs/repo/vault.py.md"), (1, "Fixes/vault.py lento.md"),
+                 (2, "Fixes/o vault.py.md")]
+
+
+def test_relatorio_do_grafo_no_topo_da_pasta_tambem_e_gerado(tmp_path):
+    """O relatorio do graph_build fica fora de graphs/ e e reconhecido pelo nome. A nota a mao
+    tem o nome mais comprido: sem a regra, o desempate pelo tamanho poria o relatorio antes."""
+    longa = "Fixes/um relatorio bem comprido sobre o grafo do repo e o que ele mostrou.md"
+    cofre = _cofre_com(tmp_path, ["Reference/2026-12-01-Code Graph Report - repo.md", longa],
+                       ["Reference", "Fixes"])
+    r = [x["path"] for x in VaultManager.find_notes(cofre, "repo")]
+    assert r == [longa, "Reference/2026-12-01-Code Graph Report - repo.md"]
