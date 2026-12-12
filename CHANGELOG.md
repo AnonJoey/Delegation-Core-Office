@@ -13,6 +13,13 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Added
 
+- **`read_note(path=...)` and the other swapped argument names of the note tools now go through.** In the session
+  transcripts of one PC (51 sessions, counted on 2026-12-12), 17 calls were refused for an argument name, each with a
+  validation error and a round trip; 8 were `read_note(path=...)`, because `path` is the field `search_vault` returns.
+  The new `sinonimos_de_argumento_mcp.py` middleware turns `path`, `note`, `name` or `title` into `note_name`,
+  `note_name`, `path` or `name` into `note`, and `content`, `append` or `text` into `append_content`: only when the
+  tool has the right name, it was not sent, exactly one synonym was, and the synonym is not a parameter of that tool.
+  Anything else reaches validation as it came.
 - **With the daemon on another machine, the SessionStart brief lists its open processes.** It only said "call
   `process_list`", one more call in every session and after every context summary. The hook asks `/api/processes`
   through the MCP port, with the `Authorization` of the MCP entry in `~/.claude.json`, 1.5 s timeout; measured from
