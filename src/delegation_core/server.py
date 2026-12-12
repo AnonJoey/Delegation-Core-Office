@@ -527,9 +527,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
         if filtros:
             empty["note"] = (f"Searched with {', '.join(filtros)}: drop or widen one of them to search more"
                              + (" (vault_stats() lists the clients in the index)" if client else "") + ".")
-        return json.dumps(empty)
+        return json.dumps(empty, ensure_ascii=False)
     if "error" in hits[0]:
-        return json.dumps(hits[0])
+        return json.dumps(hits[0], ensure_ascii=False)
     # fonte que sumiu do disco (arquivo ingerido apagado, nota que a nuvem
     # tirou) vai para o fim, marcada: o texto fica, mas nao passa na frente
     hits = fonte_ausente.presentes_primeiro(_vault.cfg.vault, hits)
@@ -551,7 +551,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     def _fechar(d: dict) -> str:
         if fatos_da_busca:
             d["facts"] = fatos_da_busca
-        return json.dumps(d)
+        # Acento como caractere, nao como \u00e9: no vault do gss os escapes
+        # inflavam 5,3% os 800 primeiros caracteres das notas (12/12/2026).
+        return json.dumps(d, ensure_ascii=False)
 
     snippet_len = snippet_chars or (300 if _engine.cfg.is_cpu_budget else 800)
     combined = "\n\n".join(f"[{h['title']}]\n{h['snippet'][:snippet_len]}" for h in hits[:5])
@@ -1228,7 +1230,7 @@ def vault_find_notes(query: str, limit: int = 30) -> str:
     substring, then anywhere in the path.
     """
     results = _vault.find_notes(query, limit=max(1, limit))  # abaixo de 1 vira 1, como em vault_list_notes
-    return json.dumps({"query": query, "count": len(results), "results": results})
+    return json.dumps({"query": query, "count": len(results), "results": results}, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -1359,7 +1361,7 @@ def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5) 
         # O erro no topo, tipado: dentro de `similar` ele passava por resultado vazio.
         e = results[0]
         return json.dumps(e if "error_type" in e else erros.falha(e["error"]), ensure_ascii=False)
-    return json.dumps({"source_note": note_name, "threshold": threshold, "similar": results})
+    return json.dumps({"source_note": note_name, "threshold": threshold, "similar": results}, ensure_ascii=False)
 
 
 @mcp.tool()
