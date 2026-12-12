@@ -13,6 +13,12 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Added
 
+- **With the daemon on another machine, the SessionStart brief lists its open processes.** It only said "call
+  `process_list`", one more call in every session and after every context summary. The hook asks `/api/processes`
+  through the MCP port, with the `Authorization` of the MCP entry in `~/.claude.json`, 1.5 s timeout; measured from
+  a PC to a server over the tailnet on 12/12/2026: 84 ms and 640 characters, with 2 active and 21 paused processes.
+  Any failure falls back to the old notice. `DELEGATION_CORE_BRIEF_REMOTO=0` turns it off, and the suite runs so.
+  Port of fork PR 288.
 - **`read_note(note_name, outline=True)` returns only the headings, with the size of each section.** To pick a
   `section` without reading the note: until now the only way was to ask for a section that does not exist and read
   the headings in the error, which the call book also counted as an error. Each heading carries its level and the
@@ -33,6 +39,13 @@ This changelog is derived directly from the canonical versioning recorded across
   no longer escapes accented letters (only 3% smaller on the same process).
 
 ### Fixed
+
+- **`vault_find_notes` returns 10 notes by default and says when more matched (`truncated`).** The default was 30
+  and the answer did not say whether the cut left notes out. `truncated` is the name `vault_list_notes` uses; the
+  dashboard keeps 30. Port of fork PR 288.
+
+- **Three SessionStart hook tests depended on the machine.** They ran the hook with the real `~/.claude.json` and
+  `processes.json`: on a PC whose daemon runs on another server, two `test_atencao.py` tests failed on master.
 
 - **Accents as characters in every JSON tool answer, in one middleware.** The earlier port fixed four tools one by
   one; `write_note` still answered `padr\u00e3o`. The new middleware (`acento_sem_escape_mcp.py`, inside the typed-error

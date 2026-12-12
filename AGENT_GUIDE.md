@@ -458,7 +458,7 @@ These are served by the daemon and were missing from this guide until the
 
 | Tool | Use it when |
 |------|-------------|
-| `vault_find_notes(query, limit)` | You know part of a title or path and want a literal match, with no embeddings and no threshold. |
+| `vault_find_notes(query, limit=10)` | You know part of a title or path and want a literal match, with no embeddings and no threshold. `truncated: true` means more notes matched: raise `limit` or narrow the query. |
 | `vault_note_links(path)` | You need the inbound and outbound wikilinks of one note. |
 | `ingest_forget(source_path)` | An ingested folder was moved or deleted, or should stop answering searches. The original files are never touched. |
 | `local_task_submit(prompt, system, task, run_after, note)` | Work should run on the local model later. Returns a task id immediately. |
