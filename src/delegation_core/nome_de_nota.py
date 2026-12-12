@@ -7,6 +7,8 @@ ciclo que `tests/test_sem_ciclos_de_import.py` pegou em 09/12/2026). O
 """
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
 
 
@@ -42,3 +44,52 @@ def resolver_unica(vault, nota: str) -> tuple[Path | None, dict | None]:
             f"'{nota}' matches {len(achadas)} notes; pass the vault-relative path",
             candidates=[a.relative_to(raiz).as_posix() for a in achadas[:10]])
     return achadas[0], None
+
+
+def achar_por_nome(vault, query: str, limit: int = 30) -> list[dict]:
+    """Busca literal pelo titulo ou pelo caminho, sem embeddings nem corte de similaridade.
+
+    search() is semantic and answers "what is about X". It cannot reliably
+    answer "open the note called X": searching this vault for the exact
+    title of a note written minutes earlier did not return it in the top 3,
+    and a one-word title matched at 0.57 against a 0.55 cutoff. Exact recall
+    needs literal matching, so this walks filenames instead.
+
+    Ranked: exact stem, then prefix, then substring in the stem, then
+    anywhere in the path. Inside each rank, a match at the start of a word
+    comes before one in the middle of a word: "GSS" found 40 generated
+    graph articles ("settingsstore" has "gss" inside) before the notes
+    named "GSS em 11-12" (12/12/2026). match_rank keeps its four values.
+
+    Saiu do `vault.py` em 12/12/2026, quando o desempate por comeco de palavra
+    passava o teto de tamanho dele (`test_notes_module.py`).
+    """
+    q = (query or "").strip().lower()
+    if not q:
+        return []
+    # Lookbehind "nao precedido por letra ou digito": "_" e "-" contam como separador.
+    no_comeco = re.compile(r"(?<![^\W_])" + re.escape(q)).search if q[0].isalnum() else None
+    scored, corte = [], len(str(vault.cfg.vault).rstrip("/\\")) + 1  # por fatia: relative_to custava 1,6 s em 81.549 notas
+    for folder in vault.cfg.vault_folders:
+        root = vault.cfg.vault / folder
+        if not root.exists():
+            continue
+        for f in root.rglob("*.md"):
+            stem, rel = f.name[:-3].lower(), str(f)[corte:].replace(os.sep, "/")
+            if stem == q:
+                rank = 0
+            elif stem.startswith(q):
+                rank = 1
+            elif q in stem:
+                rank = 2
+            elif q in rel.lower():
+                rank = 3
+            else:
+                continue
+            meio = 0
+            if rank >= 2 and no_comeco is not None:
+                meio = 0 if no_comeco(stem if rank == 2 else rel.lower()) else 1
+            scored.append((rank, meio, len(stem), rel, f))
+    scored.sort(key=lambda t: (t[0], t[1], t[2], t[3]))
+    return [dict(vault._note_row(f), match_rank=rank)
+            for rank, _, _, _, f in scored[:limit]]

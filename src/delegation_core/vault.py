@@ -30,7 +30,6 @@ v0.12 improvements:
 
 import logging
 import os
-import re
 import contextvars
 import threading
 from datetime import datetime
@@ -1276,49 +1275,9 @@ class VaultManager:
                 "notes": [self._note_row(f) for f in page]}
 
     def find_notes(self, query: str, limit: int = 30) -> list[dict]:
-        """Literal title/path search — no embeddings, no similarity threshold.
-
-        search() is semantic and answers "what is about X". It cannot reliably
-        answer "open the note called X": searching this vault for the exact
-        title of a note written minutes earlier did not return it in the top 3,
-        and a one-word title matched at 0.57 against a 0.55 cutoff. Exact recall
-        needs literal matching, so this walks filenames instead.
-
-        Ranked: exact stem, then prefix, then substring in the stem, then
-        anywhere in the path. Inside each rank, a match at the start of a word
-        comes before one in the middle of a word: "GSS" found 40 generated
-        graph articles ("settingsstore" has "gss" inside) before the notes
-        named "GSS em 11-12" (12/12/2026). match_rank keeps its four values.
-        """
-        q = (query or "").strip().lower()
-        if not q:
-            return []
-        # Lookbehind "nao precedido por letra ou digito": "_" e "-" contam como separador.
-        no_comeco = re.compile(r"(?<![^\W_])" + re.escape(q)).search if q[0].isalnum() else None
-        scored, corte = [], len(str(self.cfg.vault).rstrip("/\\")) + 1  # por fatia: relative_to custava 1,6 s em 81.549 notas
-        for folder in self.cfg.vault_folders:
-            root = self.cfg.vault / folder
-            if not root.exists():
-                continue
-            for f in root.rglob("*.md"):
-                stem, rel = f.name[:-3].lower(), str(f)[corte:].replace(os.sep, "/")
-                if stem == q:
-                    rank = 0
-                elif stem.startswith(q):
-                    rank = 1
-                elif q in stem:
-                    rank = 2
-                elif q in rel.lower():
-                    rank = 3
-                else:
-                    continue
-                meio = 0
-                if rank >= 2 and no_comeco is not None:
-                    meio = 0 if no_comeco(stem if rank == 2 else rel.lower()) else 1
-                scored.append((rank, meio, len(stem), rel, f))
-        scored.sort(key=lambda t: (t[0], t[1], t[2], t[3]))
-        return [dict(self._note_row(f), match_rank=rank)
-                for rank, _, _, _, f in scored[:limit]]
+        """Literal title/path search, no embeddings: `nome_de_nota.achar_por_nome`."""
+        from .nome_de_nota import achar_por_nome
+        return achar_por_nome(self, query, limit)
 
     def resolvable_link_targets(self) -> dict[str, Path]:
         """Every name a `[[wikilink]]` in this vault can legitimately resolve to.
