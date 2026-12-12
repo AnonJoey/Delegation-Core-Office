@@ -47,6 +47,14 @@ This changelog is derived directly from the canonical versioning recorded across
   no longer escapes accented letters (only 3% smaller on the same process).
 
 ### Fixed
+- **The compression pool test now warms every worker before it measures the event loop.** Its comment said it
+  warmed the workers, but one call started one: `ProcessPoolExecutor` starts workers on demand (spawn and
+  forkserver), so the other three started inside the measured window. Measured on a Linux PC on 2026-12-12: one
+  warm-up call left 1 of 4 workers alive, and 4 short calls together left 2 of 4, because a worker that has finished
+  is reused before a new one starts. The warm-up now runs long calls, one per worker, repeated up to five times
+  until all workers are up (one round was enough in 5 of 5 tries with spawn and with forkserver), and the test
+  asserts they are. With the old one-call warm-up it fails with "o aquecimento subiu 1 de 4 workers". Port of
+  fork PR 298. Limit: on macOS and Windows it was not run outside this PR's CI.
 - **The remote session brief no longer follows redirects.** The request to `/api/processes` carries the `Authorization` header of the MCP entry in `~/.claude.json`, and `urllib` forwards that header to the host a 3xx points to: measured on 12/12/2026 with Python 3.14.8, a 302 to another host delivered the token there. The daemon does not redirect, so a leak needed a configured host that redirects elsewhere. Every 3xx is now an error, and the brief falls back to the notice to call `process_list`. Port of delegation-core-agents #295.
 - **The argument synonyms applied outside the note tools.** The middleware added in this release (`read_note(path=...)` becomes `note_name`) also turned `name`, `path` or `note_name` into `note` in any tool with a `note` parameter. In `process_update`, `process_update_full`, `local_task_submit` and `search_feedback` that `note` is free text: `process_update(..., name="x")`, which used to be refused, would have stored "x" as the process note. Only `read_note` and the `vault_*` tools rename arguments now; elsewhere the call goes to validation as it came. Port of delegation-core-agents #294.
 - **The note of an image with no EXIF and no date in its name gave the file's time as the image's date.** `ler_imagem` fell back to the mtime, which is when the file was copied or downloaded, and the note wrote `- Data: <time>` just like an EXIF date. `ler_imagem` now returns `data_origem` (`exif`, `nome` or `arquivo`) and the note marks the file one: `- Data: 2026-07-05T12:00 (do arquivo: a imagem nao tem EXIF nem data no nome)`. Notes already ingested do not change. Port of delegation-core-agents #293.
