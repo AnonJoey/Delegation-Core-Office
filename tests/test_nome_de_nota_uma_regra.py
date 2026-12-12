@@ -207,3 +207,38 @@ def test_vizinhas_de_nome_ambiguo_e_erro_no_topo_e_nao_lista_vazia(vault):
     assert r["error_type"] == "invalid_input" and len(r["candidates"]) == 2 and "similar" not in r
     r = json.loads(server.vault_find_similar(note_name="Fixes/deploy-antigo"))
     assert r["similar"] == [{"path": "Decisions/unica.md", "title": "unica", "similarity": 0.95}]
+
+
+# ── vault configurado por um link simbólico (12/12/2026) ─────────────────────
+
+@pytest.fixture
+def vault_por_link(tmp_path, monkeypatch):
+    """O config aponta para um link; o `resolve_in_vault` devolve o caminho resolvido. Até 12/12 o
+    `vault_update_note` por caminho levantava ValueError no relative_to, e o `read_note` deixava de
+    registrar a leitura (o erro era engolido)."""
+    real = tmp_path / "vault-real"
+    _vault_em(real)
+    link = tmp_path / "vault"
+    link.symlink_to(real, target_is_directory=True)
+    v = VaultFalso(SimpleNamespace(vault=link, vault_folders=["Fixes", "Decisions"], historico_enabled=True,
+                                   redigir_segredos=True))
+    monkeypatch.setattr(server, "_vault", v)
+    monkeypatch.setattr(server, "_post_write_links", lambda *a, **k: None)
+    historico_vault._INSTANCIAS.clear()
+    yield v
+    for h in historico_vault._INSTANCIAS.values():
+        h.fechar()
+    historico_vault._INSTANCIAS.clear()
+
+
+@pytest.mark.parametrize("nome", ["Decisions/unica.md", "Decisions/unica", "unica"])
+def test_vault_por_link_resolver_devolve_caminho_sob_a_raiz_do_config(vault_por_link, nome):
+    alvo, erro = memoria.resolver_unica(vault_por_link, nome)
+    assert erro is None
+    assert alvo.relative_to(vault_por_link.cfg.vault).as_posix() == "Decisions/unica.md"
+
+
+def test_vault_por_link_update_por_caminho_escreve_na_nota(vault_por_link):
+    r = server.vault_update_note(note_name="Decisions/unica.md", append_content="acrescimo pelo link")
+    assert "error" not in json.loads(r), r
+    assert "acrescimo pelo link" in _texto(vault_por_link, "Decisions/unica.md")

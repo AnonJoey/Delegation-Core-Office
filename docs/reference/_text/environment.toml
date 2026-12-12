@@ -1,6 +1,10 @@
 # English descriptions of the environment variables the code reads, rendered into
 # docs/reference/environment.md. Each one was written from the line that reads it.
 
+# hooks/session_start_brief.py
+[DELEGATION_CORE_BRIEF_REMOTO]
+description = "`0` stops the SessionStart brief from asking a daemon on another machine for its open processes (`/api/processes`); it then only says to call `process_list`. Any other value, or unset: it asks. The test suite sets `0`."
+
 [DELEGATION_CORE_COMPRESS_WORKERS]
 description = "Worker processes for output compression, so it never holds the daemon's event loop. Default: half the CPUs, at most 4. `0` compresses in a thread of the daemon instead."
 

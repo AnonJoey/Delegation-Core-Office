@@ -137,7 +137,22 @@ def resolve_vault_folder(cfg, folder: str | None) -> str | None:
     for f in folders:
         if str(f).strip().lower() == target:
             return str(f).strip()
+    # O nome da pasta padrao em portugues, sem acento: write_note(folder="Decisoes") foi recusado
+    # 2 vezes nos transcritos do PC (12/12/2026). So quando nenhuma pasta configurada tem o nome dito.
+    sem_acento = "".join(c for c in unicodedata.normalize("NFKD", target) if not unicodedata.combining(c))
+    padrao = _PASTAS_EM_PORTUGUES.get(sem_acento)
+    if padrao:
+        for f in folders:
+            if str(f).strip().lower() == padrao.lower():
+                return str(f).strip()
     return None
+
+
+_PASTAS_EM_PORTUGUES = {
+    "decisoes": "Decisions", "decisao": "Decisions", "correcoes": "Fixes", "correcao": "Fixes",
+    "referencia": "Reference", "referencias": "Reference", "sessoes": "Sessions", "sessao": "Sessions",
+    "projetos": "Projects", "projeto": "Projects", "procedimentos": "Procedures", "procedimento": "Procedures",
+}
 
 
 

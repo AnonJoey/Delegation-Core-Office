@@ -1195,11 +1195,16 @@ parent: id of a parent process. blocked_by: comma-separated ids it waits on.
 
 Get full details of a tracked process including all steps, notes, and history.
 
+last_notes > 0 keeps only the newest N notes and N evidence items, and adds
+notes_total / evidence_total: enough to resume work without reading a
+month of notes. 0 (the default) returns everything.
+
 **Access:** read
 
 | Parameter | Type | Required | Default |
 |---|---|---|---|
 | `process_id` | string | yes |  |
+| `last_notes` | integer | no | `0` |
 
 ## process_list
 
@@ -1355,11 +1360,17 @@ question_list. Open REA itself with window_open("rea").
 
 ## read_note
 
-Read the full content of one specific vault note.
+Read the full content of one specific vault note, or one section of it.
 note_name: the vault-relative path (with or without .md), the exact file
 name stem, or a part of the stem that only one note has (case-insensitive).
 A part that several notes share returns invalid_input with `candidates`.
-Use only when you need the complete text of a known note.
+section: a heading's text (without the #, any case, accents optional);
+returns only that heading and what is under it, up to the next heading of
+the same or a higher level. A section no heading matches returns
+invalid_input with the note's `headings`; one several match, with `candidates`.
+outline=True: only the headings, each with its level and the size in
+characters of its section, to pick a section before reading; not with section.
+Use only when you need the text of a known note.
 For discovery or topic recall, use search_vault instead.
 
 **Access:** read
@@ -1367,6 +1378,8 @@ For discovery or topic recall, use search_vault instead.
 | Parameter | Type | Required | Default |
 |---|---|---|---|
 | `note_name` | string | yes |  |
+| `section` | string | no | `""` |
+| `outline` | boolean | no | `false` |
 
 ## recall_output
 
@@ -1725,20 +1738,26 @@ Use this when you know what a note is CALLED. search_vault is semantic and
 answers "what is about X"; it cannot reliably answer "open the note named X"
 — searching this vault for the exact title of a note written minutes earlier
 did not return it in the top 3. Results are ranked: exact stem, prefix,
-substring, then anywhere in the path.
+substring, then anywhere in the path; after the exact names, notes written
+by hand come before generated graph articles (paths under graphs/).
+limit defaults to 10; `truncated` is true when more notes matched: raise
+limit or narrow the query.
 
 **Access:** read
 
 | Parameter | Type | Required | Default |
 |---|---|---|---|
 | `query` | string | yes |  |
-| `limit` | integer | no | `30` |
+| `limit` | integer | no | `10` |
 
 ## vault_find_similar
 
 Find notes semantically similar to the given note. Useful before merging.
 
 note_name follows read_note: path, exact stem, or a part only one note has.
+snippet_chars caps each result's snippet (0 = the default, 800). The snippet
+is most of the answer: 38 results came to 40,773 characters with 800 and
+12,910 with 80. To spot duplicates, 80 tells the notes apart.
 
 **Access:** read
 
@@ -1747,6 +1766,7 @@ note_name follows read_note: path, exact stem, or a part only one note has.
 | `note_name` | string | yes |  |
 | `threshold` | number | no | `0.8` |
 | `limit` | integer | no | `5` |
+| `snippet_chars` | integer | no | `0` |
 
 ## vault_forget_note
 

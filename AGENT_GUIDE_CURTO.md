@@ -16,10 +16,15 @@ by default. Read the part you need when a tool surprises you.
    `starting`, wait a few seconds and call it again without warning anyone.
 3. `search_vault("<what the user just asked>")` before the first substantive
    answer. Cite the titles you used.
-4. Open processes come in the session brief (or, with the daemon on another
-   machine, from `process_list(status="active")`). When the request continues
-   one, `process_get(id)` before acting: resume from its steps and notes, not
-   from memory. The brief comes back after every context summary.
+4. Open processes come in the session brief, also with the daemon on another
+   machine; only when the brief says it could not reach the daemon, call
+   `process_list(status="active")`. When the request continues
+   one, `process_get(id, last_notes=5)` before acting: resume from its steps
+   and newest notes, not from memory (a process with 22 notes was 20,118
+   characters whole and 5,177 with `last_notes=5`, measured on 12/12/2026).
+   A known note's one part: `read_note(name, section=<heading>)`; its
+   headings and their sizes first: `read_note(name, outline=true)`. The brief
+   comes back after every context summary.
 
 ## While working
 
@@ -31,6 +36,7 @@ by default. Read the part you need when a tool surprises you.
 | Fix or workaround found | `write_note` to `Fixes` |
 | Research finished | `write_note` to `Reference` |
 | Follow-up on an existing topic | `vault_update_note`, never a duplicate note |
+| Before a new note, is there one like it? | `vault_find_similar` with `snippet_chars=80`: the snippet is most of the answer (38 results, 40,773 characters at the default 800, 12,910 at 80) |
 | Multi-step or multi-session task | `process_create`, then `process_update` (a short receipt; `process_update_full` returns the whole process) |
 | Large job (reindex, ingest, maintenance) | the `_bg` tool, then `task_status` |
 

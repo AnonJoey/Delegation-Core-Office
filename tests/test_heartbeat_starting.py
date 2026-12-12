@@ -59,3 +59,16 @@ def test_init_com_erro_nao_e_starting(tmp_path, monkeypatch):
     """Falha de BGE ou do indice e `degraded`, nao uma partida que nunca termina."""
     r = _bate(monkeypatch, tmp_path, _Vault(ja_ficou_pronto=False, init_error="dll bloqueada"))
     assert r["status"] == "degraded"
+
+
+def test_heartbeat_devolve_o_acento_sem_escape(tmp_path, monkeypatch):
+    """Nome de processo em portugues vinha como `execu\\u00e7\\u00e3o` (heartbeat do gss, 12/12/2026)."""
+    class _TrackerComAcento:
+        def summary(self):
+            return {"active": [{"name": "Plano de execução"}]}
+
+    monkeypatch.setattr(server, "_engine", _Engine(tmp_path))
+    monkeypatch.setattr(server, "_vault", _Vault(ja_ficou_pronto=True))
+    monkeypatch.setattr(server, "_tracker", _TrackerComAcento())
+    bruto = asyncio.run(server.heartbeat())
+    assert "execução" in bruto and "\\u00e7" not in bruto

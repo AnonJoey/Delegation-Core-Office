@@ -89,6 +89,24 @@ def _importar_o_pacote_inteiro():
             continue          # extra opcional ausente nao pode quebrar a suite
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _brief_sem_daemon_remoto():
+    """The SessionStart brief asks a daemon on another machine for its processes (12/12/2026).
+
+    Three tests run the hook without replacing CLAUDE_JSON_PATH: on a machine whose daemon runs on
+    another server, each one would send a real request to it in the middle of the suite. Off for the
+    whole session; the tests of the request turn it back on with monkeypatch.setenv.
+    """
+    import os
+    antigo = os.environ.get("DELEGATION_CORE_BRIEF_REMOTO")
+    os.environ["DELEGATION_CORE_BRIEF_REMOTO"] = "0"
+    yield
+    if antigo is None:
+        os.environ.pop("DELEGATION_CORE_BRIEF_REMOTO", None)
+    else:
+        os.environ["DELEGATION_CORE_BRIEF_REMOTO"] = antigo
+
+
 @pytest.fixture(autouse=True)
 def _sem_daemon_real(monkeypatch):
     """Nenhum teste fala com o daemon de verdade desta maquina (6.1.2).

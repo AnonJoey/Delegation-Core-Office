@@ -5,6 +5,7 @@
 
 | Variable | Read in | What it does |
 |---|---|---|
+| `DELEGATION_CORE_BRIEF_REMOTO` | `hooks/session_start_brief.py` | `0` stops the SessionStart brief from asking a daemon on another machine for its open processes (`/api/processes`); it then only says to call `process_list`. Any other value, or unset: it asks. The test suite sets `0`. |
 | `DELEGATION_CORE_COMPRESS_WORKERS` | `compressao/pool.py` | Worker processes for output compression, so it never holds the daemon's event loop. Default: half the CPUs, at most 4. `0` compresses in a thread of the daemon instead. |
 | `DELEGATION_CORE_GRAPH_REBUILD_MEMORY_LIMIT_MB` | `graph_hook_rebuild.py` | Memory cap, in MB, for the background graph rebuild started by the git post-commit hook (Linux and macOS). Unset: no cap. The rebuild always runs at lower priority. |
 | `DELEGATION_CORE_HOME` | `dag_runner.py` | Folder of the DAG run history (`dag_executions.db`) kept by `dag_run`. Default `~/.delegation_core`. The rest of the program's state always lives in `~/.delegation_core`. |

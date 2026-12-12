@@ -12,9 +12,47 @@ nome, sem caixa.
 from __future__ import annotations
 
 import os
+import re
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+
+
+_DATA_NO_NOME = re.compile(r"^\d{4}-\d{2}-\d{2}")
+_MARCA_DE_ATUALIZACAO = re.compile(r"^\*Updated (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\*$", re.M)
+
+
+def _nasceu_na_janela(p: Path, nome: str, st, desde: float) -> bool:
+    """A nota foi criada depois do corte, ou so mudou?
+
+    O Linux nao da a hora de criacao do arquivo, entao o sinal e o nome: o
+    write_note poe a data no comeco. Antes, `nome[:10] >= dia do corte` decidia
+    sozinho, e errava de dois jeitos (medido em 12/12/2026, standup de 30 h com
+    13 vault_update_note na janela e "modified" vazio):
+    - nota com a data do proprio dia do corte, criada antes da hora do corte e
+      atualizada depois, contava como criada;
+    - nome sem data ("transcript-35c094db.md") contava como criado, porque letra
+      vem depois de digito na comparacao de texto.
+    Agora: dia do nome depois do dia do corte, criada; antes, mudada; no mesmo
+    dia, mudada se tiver a marca "*Updated AAAA-MM-DD HH:MM*" do
+    vault_update_note dentro da janela. Nome sem data so conta como criado
+    quando o sistema da a hora de criacao.
+    """
+    nascida = getattr(st, "st_birthtime", None)
+    if nascida is not None:
+        return nascida >= desde
+    if not _DATA_NO_NOME.match(nome):
+        return False
+    dia_nome = nome[:10]
+    dia_corte = datetime.fromtimestamp(desde).strftime("%Y-%m-%d")
+    if dia_nome != dia_corte:
+        return dia_nome > dia_corte
+    corte = datetime.fromtimestamp(desde).strftime("%Y-%m-%d %H:%M")
+    try:
+        texto = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+    return not any(m >= corte for m in _MARCA_DE_ATUALIZACAO.findall(texto))
 
 
 def notas_recentes(cfg, desde: float, filtro: str = "", limite: int = 40) -> dict:
@@ -36,9 +74,7 @@ def notas_recentes(cfg, desde: float, filtro: str = "", limite: int = 40) -> dic
                 st = p.stat()
                 if st.st_mtime < desde:
                     continue
-                nascida = getattr(st, "st_birthtime", None)
-                hoje = datetime.fromtimestamp(desde).strftime("%Y-%m-%d")
-                nova = (nascida is not None and nascida >= desde) or a[:10] >= hoje
+                nova = _nasceu_na_janela(p, a, st, desde)
                 (criadas if nova else mudadas).append((st.st_mtime, rel))
     ordem = lambda xs: [r for _, r in sorted(xs, reverse=True)[:limite]]  # noqa: E731
     return {"created": ordem(criadas), "modified": ordem(mudadas),

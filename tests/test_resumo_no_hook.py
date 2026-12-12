@@ -23,6 +23,10 @@ def ambiente(tmp_path, monkeypatch):
     estado.write_text(json.dumps({"last_check": time.time() - 3600}))
     monkeypatch.setattr(hook, "CONFIG_PATH", cfg_arq)
     monkeypatch.setattr(hook, "STATE_PATH", estado)
+    # o ~/.claude.json da maquina dizia "daemon remoto" e o brief saia com o aviso; com ele trocado,
+    # o processes.json da maquina entrava no brief (12/12/2026)
+    monkeypatch.setattr(hook, "CLAUDE_JSON_PATH", estado.parent / "sem-claude.json")
+    monkeypatch.setattr(hook, "PROCESSOS_PATH", estado.parent / "sem-processos.json")  # e o registro da maquina
     monkeypatch.setattr(hook, "ATENCAO_PATH", tmp_path / "atencao.json")
     monkeypatch.setattr(hook, "_trigger_reindex", lambda: False)
     monkeypatch.setattr(hook, "_trigger_maintenance", lambda: False)
