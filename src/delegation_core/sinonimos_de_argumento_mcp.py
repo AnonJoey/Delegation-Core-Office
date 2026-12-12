@@ -7,9 +7,12 @@ nome que o agente tem na mao. As outras: `vault_update_note` com `path`, `title`
 e `vault_correct_note(note_name=...)`, que espera `note`. No livro de chamadas do servidor gss, de 07 a
 12/12, 8 `ValidationError` em 1.153 chamadas.
 
-A regra, por parametro canonico: so troca quando a ferramenta tem esse parametro, ele nao veio, veio
-exatamente um dos sinonimos, e o sinonimo nao e parametro da propria ferramenta. Qualquer outro caso
-segue para a validacao como veio, e o erro continua o mesmo de antes.
+A regra, por parametro canonico: so troca numa ferramenta de nota (`read_note` ou `vault_*`), quando
+ela tem esse parametro, ele nao veio, veio exatamente um dos sinonimos, e o sinonimo nao e parametro da
+propria ferramenta. Qualquer outro caso segue para a validacao como veio, e o erro continua o mesmo de
+antes. A primeira versao (12/12) valia para qualquer ferramenta com o parametro: em `process_update`,
+`process_update_full`, `local_task_submit` e `search_feedback` o `note` e texto livre, e um
+`process_update(..., name="x")`, que era recusado, gravaria "x" como nota do processo.
 """
 from __future__ import annotations
 
@@ -25,6 +28,11 @@ SINONIMOS: dict[str, tuple[str, ...]] = {
     "note": ("note_name", "path", "name"),
     "append_content": ("content", "append", "text"),
 }
+
+
+def e_ferramenta_de_nota(nome: str) -> bool:
+    """Ferramentas em que `note`, `note_name` e `append_content` falam de uma nota do vault."""
+    return nome == "read_note" or nome.startswith("vault_")
 
 
 def trocar(argumentos: dict, parametros: set[str]) -> dict:
@@ -46,7 +54,7 @@ class SinonimosDeArgumentoMiddleware(Middleware):
     async def on_call_tool(self, context, call_next):
         try:
             argumentos = getattr(context.message, "arguments", None)
-            if isinstance(argumentos, dict) and argumentos:
+            if isinstance(argumentos, dict) and argumentos and e_ferramenta_de_nota(context.message.name):
                 ferramenta = await context.fastmcp_context.fastmcp.get_tool(context.message.name)
                 esquema = getattr(ferramenta, "parameters", None) or {}
                 novos = trocar(argumentos, set((esquema.get("properties") or {}).keys()))

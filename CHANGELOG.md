@@ -46,6 +46,7 @@ This changelog is derived directly from the canonical versioning recorded across
   no longer escapes accented letters (only 3% smaller on the same process).
 
 ### Fixed
+- **The argument synonyms applied outside the note tools.** The middleware added in this release (`read_note(path=...)` becomes `note_name`) also turned `name`, `path` or `note_name` into `note` in any tool with a `note` parameter. In `process_update`, `process_update_full`, `local_task_submit` and `search_feedback` that `note` is free text: `process_update(..., name="x")`, which used to be refused, would have stored "x" as the process note. Only `read_note` and the `vault_*` tools rename arguments now; elsewhere the call goes to validation as it came. Port of delegation-core-agents #294.
 - **The note of an image with no EXIF and no date in its name gave the file's time as the image's date.** `ler_imagem` fell back to the mtime, which is when the file was copied or downloaded, and the note wrote `- Data: <time>` just like an EXIF date. `ler_imagem` now returns `data_origem` (`exif`, `nome` or `arquivo`) and the note marks the file one: `- Data: 2026-07-05T12:00 (do arquivo: a imagem nao tem EXIF nem data no nome)`. Notes already ingested do not change. Port of delegation-core-agents #293.
 
 - **`vault_find_notes` lists notes written by hand before generated graph articles.** After the exact names, every
