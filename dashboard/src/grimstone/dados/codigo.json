@@ -1469,11 +1469,11 @@
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1405,
+   "linhas": 1412,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1405
+    "autoral": 1412
    }
   },
   {
@@ -1783,12 +1783,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 87980,
-  "linhas_autorais": 41989,
+  "linhas": 87987,
+  "linhas_autorais": 41996,
   "modulos": 26,
   "testes": {
    "arquivos": 372,
-   "funcoes": 3642
+   "funcoes": 3643
   }
  },
  "versao": "0.17.0"
