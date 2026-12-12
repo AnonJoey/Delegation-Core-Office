@@ -29,6 +29,12 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **An unreadable `config.json` is no longer overwritten with defaults.** Reproduced on 12/12/2026: with broken JSON
+  or a file truncated into binary, the server start (`ensure_server_token()`) saved the defaults over it, with an empty
+  `vault_path` and a new token; the binary one did not even reach `config_history`. `load()` still returns the
+  defaults, but `save()` raises `ConfigIlegivel` while the unreadable file is in place, and says where the earlier
+  versions are.
+
 - **The `search_vault` snippet and the `vault_find_similar` query start at the note body, without the frontmatter.**
   The first chunk of a note in the index starts with its frontmatter: with `snippet_chars=60`, the four results of a
   search on a server on 12/12/2026 came back with only `---` and `title:`. On that vault (81,559 notes) the
