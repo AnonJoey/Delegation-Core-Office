@@ -56,6 +56,24 @@ def secao(texto: str, pedido: str) -> tuple[str | None, dict | None]:
         return None, {"motivo": "several headings match",
                       "candidatos": [("#" * t[1]) + " " + t[2] for t in escolhidos][:20]}
     linha, nivel, _ = escolhidos[0]
+    return _recorte(texto.splitlines(), todos, linha, nivel), None
+
+
+def _recorte(linhas: list[str], todos: list, linha: int, nivel: int) -> str:
+    """Do título na `linha` até o próximo título de nível igual ou maior."""
     fim = next((t[0] for t in todos if t[0] > linha and t[1] <= nivel), None)
+    return "\n".join(linhas[linha:fim]).rstrip() + "\n"
+
+
+def sumario(texto: str) -> dict:
+    """Os títulos com o tamanho de cada seção, para escolher a `section` sem ler a nota.
+
+    `chars` de um título é o tamanho exato do que `secao` devolve para ele (com os subtítulos);
+    `before_first_heading` é o que vem antes do primeiro título (frontmatter e abertura).
+    """
+    todos = titulos(texto)
     linhas = texto.splitlines()
-    return "\n".join(linhas[linha:fim]).rstrip() + "\n", None
+    antes = len("\n".join(linhas[:todos[0][0]])) if todos else len(texto)
+    return {"chars": len(texto), "before_first_heading": antes,
+            "headings": [{"level": n, "heading": h, "chars": len(_recorte(linhas, todos, i, n))}
+                         for i, n, h in todos][:200]}

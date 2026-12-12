@@ -651,7 +651,7 @@ def aferir_busca(amostras: int = 50, semente: int = 0, gravar: bool = False) -> 
 
 
 @mcp.tool()
-def read_note(note_name: str, section: str = "") -> str:
+def read_note(note_name: str, section: str = "", outline: bool = False) -> str:
     """
     Read the full content of one specific vault note, or one section of it.
     note_name: the vault-relative path (with or without .md), the exact file
@@ -661,6 +661,8 @@ def read_note(note_name: str, section: str = "") -> str:
     returns only that heading and what is under it, up to the next heading of
     the same or a higher level. A section no heading matches returns
     invalid_input with the note's `headings`; one several match, with `candidates`.
+    outline=True: only the headings, each with its level and the size in
+    characters of its section, to pick a section before reading; not with section.
     Use only when you need the text of a known note.
     For discovery or topic recall, use search_vault instead.
     """
@@ -672,6 +674,12 @@ def read_note(note_name: str, section: str = "") -> str:
         texto = alvo.read_text(encoding="utf-8")
     except OSError as e:
         return json.dumps(erros.falha(f"Could not read note: {e}"))
+    if outline:
+        if section.strip():
+            return json.dumps(erros.entrada_invalida("pass section or outline, not both"), ensure_ascii=False)
+        from .secao_da_nota import sumario
+        return json.dumps({"path": alvo.relative_to(_vault.cfg.vault).as_posix(), **sumario(texto)},
+                          ensure_ascii=False)
     if section.strip():
         from .secao_da_nota import secao
         trecho, motivo = secao(texto, section)
