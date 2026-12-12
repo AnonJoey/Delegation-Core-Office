@@ -50,8 +50,21 @@ async def _maior_atraso_do_laco(trabalho, k):
 
 def test_o_laco_de_eventos_nao_para_com_varias_chamadas_juntas(monkeypatch):
     """Na medicao M5, 8 chamadas por thread seguraram o laco por 1,4 s: o GIL e dos compressores."""
-    # aquece os workers antes de medir: a partida dos processos nao e o que se mede aqui
-    asyncio.run(pool.comprimir(LOG[:2000], "", "log", kompress=False))
+    # Aquece TODOS os workers antes de medir: a partida dos processos nao e o que se mede aqui. Uma
+    # chamada so subia um: o ProcessPoolExecutor sobe os workers sob demanda (Python 3.9+, fora do
+    # fork), e os outros partiam dentro da janela medida (no PC em 12/12/2026, com spawn e com
+    # forkserver: 1 de 4 vivo depois de uma chamada). n chamadas curtas juntas tambem nao bastam
+    # (2 de 4): um worker que ja terminou e reaproveitado antes de subir outro. Chamadas longas,
+    # repetidas ate todos estarem de pe.
+    async def aquecer():
+        await asyncio.gather(*[pool.comprimir(LOG, "", "log", kompress=False) for _ in range(pool.workers())])
+
+    for _ in range(5):
+        asyncio.run(aquecer())
+        vivos = len(pool._POOL._processes)
+        if vivos == pool.workers():
+            break
+    assert vivos == pool.workers(), f"o aquecimento subiu {vivos} de {pool.workers()} workers"
 
     async def com_pool():
         return await _maior_atraso_do_laco(lambda: pool.comprimir(LOG, "", "log", kompress=False), 6)
