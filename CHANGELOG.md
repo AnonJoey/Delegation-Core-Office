@@ -29,6 +29,11 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **Accents as characters in every JSON tool answer, in one middleware.** The earlier port fixed four tools one by
+  one; `write_note` still answered `padr\u00e3o`. The new middleware (`acento_sem_escape_mcp.py`, inside the typed-error
+  one) turns each `\uXXXX` of a non-ASCII character into the character, only in an answer that is a whole JSON document
+  (`read_note`'s raw text never changes), and returns the original if the JSON read back is not equal.
+
 - **An unreadable `config.json` is no longer overwritten with defaults.** Reproduced on 12/12/2026: with broken JSON
   or a file truncated into binary, the server start (`ensure_server_token()`) saved the defaults over it, with an empty
   `vault_path` and a new token; the binary one did not even reach `config_history`. `load()` still returns the
