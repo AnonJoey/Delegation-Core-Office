@@ -99,6 +99,7 @@ from fastmcp import FastMCP
 
 from .listas import separar
 from . import dispositivos
+from . import versao_em_execucao
 from . import graph_hook
 from . import capabilities as _capabilities
 from . import graphbridge
@@ -868,6 +869,7 @@ async def heartbeat(force: bool = False) -> str:
             and not getattr(_vault, "init_error", None)):
         return json.dumps({
             "status": "starting",
+            "version": versao_em_execucao.na_partida(),
             "timestamp": datetime.now().isoformat(),
             "engine_mode": cfg.engine_mode,
             "detail": "the embedding model and the index are still loading; search and "
@@ -912,6 +914,8 @@ async def heartbeat(force: bool = False) -> str:
         status = "degraded"
     return json.dumps({
         "status":      status,
+        # O commit que este processo carregou na partida, nao o do checkout agora.
+        "version":     versao_em_execucao.na_partida(),
         "index_recovery": pedido and {
             "motivo": pedido.get("motivo"), "pedido_em": pedido.get("pedido_em"),
             "quarentena": pedido.get("quarentena"),
@@ -3359,6 +3363,7 @@ def run_server(cfg: Config):
         sys.stderr.write("Run 'delegation-core setup' to configure.\n")
         sys.exit(1)
 
+    versao_em_execucao.fixar()
     _engine  = DelegationEngine(cfg)
     _vault   = VaultManager(cfg)
     _tracker = ProcessTracker(cfg.processes_path)
