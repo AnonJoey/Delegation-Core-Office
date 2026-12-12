@@ -13,6 +13,16 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **`delegation-core update` finds the source checkout on Windows.** Measured on 11/12/2026 on a Windows install of
+  0.17.0 (commit `b20570c`): `update --check` answered "This install has no recorded source directory"
+  (`cannot_locate_source`), but `direct_url.json` existed with
+  `{"url": "file:///C:/Users/<user>/Downloads/Delegation-Core-Office", "dir_info": {}}`. `source_root()` cut off the
+  `file://` prefix as text, which left `/C:/Users/...`, and `is_dir()` on that path is False. `source_root()` now
+  parses the URL with `urllib.parse.urlparse` and `urllib.request.url2pathname` (`Path.from_uri` only exists from
+  Python 3.13), which gives `C:\Users\...` and also decodes `%20`. The test built the URL as `f"file://{path}"`,
+  which on Windows is `file://C:\...`, a form pip never writes, so the Windows CI did not see the defect. The tests
+  now build it with `Path.as_uri()`, as pip does, and a new test covers a path with a space.
+
 - **A large transcript no longer starts over, and no longer holds the digest queue for hours.** Reported from a
   Mac running mlx_lm.server on 11/12/2026: the first transcript in the queue was 3,605 KB (the median of the 168
   pending was 39 KB), about 370 requests to the model before any summary is written. The server got stuck halfway,

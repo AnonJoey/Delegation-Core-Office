@@ -33,6 +33,8 @@ import logging
 import shutil
 import subprocess
 import sys
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from . import service
@@ -89,8 +91,27 @@ def source_root() -> Path | None:
     url = str(dados.get("url", ""))
     if not url.startswith("file://"):
         return None                      # installed from an index or a VCS URL
-    caminho = Path(url[len("file://"):])
-    return caminho if caminho.is_dir() else None
+    caminho = _file_url_to_path(url)
+    return caminho if caminho is not None and caminho.is_dir() else None
+
+
+def _file_url_to_path(url: str) -> Path | None:
+    """Turn a PEP 610 `file://` URL into a local path, on every OS.
+
+    pip writes the URL with `Path.as_uri()`, so on Windows it is
+    `file:///C:/Users/...`. Cutting off the `file://` prefix leaves
+    `/C:/Users/...`, which Windows does not resolve: measured on 11/12/2026,
+    `update --check` then reported `cannot_locate_source` for a checkout that
+    existed. `url2pathname` drops that leading slash and decodes `%20`.
+    `Path.from_uri` does the same, but it only exists from Python 3.13.
+    """
+    partes = urllib.parse.urlparse(url)
+    if partes.scheme != "file":
+        return None
+    caminho = urllib.request.url2pathname(partes.path)
+    if partes.netloc and partes.netloc.lower() != "localhost":
+        caminho = "//" + partes.netloc + caminho   # UNC share: file://server/share/...
+    return Path(caminho)
 
 
 def is_editable() -> bool:
