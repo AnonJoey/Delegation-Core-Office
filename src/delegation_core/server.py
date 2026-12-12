@@ -99,6 +99,7 @@ from fastmcp import FastMCP
 
 from .listas import separar
 from . import dispositivos
+from . import versao_em_execucao
 from . import graph_hook
 from . import capabilities as _capabilities
 from . import graphbridge
@@ -526,9 +527,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
         if filtros:
             empty["note"] = (f"Searched with {', '.join(filtros)}: drop or widen one of them to search more"
                              + (" (vault_stats() lists the clients in the index)" if client else "") + ".")
-        return json.dumps(empty)
+        return json.dumps(empty, ensure_ascii=False)
     if "error" in hits[0]:
-        return json.dumps(hits[0])
+        return json.dumps(hits[0], ensure_ascii=False)
     # fonte que sumiu do disco (arquivo ingerido apagado, nota que a nuvem
     # tirou) vai para o fim, marcada: o texto fica, mas nao passa na frente
     hits = fonte_ausente.presentes_primeiro(_vault.cfg.vault, hits)
@@ -550,7 +551,9 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     def _fechar(d: dict) -> str:
         if fatos_da_busca:
             d["facts"] = fatos_da_busca
-        return json.dumps(d)
+        # Acento como caractere, nao como \u00e9: no vault do gss os escapes
+        # inflavam 5,3% os 800 primeiros caracteres das notas (12/12/2026).
+        return json.dumps(d, ensure_ascii=False)
 
     snippet_len = snippet_chars or (300 if _engine.cfg.is_cpu_budget else 800)
     combined = "\n\n".join(f"[{h['title']}]\n{h['snippet'][:snippet_len]}" for h in hits[:5])
@@ -648,13 +651,19 @@ def aferir_busca(amostras: int = 50, semente: int = 0, gravar: bool = False) -> 
 
 
 @mcp.tool()
-def read_note(note_name: str) -> str:
+def read_note(note_name: str, section: str = "", outline: bool = False) -> str:
     """
-    Read the full content of one specific vault note.
+    Read the full content of one specific vault note, or one section of it.
     note_name: the vault-relative path (with or without .md), the exact file
     name stem, or a part of the stem that only one note has (case-insensitive).
     A part that several notes share returns invalid_input with `candidates`.
-    Use only when you need the complete text of a known note.
+    section: a heading's text (without the #, any case, accents optional);
+    returns only that heading and what is under it, up to the next heading of
+    the same or a higher level. A section no heading matches returns
+    invalid_input with the note's `headings`; one several match, with `candidates`.
+    outline=True: only the headings, each with its level and the size in
+    characters of its section, to pick a section before reading; not with section.
+    Use only when you need the text of a known note.
     For discovery or topic recall, use search_vault instead.
     """
     from .nome_de_nota import resolver_unica
@@ -665,6 +674,21 @@ def read_note(note_name: str) -> str:
         texto = alvo.read_text(encoding="utf-8")
     except OSError as e:
         return json.dumps(erros.falha(f"Could not read note: {e}"))
+    if outline:
+        if section.strip():
+            return json.dumps(erros.entrada_invalida("pass section or outline, not both"), ensure_ascii=False)
+        from .secao_da_nota import sumario
+        return json.dumps({"path": alvo.relative_to(_vault.cfg.vault).as_posix(), **sumario(texto)},
+                          ensure_ascii=False)
+    if section.strip():
+        from .secao_da_nota import secao
+        trecho, motivo = secao(texto, section)
+        if motivo is not None:
+            extra = ({"headings": motivo["titulos"]} if "titulos" in motivo
+                     else {"candidates": motivo["candidatos"]})
+            return json.dumps(erros.entrada_invalida(
+                f"section {section!r}: {motivo['motivo']} in {alvo.name}", **extra), ensure_ascii=False)
+        texto = trecho
     try:
         sonho_vault.abriu(_vault.cfg, alvo.relative_to(_vault.cfg.vault).as_posix())
         envelhecimento_vault.registrar_leituras(_vault.cfg, [alvo.relative_to(_vault.cfg.vault).as_posix()])
@@ -868,12 +892,13 @@ async def heartbeat(force: bool = False) -> str:
             and not getattr(_vault, "init_error", None)):
         return json.dumps({
             "status": "starting",
+            "version": versao_em_execucao.na_partida(),
             "timestamp": datetime.now().isoformat(),
             "engine_mode": cfg.engine_mode,
             "detail": "the embedding model and the index are still loading; search and "
                       "the vault tools answer once that finishes, usually under a minute. "
                       "Call heartbeat again.",
-        })
+        }, ensure_ascii=False)
     # In agent mode there is no local model, so llama being "offline" is the
     # expected healthy state. In hybrid mode llama is started on demand for
     # big/bulk tasks, so "not running yet" is also healthy — only pure local
@@ -912,6 +937,8 @@ async def heartbeat(force: bool = False) -> str:
         status = "degraded"
     return json.dumps({
         "status":      status,
+        # O commit que este processo carregou na partida, nao o do checkout agora.
+        "version":     versao_em_execucao.na_partida(),
         "index_recovery": pedido and {
             "motivo": pedido.get("motivo"), "pedido_em": pedido.get("pedido_em"),
             "quarentena": pedido.get("quarentena"),
@@ -956,7 +983,7 @@ async def heartbeat(force: bool = False) -> str:
             "web_search_enabled": cfg.web_search_enabled,
             "hybrid_local_min_chars": cfg.hybrid_local_min_chars,
         },
-    })
+    }, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -1214,17 +1241,23 @@ def vault_list_notes(folder: str, limit: int = 20) -> str:
 
 
 @mcp.tool()
-def vault_find_notes(query: str, limit: int = 30) -> str:
+def vault_find_notes(query: str, limit: int = 10) -> str:
     """Find notes by literal title or path match — no embeddings, no threshold.
 
     Use this when you know what a note is CALLED. search_vault is semantic and
     answers "what is about X"; it cannot reliably answer "open the note named X"
     — searching this vault for the exact title of a note written minutes earlier
     did not return it in the top 3. Results are ranked: exact stem, prefix,
-    substring, then anywhere in the path.
+    substring, then anywhere in the path; after the exact names, notes written
+    by hand come before generated graph articles (paths under graphs/).
+    limit defaults to 10; `truncated` is true when more notes matched: raise
+    limit or narrow the query.
     """
-    results = _vault.find_notes(query, limit=max(1, limit))  # abaixo de 1 vira 1, como em vault_list_notes
-    return json.dumps({"query": query, "count": len(results), "results": results})
+    # O padrao era 30, e nada dizia se havia mais: quem sabe o nome quer as primeiras.
+    n = max(1, int(limit))  # abaixo de 1 vira 1, como em vault_list_notes
+    results = _vault.find_notes(query, limit=n + 1)
+    return json.dumps({"query": query, "count": min(len(results), n), "truncated": len(results) > n,
+                       "results": results[:n]}, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -1345,17 +1378,24 @@ def vault_inbox_status() -> str:
 
 
 @mcp.tool()
-def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5) -> str:
+def vault_find_similar(note_name: str, threshold: float = 0.80, limit: int = 5, snippet_chars: int = 0) -> str:
     """Find notes semantically similar to the given note. Useful before merging.
 
     note_name follows read_note: path, exact stem, or a part only one note has.
+    snippet_chars caps each result's snippet (0 = the default, 800). The snippet
+    is most of the answer: 38 results came to 40,773 characters with 800 and
+    12,910 with 80. To spot duplicates, 80 tells the notes apart.
     """
-    results = _vault.find_similar(note_name, threshold=threshold, limit=max(1, min(int(limit), 50)))
+    # Medido em 12/12/2026 nas respostas reais de uma sessao do PC: 4 chamadas, media de 24.945
+    # caracteres, e o trecho era 823 dos cerca de 1.070 de cada item.
+    trecho = int(snippet_chars) if int(snippet_chars) > 0 else 800
+    results = _vault.find_similar(note_name, threshold=threshold, limit=max(1, min(int(limit), 50)),
+                                  snippet_chars=trecho)
     if results and "error" in results[0]:
         # O erro no topo, tipado: dentro de `similar` ele passava por resultado vazio.
         e = results[0]
         return json.dumps(e if "error_type" in e else erros.falha(e["error"]), ensure_ascii=False)
-    return json.dumps({"source_note": note_name, "threshold": threshold, "similar": results})
+    return json.dumps({"source_note": note_name, "threshold": threshold, "similar": results}, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -2603,7 +2643,7 @@ def process_create(name: str, description: str = "", steps: str = "",
 @mcp.tool()
 def process_list(status: str = "active", query: str = "") -> str:
     """List tracked processes. status: active|paused|done|cancelled|all (case does not matter)."""
-    status = (status or "active").strip().lower()
+    status = _status_de_processo(status or "active")
     if status != "all" and status not in _STATUS_DE_PROCESSO:
         # Um status que o registro nao conhece filtrava tudo e respondia count 0, igual a
         # "nao ha processo aberto": process_list(status="Active") no daemon, 09/12/2026.
@@ -2655,8 +2695,25 @@ def process_update_full(process_id: str, note: str = "", step_done: int = -1, st
     return json.dumps(_atualizar_processo(process_id, note, step_done, status, evidence, blocked_by))
 
 
+#: Status que os agentes mandam no lugar dos validos. Nos transcritos do PC (12/12/2026), `completed` foi
+#: recusado 4 vezes e `blocked` 2. So os sem ambiguidade viram status; `blocked` nao e status (o bloqueio
+#: e o `blocked_by`), e o erro diz o que usar.
+_SINONIMOS_DE_STATUS = {"completed": "done", "complete": "done", "finished": "done", "closed": "done",
+                        "canceled": "cancelled", "in_progress": "active", "on_hold": "paused"}
+
+
+def _status_de_processo(status: str) -> str:
+    s = (status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return _SINONIMOS_DE_STATUS.get(s, s)
+
+
 def _atualizar_processo(process_id: str, note: str, step_done: int, status: str,
                         evidence: str, blocked_by: str | None) -> dict:
+    status = _status_de_processo(status)
+    if status == "blocked":
+        return erros.entrada_invalida(
+            "status 'blocked' does not exist: pass blocked_by=<process ids> for what it waits on, "
+            "and status='paused' to stop work on it")
     if status not in {"", "active", "paused", "done", "cancelled"}:
         return erros.entrada_invalida(f"Invalid status '{status}'. Valid: active, paused, done, cancelled")
     proc = _tracker.update(process_id=process_id, note=note, step_done=step_done, status=status,
@@ -2693,12 +2750,25 @@ def process_watchdog(stale_days: float = 7.0) -> str:
 
 
 @mcp.tool()
-def process_get(process_id: str) -> str:
-    """Get full details of a tracked process including all steps, notes, and history."""
+def process_get(process_id: str, last_notes: int = 0) -> str:
+    """Get full details of a tracked process including all steps, notes, and history.
+
+    last_notes > 0 keeps only the newest N notes and N evidence items, and adds
+    notes_total / evidence_total: enough to resume work without reading a
+    month of notes. 0 (the default) returns everything.
+    """
     proc = _tracker.get(process_id)
     if proc is None:
         return json.dumps(erros.nao_encontrado(f"Process not found: {process_id}"))
-    return json.dumps(proc)
+    if last_notes > 0:
+        proc = dict(proc)  # hoje o get ja le do disco a cada chamada; a copia e para um tracker com cache
+        for chave in ("notes", "evidence"):
+            itens = proc.get(chave) or []
+            if len(itens) > last_notes:
+                proc[f"{chave}_total"] = len(itens)
+                proc[chave] = itens[-last_notes:]
+    # Sem ensure_ascii: cada letra acentuada virava "\\u00e7" (6 caracteres) nas notas em portugues.
+    return json.dumps(proc, ensure_ascii=False)
 
 
 # ── memoria: hash, esquecer, corrigir, propor (memoria.py) ────────────────────
@@ -3346,6 +3416,7 @@ def run_server(cfg: Config):
         sys.stderr.write("Run 'delegation-core setup' to configure.\n")
         sys.exit(1)
 
+    versao_em_execucao.fixar()
     _engine  = DelegationEngine(cfg)
     _vault   = VaultManager(cfg)
     _tracker = ProcessTracker(cfg.processes_path)
@@ -3403,6 +3474,12 @@ def run_server(cfg: Config):
     # Por dentro do livro-caixa (o primeiro adicionado e o de fora), para ele ja ver o erro tipado.
     from .erro_tipado_mcp import ErroTipadoMiddleware as _ErroTipadoMiddleware
     mcp.add_middleware(_ErroTipadoMiddleware())
+    # Inside the typed-error one: every JSON answer carries accents as characters (see the module).
+    from .acento_sem_escape_mcp import AcentoSemEscapeMiddleware as _AcentoSemEscapeMiddleware
+    mcp.add_middleware(_AcentoSemEscapeMiddleware())
+    # Before scope and policy, so both see the right name: `read_note(path=...)` becomes note_name (see the module).
+    from .sinonimos_de_argumento_mcp import SinonimosDeArgumentoMiddleware as _SinonimosDeArgumentoMiddleware
+    mcp.add_middleware(_SinonimosDeArgumentoMiddleware())
 
     # Wired here rather than at module import so that importing server.py — which
     # the tests and the capability registry both do — never has the side effect of

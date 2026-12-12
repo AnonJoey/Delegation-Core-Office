@@ -60,6 +60,32 @@ def test_find_similar_limita(monkeypatch, pedido, esperado):
     assert visto["find_similar"][1]["limit"] == esperado
 
 
+@pytest.mark.parametrize("pedido, esperado", [(None, 800), (0, 800), (-5, 800), (80, 80)])
+def test_find_similar_passa_o_tamanho_do_trecho(monkeypatch, pedido, esperado):
+    """O trecho era sempre de 800 caracteres: 38 vizinhas davam 40.773 caracteres (12/12/2026)."""
+    visto = _captura(monkeypatch, find_similar=[])
+    args = {} if pedido is None else {"snippet_chars": pedido}
+    server.vault_find_similar("nota", **args)
+    assert visto["find_similar"][1]["snippet_chars"] == esperado
+
+
+def test_find_similar_pede_a_busca_com_o_trecho_dito(tmp_path):
+    from delegation_core.vault import VaultManager
+    nota = tmp_path / "Fixes" / "a.md"
+    nota.parent.mkdir()
+    nota.write_text("texto da nota", encoding="utf-8")
+    pedidos = []
+
+    def busca(q, limit, snippet_chars=800):
+        pedidos.append(snippet_chars)
+        return [{"path": "Fixes/b.md", "similarity": 0.9, "snippet": "x" * snippet_chars}]
+    falso = SimpleNamespace(_ensure_ready=lambda: None, collection=object(), cfg=SimpleNamespace(vault=tmp_path),
+                            find_notes_by_stem=lambda nome: [nota], search=busca)
+    assert len(VaultManager.find_similar(falso, "a", limit=5, snippet_chars=80)[0]["snippet"]) == 80
+    VaultManager.find_similar(falso, "a", limit=5)
+    assert pedidos == [80, 800]
+
+
 @pytest.mark.parametrize("pedido, esperado", [(-1, 0), (0, 0), (7, 7)])
 def test_health_detail_aceita_zero_e_recusa_negativo(monkeypatch, pedido, esperado):
     visto = _captura(monkeypatch, health_detail={"limit": 0})
@@ -89,5 +115,5 @@ def test_find_similar_nao_passa_do_limit_quando_a_propria_nota_nao_vem(tmp_path)
     nota.write_text("texto da nota", encoding="utf-8")
     hits = [{"path": f"Fixes/outra{i}.md", "similarity": 0.9} for i in range(6)]
     falso = SimpleNamespace(_ensure_ready=lambda: None, collection=object(), cfg=SimpleNamespace(vault=tmp_path),
-                            find_notes_by_stem=lambda nome: [nota], search=lambda q, limit: hits[:limit])
+                            find_notes_by_stem=lambda nome: [nota], search=lambda q, limit, **k: hits[:limit])
     assert len(VaultManager.find_similar(falso, "a", limit=5)) == 5

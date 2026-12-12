@@ -11,7 +11,123 @@ This changelog is derived directly from the canonical versioning recorded across
 
 - **The project now has a license: Apache License 2.0.** The README pointed to a `LICENSE` file that did not exist, so nobody outside could legally use the code. `LICENSE` is the official text and `NOTICE` names the four projects code was taken from. Apache-2.0 is the license of three of them (Graphify, Headroom, RTK) and accepts the MIT code of the fourth (ai-memory); it also carries the NOTICE mechanism two of them already require. The package metadata declares it (`license = "Apache-2.0"`), which raises the build requirement to setuptools 77.
 
+### Added
+- **`vault_find_similar(snippet_chars=...)`.** Each neighbour came with an 800-character snippet, and the snippets were most of the answer: in the real calls of one session on 12/12/2026, 4 calls averaged 24,945 characters; recomputed on those answers, 38 neighbours came to 40,773 characters at 800, 21,505 at 300 and 12,910 at 80. `snippet_chars` now caps the snippet (0, the default, stays 800, as in `search_vault`), and the short guide says 80 is enough to spot a duplicate. Port of delegation-core-agents #296.
+
+- **`read_note(path=...)` and the other swapped argument names of the note tools now go through.** In the session
+  transcripts of one PC (51 sessions, counted on 2026-12-12), 17 calls were refused for an argument name, each with a
+  validation error and a round trip; 8 were `read_note(path=...)`, because `path` is the field `search_vault` returns.
+  The new `sinonimos_de_argumento_mcp.py` middleware turns `path`, `note`, `name` or `title` into `note_name`,
+  `note_name`, `path` or `name` into `note`, and `content`, `append` or `text` into `append_content`: only when the
+  tool has the right name, it was not sent, exactly one synonym was, and the synonym is not a parameter of that tool.
+  Anything else reaches validation as it came.
+- **With the daemon on another machine, the SessionStart brief lists its open processes.** It only said "call
+  `process_list`", one more call in every session and after every context summary. The hook asks `/api/processes`
+  through the MCP port, with the `Authorization` of the MCP entry in `~/.claude.json`, 1.5 s timeout; measured from
+  a PC to a server over the tailnet on 12/12/2026: 84 ms and 640 characters, with 2 active and 21 paused processes.
+  Any failure falls back to the old notice. `DELEGATION_CORE_BRIEF_REMOTO=0` turns it off, and the suite runs so.
+  Port of fork PR 288.
+- **`read_note(note_name, outline=True)` returns only the headings, with the size of each section.** To pick a
+  `section` without reading the note: until now the only way was to ask for a section that does not exist and read
+  the headings in the error, which the call book also counted as an error. Each heading carries its level and the
+  exact size of what `section` returns for it; `before_first_heading` gives the frontmatter and opening. Refused
+  together with `section`. Port of fork PR 287.
+- **`read_note(note_name, section=...)` returns one section of the note, by heading.** On a server's call book (7 days
+  to 12/12/2026), `read_note` returned 7,570 characters per call on average, up to 39,395, always the whole note. The
+  section runs from the heading to the next one of the same or a higher level; case and accents do not matter, an
+  exact title wins over a partial one; a part of several returns `candidates`, none returns `headings`. A comment inside
+  a code block is not a heading. New module `secao_da_nota.py`.
+- **`heartbeat` says which code the daemon loaded: `version`, with the package version, the short commit, the branch
+  and whether the install is editable.** The commit is read once at startup (`run_server`) and kept, so a checkout
+  changed without a restart, or a restart that failed, does not mislead a deploy check. It also comes in the
+  `starting` answer. New module `versao_em_execucao.py`.
+- **`process_get(process_id, last_notes=N)` returns only the newest N notes and N evidence items**, plus
+  `notes_total` and `evidence_total`. Measured on 12/12/2026 on a server's `processes.json`: a process with 22 notes
+  came back at 20,118 characters; with `last_notes=5`, 5,177. The default (0) still returns everything. The output
+  no longer escapes accented letters (only 3% smaller on the same process).
+
 ### Fixed
+- **The remote session brief no longer follows redirects.** The request to `/api/processes` carries the `Authorization` header of the MCP entry in `~/.claude.json`, and `urllib` forwards that header to the host a 3xx points to: measured on 12/12/2026 with Python 3.14.8, a 302 to another host delivered the token there. The daemon does not redirect, so a leak needed a configured host that redirects elsewhere. Every 3xx is now an error, and the brief falls back to the notice to call `process_list`. Port of delegation-core-agents #295.
+- **The argument synonyms applied outside the note tools.** The middleware added in this release (`read_note(path=...)` becomes `note_name`) also turned `name`, `path` or `note_name` into `note` in any tool with a `note` parameter. In `process_update`, `process_update_full`, `local_task_submit` and `search_feedback` that `note` is free text: `process_update(..., name="x")`, which used to be refused, would have stored "x" as the process note. Only `read_note` and the `vault_*` tools rename arguments now; elsewhere the call goes to validation as it came. Port of delegation-core-agents #294.
+- **The note of an image with no EXIF and no date in its name gave the file's time as the image's date.** `ler_imagem` fell back to the mtime, which is when the file was copied or downloaded, and the note wrote `- Data: <time>` just like an EXIF date. `ler_imagem` now returns `data_origem` (`exif`, `nome` or `arquivo`) and the note marks the file one: `- Data: 2026-07-05T12:00 (do arquivo: a imagem nao tem EXIF nem data no nome)`. Notes already ingested do not change. Port of delegation-core-agents #293.
+
+- **`vault_find_notes` lists notes written by hand before generated graph articles.** After the exact names, every
+  note written by hand comes before every generated article (`notes.classificar_caminho`), whatever their ranks;
+  `match_rank` does not change. Measured on 2026-12-12 on a server vault where 78,055 of 81,560 files are generated,
+  with the 44 distinct queries agents had sent (session transcripts of one PC): 5 left hand-written notes out of the
+  first 10, 33 in all. "ClickUp" matched 14 notes and the first came 11th; "migra" matched 20 and the first came
+  397th. With the new default of 10 results, they did not show. With this order, none is left out. An exact name
+  stays on top even when it is a generated article.
+- **`process_update(status="completed")` marks the process done.** In the session transcripts of one PC (2026-12-12),
+  `completed` was refused 4 times and `blocked` twice. `completed`, `complete`, `finished` and `closed` become `done`;
+  `canceled`, `cancelled`; `in_progress`, `active`; `on_hold`, `paused` (case-insensitive; hyphen and space count as
+  `_`), also in the `process_list` filter. `blocked` is still refused, because blocking is `blocked_by`, and the error
+  now says so and points to `paused`.
+
+- **`write_note(folder="Decisoes")` writes to `Decisions`.** Refused twice in the same transcripts.
+  `resolve_vault_folder`, already case-insensitive, accepts the Portuguese name of the default folders (singular or
+  plural, with or without accents), only when no configured folder has the given name and the default one is
+  configured.
+
+- **Search snippets keep the text of a chunk that starts with an update separator.** `sem_frontmatter` removed the
+  block between the first and second `---` of every chunk; in a chunk from the middle of a note that starts with the
+  `---` that `vault_update_note` puts before each update, that block is text. It is now removed only when every line
+  looks like frontmatter (a key, a list item, an indented continuation or a comment). Measured on the gss server
+  index on 2026-12-12: 83,595 of 138,462 chunks start with `---`, and 10 of them held conversation text in the
+  block, each checked by hand.
+
+- **Vault configured through a symbolic link: a note asked for by path.** `resolve_in_vault` returns the resolved
+  path, and the callers of `resolver_unica` call `relative_to` against the configured root. With the vault behind a
+  link, `vault_update_note` by path returned an error, `read_note(outline=True)` too, and a plain `read_note` stopped
+  recording the read (the error was swallowed). `resolver_unica` now returns the path under the configured root.
+
+- **`vault_find_notes` returns 10 notes by default and says when more matched (`truncated`).** The default was 30
+  and the answer did not say whether the cut left notes out. `truncated` is the name `vault_list_notes` uses; the
+  dashboard keeps 30. Port of fork PR 288.
+
+- **Three SessionStart hook tests depended on the machine.** They ran the hook with the real `~/.claude.json` and
+  `processes.json`: on a PC whose daemon runs on another server, two `test_atencao.py` tests failed on master.
+
+- **Accents as characters in every JSON tool answer, in one middleware.** The earlier port fixed four tools one by
+  one; `write_note` still answered `padr\u00e3o`. The new middleware (`acento_sem_escape_mcp.py`, inside the typed-error
+  one) turns each `\uXXXX` of a non-ASCII character into the character, only in an answer that is a whole JSON document
+  (`read_note`'s raw text never changes), and returns the original if the JSON read back is not equal.
+
+- **An unreadable `config.json` is no longer overwritten with defaults.** Reproduced on 12/12/2026: with broken JSON
+  or a file truncated into binary, the server start (`ensure_server_token()`) saved the defaults over it, with an empty
+  `vault_path` and a new token; the binary one did not even reach `config_history`. `load()` still returns the
+  defaults, but `save()` raises `ConfigIlegivel` while the unreadable file is in place, and says where the earlier
+  versions are.
+
+- **The `search_vault` snippet and the `vault_find_similar` query start at the note body, without the frontmatter.**
+  The first chunk of a note in the index starts with its frontmatter: with `snippet_chars=60`, the four results of a
+  search on a server on 12/12/2026 came back with only `---` and `title:`. On that vault (81,559 notes) the
+  frontmatter takes 149 of the first 800 characters on average. `vault_find_similar` searched with the note's first
+  1000 characters, and on one note from 12/12 the frontmatter was 449 of them. New `sem_frontmatter()` in
+  `cabeca_da_nota.py`.
+- **`search_vault`, `vault_find_similar`, `vault_find_notes` and `heartbeat` return accented letters as characters,
+  not as `\u00e9`.** On the first 800 characters of the notes of the same vault, the escapes added 5.3%.
+- **`standup` lists a note updated on the cutoff day under `modified` again.** Without a file creation time (Linux),
+  the file name decided alone: a note named with the cutoff day's date, updated after the cutoff hour, and a name
+  with no date at all went to `created`. Measured on 12/12/2026: `standup(hours=30)` with 13 `vault_update_note`
+  calls in the window returned an empty `modified`. On the cutoff day, the `*Updated YYYY-MM-DD HH:MM*` mark that
+  `vault_update_note` writes now decides.
+- **`vault_find_notes` ranks a match at the start of a word before one in the middle of a word, inside each rank.**
+  "GSS" returned 40 generated graph articles ("settingsstore" has "gss" inside) before the notes named "GSS em
+  11-12". `match_rank` keeps its four values. The name search moved out of `vault.py` (which would pass its size
+  ceiling) to `nome_de_nota.achar_por_nome`.
+
+### Fixed
+
+- **`delegation-core update` finds the source checkout on Windows.** Measured on 11/12/2026 on a Windows install of
+  0.17.0 (commit `b20570c`): `update --check` answered "This install has no recorded source directory"
+  (`cannot_locate_source`), but `direct_url.json` existed with
+  `{"url": "file:///C:/Users/<user>/Downloads/Delegation-Core-Office", "dir_info": {}}`. `source_root()` cut off the
+  `file://` prefix as text, which left `/C:/Users/...`, and `is_dir()` on that path is False. `source_root()` now
+  parses the URL with `urllib.parse.urlparse` and `urllib.request.url2pathname` (`Path.from_uri` only exists from
+  Python 3.13), which gives `C:\Users\...` and also decodes `%20`. The test built the URL as `f"file://{path}"`,
+  which on Windows is `file://C:\...`, a form pip never writes, so the Windows CI did not see the defect. The tests
+  now build it with `Path.as_uri()`, as pip does, and a new test covers a path with a space.
 
 - **A large transcript no longer starts over, and no longer holds the digest queue for hours.** Reported from a
   Mac running mlx_lm.server on 11/12/2026: the first transcript in the queue was 3,605 KB (the median of the 168

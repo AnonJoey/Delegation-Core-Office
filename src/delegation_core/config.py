@@ -128,6 +128,18 @@ def guardar_revisao_anterior(arquivo: Path, novo_texto: str) -> Path | None:
     return destino
 
 
+class ConfigIlegivel(RuntimeError):
+    """O config.json existe e nao leu: gravar agora poria o padrao por cima dele.
+
+    Medido em 12/12/2026: com um config.json de JSON quebrado, ou truncado em
+    binario, o `load()` devolve o padrao e a partida do servidor chama
+    `ensure_server_token()`, que gera um token e grava. O arquivo virava o
+    padrao (vault_path vazio, token novo, todo cliente sem acesso); o de JSON
+    quebrado sobrava no config_history, o binario se perdia, porque o historico
+    le texto.
+    """
+
+
 @dataclass
 class Config:
     # ── vault ────────────────────────────────────────────────────────────────
@@ -837,7 +849,12 @@ class Config:
                     cfg.search_threshold = profile_for(cfg.bge_model).get("search_threshold", 0.50)
                 return cfg
             except Exception as e:
-                logger.error("Could not load %s: %s (using defaults)", CONFIG_FILE, e)
+                logger.error("Could not load %s: %s (using defaults; save() refuses until it is fixed)",
+                             CONFIG_FILE, e)
+                cfg = cls()
+                # Atributo fora dos campos: asdict() nao o grava, e so o save() o le.
+                cfg._ilegivel = f"{type(e).__name__}: {e}"
+                return cfg
         return cls()
 
     def save(self):
@@ -862,6 +879,12 @@ class Config:
         default. chmod is a no-op for this purpose on Windows, where the user
         profile directory is what actually restricts access.
         """
+        motivo = getattr(self, "_ilegivel", "")
+        if motivo and CONFIG_FILE.exists():
+            raise ConfigIlegivel(
+                f"{CONFIG_FILE} could not be read ({motivo}); saving now would replace it "
+                f"with defaults. Fix the file, or move it aside and run setup again. "
+                f"Earlier versions: {CONFIG_DIR / 'config_history'}")
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         dados = json.dumps(asdict(self), indent=2)
         try:

@@ -92,6 +92,10 @@ def _rodar(hook, tmp_path, monkeypatch, capsys, itens, gerado_em=None, estado=No
     at = tmp_path / "atencao.json"
     at.write_text(json.dumps({"gerado_em": time.time() if gerado_em is None else gerado_em, "itens": itens}))
     monkeypatch.setattr(hook, "STATE_PATH", st)
+    # o ~/.claude.json da maquina dizia "daemon remoto" e o brief saia com o aviso; com ele trocado,
+    # o processes.json da maquina entrava no brief (12/12/2026)
+    monkeypatch.setattr(hook, "CLAUDE_JSON_PATH", st.parent / "sem-claude.json")
+    monkeypatch.setattr(hook, "PROCESSOS_PATH", st.parent / "sem-processos.json")  # e o registro da maquina
     monkeypatch.setattr(hook, "CONFIG_PATH", cfg)
     monkeypatch.setattr(hook, "ATENCAO_PATH", at)
     monkeypatch.setattr(hook, "_trigger_reindex", lambda: False)
