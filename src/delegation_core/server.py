@@ -2693,12 +2693,25 @@ def process_watchdog(stale_days: float = 7.0) -> str:
 
 
 @mcp.tool()
-def process_get(process_id: str) -> str:
-    """Get full details of a tracked process including all steps, notes, and history."""
+def process_get(process_id: str, last_notes: int = 0) -> str:
+    """Get full details of a tracked process including all steps, notes, and history.
+
+    last_notes > 0 keeps only the newest N notes and N evidence items, and adds
+    notes_total / evidence_total: enough to resume work without reading a
+    month of notes. 0 (the default) returns everything.
+    """
     proc = _tracker.get(process_id)
     if proc is None:
         return json.dumps(erros.nao_encontrado(f"Process not found: {process_id}"))
-    return json.dumps(proc)
+    if last_notes > 0:
+        proc = dict(proc)  # hoje o get ja le do disco a cada chamada; a copia e para um tracker com cache
+        for chave in ("notes", "evidence"):
+            itens = proc.get(chave) or []
+            if len(itens) > last_notes:
+                proc[f"{chave}_total"] = len(itens)
+                proc[chave] = itens[-last_notes:]
+    # Sem ensure_ascii: cada letra acentuada virava "\\u00e7" (6 caracteres) nas notas em portugues.
+    return json.dumps(proc, ensure_ascii=False)
 
 
 # ── memoria: hash, esquecer, corrigir, propor (memoria.py) ────────────────────
