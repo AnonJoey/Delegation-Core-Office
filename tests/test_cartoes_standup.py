@@ -94,3 +94,27 @@ def test_cartao_usa_a_busca_hibrida_quando_o_search_vault_usaria(monkeypatch):
                         lambda v, q, lim, esc, sn, pasta: chamadas.append(q) or [{"path": "Fixes/h.md"}])
     monkeypatch.setattr(server, "_default_scope", lambda: "notes")
     assert server._buscar_cartao({"query": "porta"}) == ["Fixes/h.md"] and chamadas == ["porta"]
+
+
+def test_standup_separa_criada_de_atualizada_sem_hora_de_criacao(tmp_path):
+    """Medido em 12/12/2026: standup de 30 h com 13 vault_update_note na janela e
+    "modified" vazio. Sem hora de criacao (Linux), o nome decidia sozinho: nota com
+    a data do dia do corte e nome sem data caiam em "created"."""
+    from datetime import datetime
+    desde = datetime(2030, 1, 10, 9, 0).timestamp()  # hora local, sem relogio
+    sem_nascimento = SimpleNamespace(st_mtime=desde + 3600)
+    casos = {
+        "2030-01-10-atualizada.md": ("x\n\n---\n*Updated 2030-01-10 10:00*\n\ny", False),
+        "2030-01-10-marca-velha.md": ("x\n\n---\n*Updated 2030-01-10 08:59*\n\ny", True),
+        "2030-01-10-nova.md": ("x", True),
+        "2030-01-11-depois.md": ("x", True),
+        "2030-01-09-antes.md": ("x\n\n---\n*Updated 2030-01-10 10:00*\n\ny", False),
+        "transcript-35c094db.md": ("x", False),
+    }
+    for nome, (texto, nova) in casos.items():
+        p = tmp_path / nome
+        p.write_text(texto)
+        assert standup._nasceu_na_janela(p, nome, sem_nascimento, desde) is nova, nome
+    com_nascimento = SimpleNamespace(st_mtime=desde + 3600, st_birthtime=desde - 60)
+    p = tmp_path / "2030-01-11-depois.md"
+    assert standup._nasceu_na_janela(p, p.name, com_nascimento, desde) is False
