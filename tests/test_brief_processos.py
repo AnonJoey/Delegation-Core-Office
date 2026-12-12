@@ -218,6 +218,47 @@ def test_desligado_pela_variavel_nao_pede_nada(hook, tmp_path, capsys, monkeypat
     assert pedidos == [] and "process registry is not on this machine" in out
 
 
+def test_redirecionamento_nao_leva_o_token_a_outro_host(hook, tmp_path, capsys, monkeypatch):
+    """O urllib repassa o Authorization ao host do redirecionamento (medido em 12/12/2026): o brief
+    recusa o 3xx, o outro host nao recebe pedido nenhum e a secao volta ao aviso."""
+    import http.server
+    import threading
+
+    recebidos = []
+
+    class Outro(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            recebidos.append(self.headers.get("Authorization"))
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+            self.wfile.write(json.dumps({"processes": [_proc("proc_outro1", "do outro host")]}).encode())
+
+        def log_message(self, *a):
+            pass
+
+    outro = http.server.HTTPServer(("127.0.0.1", 0), Outro)
+
+    class Redireciona(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{outro.server_address[1]}{self.path}")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    primeiro = http.server.HTTPServer(("127.0.0.1", 0), Redireciona)
+    for s in (outro, primeiro):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setenv("DELEGATION_CORE_BRIEF_REMOTO", "1")
+        monkeypatch.setattr(hook, "_daemon_remoto", lambda: "100.0.0.9")
+        out = _rodar(hook, tmp_path, capsys, monkeypatch, claude_json=_cj(primeiro.server_address[1]))
+    finally:
+        primeiro.shutdown(); outro.shutdown()
+    assert recebidos == []
+    assert "process registry is not on this machine" in out and "proc_outro1" not in out
+
+
 def test_a_suite_roda_com_o_pedido_desligado():
     import os
     assert os.environ.get("DELEGATION_CORE_BRIEF_REMOTO") == "0"

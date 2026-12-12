@@ -279,6 +279,18 @@ def _daemon_remoto() -> str:
     return "" if host in _HOSTS_LOCAIS else host
 
 
+class _SemRedirecionar(urllib.request.HTTPRedirectHandler):
+    """Recusa todo redirecionamento: o pedido leva o `Authorization` do MCP, e o urllib o repassa ao host
+    para onde a resposta mandar (medido em 12/12/2026 no Python 3.14.8: um 302 para outro host recebeu
+    o cabecalho). O daemon nao redireciona; um 3xx vira erro, e o brief volta ao aviso antigo."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_ABRIR = urllib.request.build_opener(_SemRedirecionar).open
+
+
 def _processos_do_daemon(status: str):
     """Os processos de um status no daemon remoto, por `/api/processes` na porta do MCP; None se nao der.
 
@@ -301,7 +313,7 @@ def _processos_do_daemon(status: str):
         if u.scheme not in ("http", "https") or not u.netloc:
             return None
         pedido = urllib.request.Request(f"{u.scheme}://{u.netloc}/api/processes?status={status}", headers=cabecalhos)
-        with urllib.request.urlopen(pedido, timeout=REMOTO_PRAZO) as r:
+        with _ABRIR(pedido, timeout=REMOTO_PRAZO) as r:
             dados = json.loads(r.read().decode("utf-8"))
     except Exception:
         return None
