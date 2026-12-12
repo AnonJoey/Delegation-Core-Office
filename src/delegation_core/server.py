@@ -3436,6 +3436,9 @@ def run_server(cfg: Config):
     # Por dentro do livro-caixa (o primeiro adicionado e o de fora), para ele ja ver o erro tipado.
     from .erro_tipado_mcp import ErroTipadoMiddleware as _ErroTipadoMiddleware
     mcp.add_middleware(_ErroTipadoMiddleware())
+    # Inside the typed-error one: every JSON answer carries accents as characters (see the module).
+    from .acento_sem_escape_mcp import AcentoSemEscapeMiddleware as _AcentoSemEscapeMiddleware
+    mcp.add_middleware(_AcentoSemEscapeMiddleware())
 
     # Wired here rather than at module import so that importing server.py — which
     # the tests and the capability registry both do — never has the side effect of
