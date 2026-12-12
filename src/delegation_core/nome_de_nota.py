@@ -64,9 +64,18 @@ def achar_por_nome(vault, query: str, limit: int = 30) -> list[dict]:
     graph articles ("settingsstore" has "gss" inside) before the notes
     named "GSS em 11-12" (12/12/2026). match_rank keeps its four values.
 
+    After the exact names, every note written by hand comes before every
+    generated graph article (`notes.classificar_caminho`), whatever their
+    ranks. 12/12/2026, on a server vault where 78.055 of 81.560 files are
+    generated: of the 44 queries agents had sent, 5 left hand-written notes
+    out of the first 10 (33 in all); "ClickUp" matched 14 notes and the first
+    came 11th, "migra" matched 20 and the first came 397th. With this order,
+    none. An exact name stays on top even when generated; none of the 44 was one.
+
     Saiu do `vault.py` em 12/12/2026, quando o desempate por comeco de palavra
     passava o teto de tamanho dele (`test_notes_module.py`).
     """
+    from .notes import classificar_caminho
     q = (query or "").strip().lower()
     if not q:
         return []
@@ -92,7 +101,7 @@ def achar_por_nome(vault, query: str, limit: int = 30) -> list[dict]:
             meio = 0
             if rank >= 2 and no_comeco is not None:
                 meio = 0 if no_comeco(stem if rank == 2 else rel.lower()) else 1
-            scored.append((rank, meio, len(stem), rel, f))
-    scored.sort(key=lambda t: (t[0], t[1], t[2], t[3]))
-    return [dict(vault._note_row(f), match_rank=rank)
-            for rank, _, _, _, f in scored[:limit]]
+            gerado = rank > 0 and classificar_caminho(rel)[0] == "generated"
+            scored.append((rank > 0, gerado, rank, meio, len(stem), rel, f))
+    scored.sort(key=lambda t: t[:6])
+    return [dict(vault._note_row(t[6]), match_rank=t[2]) for t in scored[:limit]]
