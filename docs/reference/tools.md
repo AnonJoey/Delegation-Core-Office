@@ -1755,6 +1755,9 @@ limit or narrow the query.
 Find notes semantically similar to the given note. Useful before merging.
 
 note_name follows read_note: path, exact stem, or a part only one note has.
+snippet_chars caps each result's snippet (0 = the default, 800). The snippet
+is most of the answer: 38 results came to 40,773 characters with 800 and
+12,910 with 80. To spot duplicates, 80 tells the notes apart.
 
 **Access:** read
 
@@ -1763,6 +1766,7 @@ note_name follows read_note: path, exact stem, or a part only one note has.
 | `note_name` | string | yes |  |
 | `threshold` | number | no | `0.8` |
 | `limit` | integer | no | `5` |
+| `snippet_chars` | integer | no | `0` |
 
 ## vault_forget_note
 
