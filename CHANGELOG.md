@@ -13,6 +13,11 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Added
 
+- **`read_note(note_name, outline=True)` returns only the headings, with the size of each section.** To pick a
+  `section` without reading the note: until now the only way was to ask for a section that does not exist and read
+  the headings in the error, which the call book also counted as an error. Each heading carries its level and the
+  exact size of what `section` returns for it; `before_first_heading` gives the frontmatter and opening. Refused
+  together with `section`. Port of fork PR 287.
 - **`read_note(note_name, section=...)` returns one section of the note, by heading.** On a server's call book (7 days
   to 12/12/2026), `read_note` returned 7,570 characters per call on average, up to 39,395, always the whole note. The
   section runs from the heading to the next one of the same or a higher level; case and accents do not matter, an

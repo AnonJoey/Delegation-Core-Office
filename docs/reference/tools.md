@@ -1368,6 +1368,8 @@ section: a heading's text (without the #, any case, accents optional);
 returns only that heading and what is under it, up to the next heading of
 the same or a higher level. A section no heading matches returns
 invalid_input with the note's `headings`; one several match, with `candidates`.
+outline=True: only the headings, each with its level and the size in
+characters of its section, to pick a section before reading; not with section.
 Use only when you need the text of a known note.
 For discovery or topic recall, use search_vault instead.
 
@@ -1377,6 +1379,7 @@ For discovery or topic recall, use search_vault instead.
 |---|---|---|---|
 | `note_name` | string | yes |  |
 | `section` | string | no | `""` |
+| `outline` | boolean | no | `false` |
 
 ## recall_output
 
