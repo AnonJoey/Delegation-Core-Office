@@ -1241,7 +1241,7 @@ def vault_list_notes(folder: str, limit: int = 20) -> str:
 
 
 @mcp.tool()
-def vault_find_notes(query: str, limit: int = 30) -> str:
+def vault_find_notes(query: str, limit: int = 10) -> str:
     """Find notes by literal title or path match — no embeddings, no threshold.
 
     Use this when you know what a note is CALLED. search_vault is semantic and
@@ -1249,9 +1249,14 @@ def vault_find_notes(query: str, limit: int = 30) -> str:
     — searching this vault for the exact title of a note written minutes earlier
     did not return it in the top 3. Results are ranked: exact stem, prefix,
     substring, then anywhere in the path.
+    limit defaults to 10; `truncated` is true when more notes matched: raise
+    limit or narrow the query.
     """
-    results = _vault.find_notes(query, limit=max(1, limit))  # abaixo de 1 vira 1, como em vault_list_notes
-    return json.dumps({"query": query, "count": len(results), "results": results}, ensure_ascii=False)
+    # O padrao era 30, e nada dizia se havia mais: quem sabe o nome quer as primeiras.
+    n = max(1, int(limit))  # abaixo de 1 vira 1, como em vault_list_notes
+    results = _vault.find_notes(query, limit=n + 1)
+    return json.dumps({"query": query, "count": min(len(results), n), "truncated": len(results) > n,
+                       "results": results[:n]}, ensure_ascii=False)
 
 
 @mcp.tool()
