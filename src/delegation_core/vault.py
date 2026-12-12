@@ -29,7 +29,6 @@ v0.12 improvements:
 """
 
 import logging
-import os
 import contextvars
 import threading
 from datetime import datetime

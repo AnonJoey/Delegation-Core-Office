@@ -1195,11 +1195,16 @@ parent: id of a parent process. blocked_by: comma-separated ids it waits on.
 
 Get full details of a tracked process including all steps, notes, and history.
 
+last_notes > 0 keeps only the newest N notes and N evidence items, and adds
+notes_total / evidence_total: enough to resume work without reading a
+month of notes. 0 (the default) returns everything.
+
 **Access:** read
 
 | Parameter | Type | Required | Default |
 |---|---|---|---|
 | `process_id` | string | yes |  |
+| `last_notes` | integer | no | `0` |
 
 ## process_list
 
