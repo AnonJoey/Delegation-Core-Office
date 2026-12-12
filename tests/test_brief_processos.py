@@ -148,3 +148,76 @@ def test_a_secao_nao_tem_travessao(hook, tmp_path, capsys, monkeypatch):
         _proc("proc_aaaaaa", "a", passos=(("x",), ("y",))), _proc("proc_pausa1", "p", status="paused")])
     secao = out.split("## Open processes", 1)[1]
     assert chr(0x2014) not in secao and chr(0x2013) not in secao
+
+
+# ── daemon em outra maquina: a lista vem dele (12/12/2026) ────────────────────
+
+_REMOTO = {"mcpServers": {"delegation-core": {"type": "http", "url": "http://127.0.0.1:{porta}/mcp",
+                                              "headers": {"Authorization": "Bearer segredo-de-teste"}}}}
+
+
+@pytest.fixture
+def daemon_falso():
+    """Um /api/processes de verdade, em 127.0.0.1, que so responde com o token certo."""
+    import http.server
+    import threading
+
+    pedidos = []
+    processos = {"active": [_proc("proc_remoto1", "do servidor", passos=(("a",), ("b",)))],
+                 "paused": [_proc("proc_pausa1", "parado", status="paused")]}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            pedidos.append((self.path, self.headers.get("Authorization")))
+            if self.headers.get("Authorization") != "Bearer segredo-de-teste":
+                self.send_response(401); self.end_headers(); return
+            status = self.path.split("status=")[-1]
+            corpo = json.dumps({"count": 1, "processes": processos.get(status, [])}).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+            self.wfile.write(corpo)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv.server_address[1], pedidos
+    srv.shutdown()
+
+
+def _cj(porta, token="Bearer segredo-de-teste"):
+    cj = json.loads(json.dumps(_REMOTO).replace("{porta}", str(porta)))
+    cj["mcpServers"]["delegation-core"]["headers"]["Authorization"] = token
+    return cj
+
+
+def test_daemon_remoto_lista_os_processos_dele(hook, tmp_path, capsys, monkeypatch, daemon_falso):
+    porta, pedidos = daemon_falso
+    monkeypatch.setenv("DELEGATION_CORE_BRIEF_REMOTO", "1")
+    monkeypatch.setattr(hook, "_daemon_remoto", lambda: "100.0.0.9")   # 127.0.0.1 conta como local
+    out = _rodar(hook, tmp_path, capsys, monkeypatch, processos=[_proc("proc_velho1", "velho")],
+                 claude_json=_cj(porta))
+    assert "proc_remoto1" in out and "next: b" in out and "1 paused" in out
+    assert "proc_velho1" not in out and "process registry is not on this machine" not in out
+    assert [p for p, _ in pedidos] == ["/api/processes?status=active", "/api/processes?status=paused"]
+
+
+def test_token_recusado_volta_ao_aviso(hook, tmp_path, capsys, monkeypatch, daemon_falso):
+    porta, _ = daemon_falso
+    monkeypatch.setenv("DELEGATION_CORE_BRIEF_REMOTO", "1")
+    monkeypatch.setattr(hook, "_daemon_remoto", lambda: "100.0.0.9")
+    out = _rodar(hook, tmp_path, capsys, monkeypatch, claude_json=_cj(porta, token="Bearer errado"))
+    assert "process registry is not on this machine" in out and "proc_remoto1" not in out
+
+
+def test_desligado_pela_variavel_nao_pede_nada(hook, tmp_path, capsys, monkeypatch, daemon_falso):
+    porta, pedidos = daemon_falso
+    monkeypatch.setenv("DELEGATION_CORE_BRIEF_REMOTO", "0")
+    monkeypatch.setattr(hook, "_daemon_remoto", lambda: "100.0.0.9")
+    out = _rodar(hook, tmp_path, capsys, monkeypatch, claude_json=_cj(porta))
+    assert pedidos == [] and "process registry is not on this machine" in out
+
+
+def test_a_suite_roda_com_o_pedido_desligado():
+    import os
+    assert os.environ.get("DELEGATION_CORE_BRIEF_REMOTO") == "0"

@@ -42,8 +42,10 @@ registers in ~/.claude/settings.json.
 """
 
 import json
+import os
 import platform
 import subprocess
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -77,6 +79,9 @@ CLAUDE_JSON_PATH = Path.home() / ".claude.json"
 PROCESSOS_MAX = 8
 PROCESSO_TEXTO_MAX = 100
 _HOSTS_LOCAIS = {"", "127.0.0.1", "localhost", "::1"}
+#: Prazo de cada pedido ao daemon remoto. Pela tailnet, /api/processes respondeu em 108 ms (12/12/2026);
+#: com o servidor fora do ar, o brief atrasa no maximo isto e cai no aviso antigo.
+REMOTO_PRAZO = 1.5
 
 
 def _detached_popen_kwargs() -> dict:
@@ -274,6 +279,36 @@ def _daemon_remoto() -> str:
     return "" if host in _HOSTS_LOCAIS else host
 
 
+def _processos_do_daemon(status: str):
+    """Os processos de um status no daemon remoto, por `/api/processes` na porta do MCP; None se nao der.
+
+    Usa o `Authorization` da entrada do MCP no ~/.claude.json, o mesmo segredo que guarda o MCP. Qualquer
+    falha (fora do ar, token recusado, resposta estranha) devolve None, e o brief volta ao aviso antigo.
+    `DELEGATION_CORE_BRIEF_REMOTO=0` desliga o pedido: a suite liga isso para nenhum teste chamar o daemon
+    de verdade pelo ~/.claude.json da maquina.
+    """
+    if os.environ.get("DELEGATION_CORE_BRIEF_REMOTO", "1") == "0":
+        return None
+    cj = _load_json(CLAUDE_JSON_PATH)
+    servidores = cj.get("mcpServers") if isinstance(cj, dict) else None
+    entrada = servidores.get("delegation-core") if isinstance(servidores, dict) else None
+    if not isinstance(entrada, dict):
+        return None
+    cabecalhos = {str(k): str(v) for k, v in (entrada.get("headers") or {}).items()
+                  if str(k).lower() == "authorization"}
+    try:
+        u = urlsplit(str(entrada.get("url") or ""))
+        if u.scheme not in ("http", "https") or not u.netloc:
+            return None
+        pedido = urllib.request.Request(f"{u.scheme}://{u.netloc}/api/processes?status={status}", headers=cabecalhos)
+        with urllib.request.urlopen(pedido, timeout=REMOTO_PRAZO) as r:
+            dados = json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None
+    lista = dados.get("processes") if isinstance(dados, dict) else None
+    return [p for p in lista if isinstance(p, dict)] if isinstance(lista, list) else None
+
+
 def _curto(texto, limite: int = PROCESSO_TEXTO_MAX) -> str:
     texto = " ".join(str(texto or "").split())
     return texto if len(texto) <= limite else texto[: limite - 3].rstrip() + "..."
@@ -291,19 +326,26 @@ def _processos_abertos() -> list[str]:
     """
     remoto = _daemon_remoto()
     if remoto:
-        return [
-            "## Open processes (delegation-core)",
-            "",
-            f"The daemon runs on {remoto}, so its process registry is not on this machine. "
-            'Call `process_list(status="active")` before resuming earlier work.',
-        ]
-    try:
-        dados = json.loads(PROCESSOS_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    if not isinstance(dados, list):
-        return []
-    processos = [p for p in dados if isinstance(p, dict)]
+        # O registro fica no daemon: pede a lista a ele, pela rota do painel na porta do MCP. Antes so havia
+        # o aviso para chamar process_list, uma chamada a mais em toda sessao e depois de todo resumo.
+        processos = _processos_do_daemon("active")
+        if processos is None:
+            return [
+                "## Open processes (delegation-core)",
+                "",
+                f"The daemon runs on {remoto}, so its process registry is not on this machine. "
+                'Call `process_list(status="active")` before resuming earlier work.',
+            ]
+        if processos:
+            processos += _processos_do_daemon("paused") or []
+    else:
+        try:
+            dados = json.loads(PROCESSOS_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(dados, list):
+            return []
+        processos = [p for p in dados if isinstance(p, dict)]
     ativos = [p for p in processos if p.get("status") == "active"]
     if not ativos:
         return []

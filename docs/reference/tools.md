@@ -1739,13 +1739,15 @@ answers "what is about X"; it cannot reliably answer "open the note named X"
 — searching this vault for the exact title of a note written minutes earlier
 did not return it in the top 3. Results are ranked: exact stem, prefix,
 substring, then anywhere in the path.
+limit defaults to 10; `truncated` is true when more notes matched: raise
+limit or narrow the query.
 
 **Access:** read
 
 | Parameter | Type | Required | Default |
 |---|---|---|---|
 | `query` | string | yes |  |
-| `limit` | integer | no | `30` |
+| `limit` | integer | no | `10` |
 
 ## vault_find_similar
 

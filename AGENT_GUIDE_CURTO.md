@@ -16,8 +16,9 @@ by default. Read the part you need when a tool surprises you.
    `starting`, wait a few seconds and call it again without warning anyone.
 3. `search_vault("<what the user just asked>")` before the first substantive
    answer. Cite the titles you used.
-4. Open processes come in the session brief (or, with the daemon on another
-   machine, from `process_list(status="active")`). When the request continues
+4. Open processes come in the session brief, also with the daemon on another
+   machine; only when the brief says it could not reach the daemon, call
+   `process_list(status="active")`. When the request continues
    one, `process_get(id, last_notes=5)` before acting: resume from its steps
    and newest notes, not from memory (a process with 22 notes was 20,118
    characters whole and 5,177 with `last_notes=5`, measured on 12/12/2026).
