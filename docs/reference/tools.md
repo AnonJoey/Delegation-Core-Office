@@ -1360,11 +1360,15 @@ question_list. Open REA itself with window_open("rea").
 
 ## read_note
 
-Read the full content of one specific vault note.
+Read the full content of one specific vault note, or one section of it.
 note_name: the vault-relative path (with or without .md), the exact file
 name stem, or a part of the stem that only one note has (case-insensitive).
 A part that several notes share returns invalid_input with `candidates`.
-Use only when you need the complete text of a known note.
+section: a heading's text (without the #, any case, accents optional);
+returns only that heading and what is under it, up to the next heading of
+the same or a higher level. A section no heading matches returns
+invalid_input with the note's `headings`; one several match, with `candidates`.
+Use only when you need the text of a known note.
 For discovery or topic recall, use search_vault instead.
 
 **Access:** read
@@ -1372,6 +1376,7 @@ For discovery or topic recall, use search_vault instead.
 | Parameter | Type | Required | Default |
 |---|---|---|---|
 | `note_name` | string | yes |  |
+| `section` | string | no | `""` |
 
 ## recall_output
 

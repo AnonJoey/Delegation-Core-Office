@@ -1134,7 +1134,7 @@
    "arquivo": "server.py",
    "classe": "leitura",
    "nome": "read_note",
-   "resumo": "Read the full content of one specific vault note."
+   "resumo": "Read the full content of one specific vault note, or one section of it."
   },
   {
    "arquivo": "server.py",
@@ -1427,13 +1427,13 @@
  ],
  "modulos": [
   {
-   "arquivos": 130,
+   "arquivos": 131,
    "caminho": "",
-   "linhas": 34154,
+   "linhas": 34218,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 34154
+    "autoral": 34218
    }
   },
   {
@@ -1776,19 +1776,19 @@
   }
  ],
  "totais": {
-  "arquivos": 358,
+  "arquivos": 359,
   "ferramentas": 128,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 87663,
-  "linhas_autorais": 41672,
+  "linhas": 87727,
+  "linhas_autorais": 41736,
   "modulos": 26,
   "testes": {
-   "arquivos": 368,
-   "funcoes": 3588
+   "arquivos": 369,
+   "funcoes": 3600
   }
  },
  "versao": "0.17.0"

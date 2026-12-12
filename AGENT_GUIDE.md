@@ -78,9 +78,12 @@ not raw documents. Token cost is flat regardless of vault size.
 
 ---
 
-### `read_note(note_name)`
+### `read_note(note_name, section="")`
 Read a specific note by filename stem. Accepts partial, case-insensitive matches.  
-Returns raw markdown. Use when you need the full content of one known note.
+Returns raw markdown. Use when you need the full content of one known note.  
+`section` returns only one heading and what is under it, up to the next heading of the same or a higher
+level. It matches the heading's text without case or accents; an exact title wins over a partial one.
+No match returns `invalid_input` with the note's `headings`; several, with `candidates`.
 
 ```json
 → "---\ntitle: Q3 Infrastructure Decision\ndate: 2026-05-14\n---\n\n..."

@@ -13,6 +13,11 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Added
 
+- **`read_note(note_name, section=...)` returns one section of the note, by heading.** On a server's call book (7 days
+  to 12/12/2026), `read_note` returned 7,570 characters per call on average, up to 39,395, always the whole note. The
+  section runs from the heading to the next one of the same or a higher level; case and accents do not matter, an
+  exact title wins over a partial one; a part of several returns `candidates`, none returns `headings`. A comment inside
+  a code block is not a heading. New module `secao_da_nota.py`.
 - **`heartbeat` says which code the daemon loaded: `version`, with the package version, the short commit, the branch
   and whether the install is editable.** The commit is read once at startup (`run_server`) and kept, so a checkout
   changed without a restart, or a restart that failed, does not mislead a deploy check. It also comes in the
