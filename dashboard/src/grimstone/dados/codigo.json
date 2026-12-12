@@ -1427,13 +1427,13 @@
  ],
  "modulos": [
   {
-   "arquivos": 132,
+   "arquivos": 133,
    "caminho": "",
-   "linhas": 34331,
+   "linhas": 34383,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 34331
+    "autoral": 34383
    }
   },
   {
@@ -1776,19 +1776,19 @@
   }
  ],
  "totais": {
-  "arquivos": 360,
+  "arquivos": 361,
   "ferramentas": 128,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 87879,
-  "linhas_autorais": 41888,
+  "linhas": 87931,
+  "linhas_autorais": 41940,
   "modulos": 26,
   "testes": {
-   "arquivos": 371,
-   "funcoes": 3623
+   "arquivos": 372,
+   "funcoes": 3629
   }
  },
  "versao": "0.17.0"
