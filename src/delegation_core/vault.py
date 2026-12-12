@@ -59,6 +59,7 @@ logger = logging.getLogger("vault")
 # continue valendo — ha teste que falha se alguma sumir.
 from . import notes
 from .contagem_vault import contagens
+from .cabeca_da_nota import sem_frontmatter
 from .notes import (  # noqa: F401
     _CHUNK_SUFFIX_RE,
     _CODE_SPAN_RE,
@@ -490,7 +491,9 @@ class VaultManager:
                     # results needs to see that six of them are another client's
                     # before it can know a filter was called for.
                     "client":     meta.get("client", ""),
-                    "snippet":    doc[:max(snippet_chars, 0)],
+                    # O primeiro pedaco de uma nota comeca pelo frontmatter, que o
+                    # chamador ja tem em title, path e client: o trecho e o corpo.
+                    "snippet":    sem_frontmatter(doc)[:max(snippet_chars, 0)],
                     "similarity": effective_sim,
                 })
 
@@ -1428,7 +1431,10 @@ class VaultManager:
         except Exception as e:
             return [{"error": f"Could not read note: {note_name} — {e}"}]
         source_path = f.relative_to(self.cfg.vault).as_posix()
-        hits = self.search(source_content[:1000], limit=limit + 1)
+        # A consulta e o comeco do CORPO: com o frontmatter, metade dos 1000
+        # caracteres era title, date, written_by e aliases, iguais em toda nota
+        # gerada pelo mesmo agente, e as "parecidas" saiam parecidas no cabecalho.
+        hits = self.search(sem_frontmatter(source_content)[:1000], limit=limit + 1)
         return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold][:limit]
 
     def update_note(self, note_name: str, append_content: str) -> dict:
