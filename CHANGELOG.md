@@ -24,6 +24,14 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **The `search_vault` snippet and the `vault_find_similar` query start at the note body, without the frontmatter.**
+  The first chunk of a note in the index starts with its frontmatter: with `snippet_chars=60`, the four results of a
+  search on a server on 12/12/2026 came back with only `---` and `title:`. On that vault (81,559 notes) the
+  frontmatter takes 149 of the first 800 characters on average. `vault_find_similar` searched with the note's first
+  1000 characters, and on one note from 12/12 the frontmatter was 449 of them. New `sem_frontmatter()` in
+  `cabeca_da_nota.py`.
+- **`search_vault`, `vault_find_similar`, `vault_find_notes` and `heartbeat` return accented letters as characters,
+  not as `\u00e9`.** On the first 800 characters of the notes of the same vault, the escapes added 5.3%.
 - **`standup` lists a note updated on the cutoff day under `modified` again.** Without a file creation time (Linux),
   the file name decided alone: a note named with the cutoff day's date, updated after the cutoff hour, and a name
   with no date at all went to `created`. Measured on 12/12/2026: `standup(hours=30)` with 13 `vault_update_note`
