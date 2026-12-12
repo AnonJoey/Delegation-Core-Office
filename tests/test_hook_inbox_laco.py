@@ -68,6 +68,10 @@ def cenario(hook, tmp_path, monkeypatch):
     cfg.write_text(json.dumps({"vault_path": str(vault),
                                "vault_folders": ["Reference"]}), encoding="utf-8")
     monkeypatch.setattr(hook, "STATE_PATH", estado)
+    # o ~/.claude.json da maquina dizia "daemon remoto" e o brief saia com o aviso; com ele trocado,
+    # o processes.json da maquina entrava no brief (12/12/2026)
+    monkeypatch.setattr(hook, "CLAUDE_JSON_PATH", estado.parent / "sem-claude.json")
+    monkeypatch.setattr(hook, "PROCESSOS_PATH", estado.parent / "sem-processos.json")  # e o registro da maquina
     monkeypatch.setattr(hook, "CONFIG_PATH", cfg)
     monkeypatch.setattr(hook, "_trigger_reindex", lambda: False)
 

@@ -55,3 +55,32 @@ def test_os_dois_erros_saem_tipados(proc, ferramenta):
     f = getattr(server, ferramenta)
     assert json.loads(f(proc["id"], status="feito"))["error_type"] == "invalid_input"
     assert json.loads(f("nao-existe", note="x"))["error_type"] == "not_found"
+
+
+# ── status com outro nome (12/12/2026) ───────────────────────────────────────
+# Nos transcritos do PC, `completed` foi recusado 4 vezes e `blocked` 2.
+
+@pytest.mark.parametrize("dito, esperado", [
+    ("completed", "done"), ("Completed", "done"), ("finished", "done"), ("closed", "done"),
+    ("canceled", "cancelled"), ("on hold", "paused"), ("Done ", "done"),
+])
+def test_status_com_outro_nome_vira_o_valido(proc, dito, esperado):
+    r = json.loads(server.process_update(proc["id"], status=dito, evidence="commit abc"))
+    assert r["status"] == esperado
+
+
+def test_in_progress_reativa(proc):
+    server.process_update(proc["id"], status="paused")
+    assert json.loads(server.process_update(proc["id"], status="in-progress"))["status"] == "active"
+
+
+def test_blocked_e_recusado_e_o_erro_diz_o_que_usar(proc):
+    r = json.loads(server.process_update(proc["id"], status="blocked"))
+    assert r["error_type"] == "invalid_input" and "blocked_by" in r["error"] and "paused" in r["error"]
+    assert json.loads(server.process_update(proc["id"]))["status"] == "active"
+
+
+def test_process_list_aceita_o_mesmo_nome(proc):
+    server.process_update(proc["id"], status="done", evidence="commit abc")
+    r = json.loads(server.process_list(status="completed"))
+    assert r["status_filter"] == "done" and [p["id"] for p in r["processes"]] == [proc["id"]]

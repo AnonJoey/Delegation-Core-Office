@@ -29,7 +29,6 @@ v0.12 improvements:
 """
 
 import logging
-import os
 import contextvars
 import threading
 from datetime import datetime
@@ -60,6 +59,7 @@ logger = logging.getLogger("vault")
 # continue valendo — ha teste que falha se alguma sumir.
 from . import notes
 from .contagem_vault import contagens
+from .cabeca_da_nota import sem_frontmatter
 from .notes import (  # noqa: F401
     _CHUNK_SUFFIX_RE,
     _CODE_SPAN_RE,
@@ -491,7 +491,9 @@ class VaultManager:
                     # results needs to see that six of them are another client's
                     # before it can know a filter was called for.
                     "client":     meta.get("client", ""),
-                    "snippet":    doc[:max(snippet_chars, 0)],
+                    # O primeiro pedaco de uma nota comeca pelo frontmatter, que o
+                    # chamador ja tem em title, path e client: o trecho e o corpo.
+                    "snippet":    sem_frontmatter(doc)[:max(snippet_chars, 0)],
                     "similarity": effective_sim,
                 })
 
@@ -1275,41 +1277,9 @@ class VaultManager:
                 "notes": [self._note_row(f) for f in page]}
 
     def find_notes(self, query: str, limit: int = 30) -> list[dict]:
-        """Literal title/path search — no embeddings, no similarity threshold.
-
-        search() is semantic and answers "what is about X". It cannot reliably
-        answer "open the note called X": searching this vault for the exact
-        title of a note written minutes earlier did not return it in the top 3,
-        and a one-word title matched at 0.57 against a 0.55 cutoff. Exact recall
-        needs literal matching, so this walks filenames instead.
-
-        Ranked: exact stem, then prefix, then substring in the stem, then
-        anywhere in the path.
-        """
-        q = (query or "").strip().lower()
-        if not q:
-            return []
-        scored, corte = [], len(str(self.cfg.vault).rstrip("/\\")) + 1  # por fatia: relative_to custava 1,6 s em 81.549 notas
-        for folder in self.cfg.vault_folders:
-            root = self.cfg.vault / folder
-            if not root.exists():
-                continue
-            for f in root.rglob("*.md"):
-                stem, rel = f.name[:-3].lower(), str(f)[corte:].replace(os.sep, "/")
-                if stem == q:
-                    rank = 0
-                elif stem.startswith(q):
-                    rank = 1
-                elif q in stem:
-                    rank = 2
-                elif q in rel.lower():
-                    rank = 3
-                else:
-                    continue
-                scored.append((rank, len(stem), rel, f))
-        scored.sort(key=lambda t: (t[0], t[1], t[2]))
-        return [dict(self._note_row(f), match_rank=rank)
-                for rank, _, _, f in scored[:limit]]
+        """Literal title/path search, no embeddings: `nome_de_nota.achar_por_nome`."""
+        from .nome_de_nota import achar_por_nome
+        return achar_por_nome(self, query, limit)
 
     def resolvable_link_targets(self) -> dict[str, Path]:
         """Every name a `[[wikilink]]` in this vault can legitimately resolve to.
@@ -1447,8 +1417,9 @@ class VaultManager:
         return matches
 
     @uses_index
-    def find_similar(self, note_name: str, threshold: float = 0.80, limit: int = 5) -> list[dict]:
-        """Find notes semantically similar to the given note."""
+    def find_similar(self, note_name: str, threshold: float = 0.80, limit: int = 5,
+                     snippet_chars: int = 800) -> list[dict]:
+        """Find notes semantically similar to the given note; each snippet up to snippet_chars."""
         self._ensure_ready()
         if not self.collection:
             return [{"error": "Vault not initialized"}]
@@ -1461,7 +1432,10 @@ class VaultManager:
         except Exception as e:
             return [{"error": f"Could not read note: {note_name} — {e}"}]
         source_path = f.relative_to(self.cfg.vault).as_posix()
-        hits = self.search(source_content[:1000], limit=limit + 1)
+        # A consulta e o comeco do CORPO: com o frontmatter, metade dos 1000
+        # caracteres era title, date, written_by e aliases, iguais em toda nota
+        # gerada pelo mesmo agente, e as "parecidas" saiam parecidas no cabecalho.
+        hits = self.search(sem_frontmatter(source_content)[:1000], limit=limit + 1, snippet_chars=snippet_chars)
         return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold][:limit]
 
     def update_note(self, note_name: str, append_content: str) -> dict:

@@ -7,6 +7,8 @@ ciclo que `tests/test_sem_ciclos_de_import.py` pegou em 09/12/2026). O
 """
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
 
 
@@ -27,7 +29,10 @@ def resolver_unica(vault, nota: str) -> tuple[Path | None, dict | None]:
     if caminho:
         p = resolve_in_vault(raiz, caminho)
         if p is not None and p.is_file():
-            return p, None
+            # O resolve_in_vault devolve o caminho resolvido; quem chama faz relative_to contra a raiz
+            # do config. Com o vault atras de um link simbolico os dois nao casavam (ValueError no
+            # vault_update_note por caminho, ate 12/12/2026), entao o caminho volta para baixo da raiz.
+            return raiz / p.relative_to(raiz.resolve()), None
     if "/" in nota:
         # Caminho que nao existe: nenhum nome de arquivo tem barra, a busca por parte nao acharia nada.
         return None, erros.nao_encontrado(f"Note not found: {nota}")
@@ -42,3 +47,61 @@ def resolver_unica(vault, nota: str) -> tuple[Path | None, dict | None]:
             f"'{nota}' matches {len(achadas)} notes; pass the vault-relative path",
             candidates=[a.relative_to(raiz).as_posix() for a in achadas[:10]])
     return achadas[0], None
+
+
+def achar_por_nome(vault, query: str, limit: int = 30) -> list[dict]:
+    """Busca literal pelo titulo ou pelo caminho, sem embeddings nem corte de similaridade.
+
+    search() is semantic and answers "what is about X". It cannot reliably
+    answer "open the note called X": searching this vault for the exact
+    title of a note written minutes earlier did not return it in the top 3,
+    and a one-word title matched at 0.57 against a 0.55 cutoff. Exact recall
+    needs literal matching, so this walks filenames instead.
+
+    Ranked: exact stem, then prefix, then substring in the stem, then
+    anywhere in the path. Inside each rank, a match at the start of a word
+    comes before one in the middle of a word: "GSS" found 40 generated
+    graph articles ("settingsstore" has "gss" inside) before the notes
+    named "GSS em 11-12" (12/12/2026). match_rank keeps its four values.
+
+    After the exact names, every note written by hand comes before every
+    generated graph article (`notes.classificar_caminho`), whatever their
+    ranks. 12/12/2026, on a server vault where 78.055 of 81.560 files are
+    generated: of the 44 queries agents had sent, 5 left hand-written notes
+    out of the first 10 (33 in all); "ClickUp" matched 14 notes and the first
+    came 11th, "migra" matched 20 and the first came 397th. With this order,
+    none. An exact name stays on top even when generated; none of the 44 was one.
+
+    Saiu do `vault.py` em 12/12/2026, quando o desempate por comeco de palavra
+    passava o teto de tamanho dele (`test_notes_module.py`).
+    """
+    from .notes import classificar_caminho
+    q = (query or "").strip().lower()
+    if not q:
+        return []
+    # Lookbehind "nao precedido por letra ou digito": "_" e "-" contam como separador.
+    no_comeco = re.compile(r"(?<![^\W_])" + re.escape(q)).search if q[0].isalnum() else None
+    scored, corte = [], len(str(vault.cfg.vault).rstrip("/\\")) + 1  # por fatia: relative_to custava 1,6 s em 81.549 notas
+    for folder in vault.cfg.vault_folders:
+        root = vault.cfg.vault / folder
+        if not root.exists():
+            continue
+        for f in root.rglob("*.md"):
+            stem, rel = f.name[:-3].lower(), str(f)[corte:].replace(os.sep, "/")
+            if stem == q:
+                rank = 0
+            elif stem.startswith(q):
+                rank = 1
+            elif q in stem:
+                rank = 2
+            elif q in rel.lower():
+                rank = 3
+            else:
+                continue
+            meio = 0
+            if rank >= 2 and no_comeco is not None:
+                meio = 0 if no_comeco(stem if rank == 2 else rel.lower()) else 1
+            gerado = rank > 0 and classificar_caminho(rel)[0] == "generated"
+            scored.append((rank > 0, gerado, rank, meio, len(stem), rel, f))
+    scored.sort(key=lambda t: t[:6])
+    return [dict(vault._note_row(t[6]), match_rank=t[2]) for t in scored[:limit]]

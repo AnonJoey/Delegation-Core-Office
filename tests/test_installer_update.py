@@ -39,14 +39,26 @@ def _dist_info_falso(monkeypatch, tmp_path, conteudo):
 def test_le_a_fonte_do_direct_url(monkeypatch, tmp_path):
     """PEP 610: o pip grava de onde instalou. Nao se adivinha por __file__."""
     fonte = tmp_path / "checkout"; fonte.mkdir()
-    _dist_info_falso(monkeypatch, tmp_path, {"url": f"file://{fonte}", "dir_info": {}})
+    # O URL como o pip grava: Path.as_uri(). No Windows e `file:///C:/...`; a
+    # forma antiga deste teste, f"file://{fonte}", dava `file://C:\...`, que o
+    # pip nunca escreve, e por isso o CI do Windows nao via o defeito.
+    _dist_info_falso(monkeypatch, tmp_path, {"url": fonte.as_uri(), "dir_info": {}})
+    assert installer.source_root() == fonte
+
+
+def test_le_a_fonte_com_espaco_no_caminho(monkeypatch, tmp_path):
+    """as_uri() codifica o espaco como %20; a leitura precisa decodificar."""
+    fonte = tmp_path / "meu checkout"; fonte.mkdir()
+    url = fonte.as_uri()
+    assert "%20" in url
+    _dist_info_falso(monkeypatch, tmp_path, {"url": url, "dir_info": {}})
     assert installer.source_root() == fonte
 
 
 def test_reconhece_instalacao_editavel(monkeypatch, tmp_path):
     fonte = tmp_path / "checkout"; fonte.mkdir()
     _dist_info_falso(monkeypatch, tmp_path,
-                     {"url": f"file://{fonte}", "dir_info": {"editable": True}})
+                     {"url": fonte.as_uri(), "dir_info": {"editable": True}})
     assert installer.is_editable() is True
 
 
@@ -68,7 +80,7 @@ def test_direct_url_ausente_ou_corrompido_nao_explode(monkeypatch, tmp_path):
 def test_fonte_que_sumiu_do_disco_nao_e_devolvida(monkeypatch, tmp_path):
     """A pasta pode ter sido apagada depois da instalacao."""
     _dist_info_falso(monkeypatch, tmp_path,
-                     {"url": f"file://{tmp_path / 'ja_nao_existe'}", "dir_info": {}})
+                     {"url": (tmp_path / "ja_nao_existe").as_uri(), "dir_info": {}})
     assert installer.source_root() is None
 
 

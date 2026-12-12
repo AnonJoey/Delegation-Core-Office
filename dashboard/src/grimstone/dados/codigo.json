@@ -1134,7 +1134,7 @@
    "arquivo": "server.py",
    "classe": "leitura",
    "nome": "read_note",
-   "resumo": "Read the full content of one specific vault note."
+   "resumo": "Read the full content of one specific vault note, or one section of it."
   },
   {
    "arquivo": "server.py",
@@ -1427,13 +1427,13 @@
  ],
  "modulos": [
   {
-   "arquivos": 129,
+   "arquivos": 133,
    "caminho": "",
-   "linhas": 34014,
+   "linhas": 34432,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 34014
+    "autoral": 34432
    }
   },
   {
@@ -1469,11 +1469,11 @@
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1366,
+   "linhas": 1412,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1366
+    "autoral": 1412
    }
   },
   {
@@ -1619,22 +1619,22 @@
   },
   {
    "arquivos": 2,
+   "caminho": "imagens/",
+   "linhas": 161,
+   "nome": "imagens",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 161
+   }
+  },
+  {
+   "arquivos": 2,
    "caminho": "digestao/",
    "linhas": 156,
    "nome": "digestao",
    "origem": "autoral",
    "por_origem": {
     "autoral": 156
-   }
-  },
-  {
-   "arquivos": 2,
-   "caminho": "imagens/",
-   "linhas": 153,
-   "nome": "imagens",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 153
    }
   },
   {
@@ -1776,19 +1776,19 @@
   }
  ],
  "totais": {
-  "arquivos": 357,
+  "arquivos": 361,
   "ferramentas": 128,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 87523,
-  "linhas_autorais": 41532,
+  "linhas": 87995,
+  "linhas_autorais": 42004,
   "modulos": 26,
   "testes": {
-   "arquivos": 364,
-   "funcoes": 3571
+   "arquivos": 372,
+   "funcoes": 3645
   }
  },
  "versao": "0.17.0"

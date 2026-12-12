@@ -70,6 +70,21 @@ def test_sem_exif_usa_o_nome_e_depois_o_mtime(tmp_path):
     assert ler_imagem(p)["data"] == "2026-07-05T12:00"
 
 
+def test_a_data_diz_de_onde_veio_e_a_do_arquivo_vem_marcada(tmp_path):
+    """12/12/2026: sem EXIF nem data no nome, a hora do arquivo (a da copia ou do download)
+    ia para a nota como "- Data:", sem nada que a separasse da data da foto."""
+    exif = ler_imagem(_imagem(tmp_path, "foto.jpg", exif_data="2026:08:30 10:15:00"))
+    nome = ler_imagem(_imagem(tmp_path, "Screenshot_20260901_184544.png"))
+    p = _imagem(tmp_path, "sem data.png")
+    os.utime(p, (datetime(2026, 7, 5, 12, 0).timestamp(),) * 2)
+    arquivo = ler_imagem(p)
+    assert [i["data_origem"] for i in (exif, nome, arquivo)] == ["exif", "nome", "arquivo"]
+    assert "- Data: 2026-07-05T12:00 (do arquivo:" in para_markdown(arquivo)
+    for i in (exif, nome):
+        md = para_markdown(i)
+        assert f"- Data: {i['data']}\n" in md and "(do arquivo" not in md
+
+
 def test_sem_tesseract_sai_so_o_metadado(tmp_path, monkeypatch):
     monkeypatch.setattr(leitura.shutil, "which", lambda n: None)
     i = ler_imagem(_imagem(tmp_path, texto="ERRO 422"))
