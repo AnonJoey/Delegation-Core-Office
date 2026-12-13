@@ -60,3 +60,32 @@ def _servidores_com_a_fila_de_5() -> list[str]:
 def test_nenhum_servidor_do_pacote_nasce_com_a_fila_de_5():
     achados = _servidores_com_a_fila_de_5()
     assert not achados, f"use delegation_core.servidor_http.ServidorHTTP no lugar de: {achados}"
+
+
+TESTES = Path(__file__).resolve().parent
+
+
+def _api_local_com_a_fila_de_5_nos_testes() -> list[str]:
+    """Servidor de teste montado com `dashboard_api._Handler` direto de ThreadingHTTPServer/HTTPServer."""
+    achados = []
+    for arq in sorted(TESTES.rglob("*.py")):
+        arvore = ast.parse(arq.read_text(encoding="utf-8"))
+        # `from http.server import ThreadingHTTPServer as Outro` tambem conta.
+        nomes = CONSTRUTORES | {a.asname for no in ast.walk(arvore) if isinstance(no, ast.ImportFrom)
+                                and no.module == "http.server" for a in no.names
+                                if a.name in CONSTRUTORES and a.asname}
+        for no in ast.walk(arvore):
+            if not (isinstance(no, ast.Call) and _nome(no.func) in nomes):
+                continue
+            manipulador = no.args[1] if len(no.args) > 1 else next(
+                (k.value for k in no.keywords if k.arg == "RequestHandlerClass"), None)
+            if (isinstance(manipulador, ast.Attribute) and manipulador.attr == "_Handler"
+                    and isinstance(manipulador.value, ast.Name) and manipulador.value.id == "dashboard_api"):
+                achados.append(f"{arq.relative_to(TESTES).as_posix()}:{no.lineno}")
+    return achados
+
+
+def test_os_testes_sobem_a_api_local_com_o_servidor_do_daemon():
+    """O teste dos 24 clientes do cliente fino subia a API com a fila de 5, que o daemon ja nao usa."""
+    achados = _api_local_com_a_fila_de_5_nos_testes()
+    assert not achados, f"suba a API local dos testes com ServidorHTTP, como o daemon: {achados}"

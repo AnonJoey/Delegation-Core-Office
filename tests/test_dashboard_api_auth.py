@@ -13,7 +13,7 @@ ele so informa quais cabecalhos a requisicao real pode levar.
 import http.client
 import json
 import threading
-from http.server import ThreadingHTTPServer
+from delegation_core.servidor_http import ServidorHTTP
 
 import pytest
 
@@ -26,7 +26,7 @@ from tests._dashboard_auth import AUTH, TOKEN
 def server(monkeypatch, tmp_path):
     tracker = ProcessTracker(tmp_path / "processes.json")
     monkeypatch.setattr(dashboard_api, "_tracker", tracker)
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), dashboard_api._Handler)
+    srv = ServidorHTTP(("127.0.0.1", 0), dashboard_api._Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv.server_address[1], tracker
     srv.shutdown()

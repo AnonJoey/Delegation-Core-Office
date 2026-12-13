@@ -22,7 +22,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from http.server import ThreadingHTTPServer
+from delegation_core.servidor_http import ServidorHTTP
 from pathlib import Path
 
 import pytest
@@ -65,10 +65,11 @@ def _execucoes(contador: Path, nome: str) -> int:
 
 @pytest.fixture
 def daemon(monkeypatch):
-    """A API local de verdade, numa porta livre, com este processo como escritor unico."""
+    """A API local de verdade, com o servidor do daemon (ServidorHTTP), numa porta livre e com este
+    processo como escritor unico."""
     monkeypatch.setattr(execucao, "_ESCRITOR", True)
     monkeypatch.setattr(dashboard_api, "_token", TOKEN)
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), dashboard_api._Handler)
+    srv = ServidorHTTP(("127.0.0.1", 0), dashboard_api._Handler)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield srv.server_address[1]

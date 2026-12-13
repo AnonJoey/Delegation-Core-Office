@@ -19,7 +19,7 @@ relink_folder tool too.
 import http.client
 import json
 import threading
-from http.server import ThreadingHTTPServer
+from delegation_core.servidor_http import ServidorHTTP
 
 import pytest
 
@@ -34,7 +34,7 @@ def server(monkeypatch, tmp_path):
     vault = tmp_path / "vault"
     vault.mkdir()
     monkeypatch.setattr(dashboard_api, "_cfg", Config(vault_path=str(vault)))
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), dashboard_api._Handler)
+    srv = ServidorHTTP(("127.0.0.1", 0), dashboard_api._Handler)
     port = srv.server_address[1]
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
