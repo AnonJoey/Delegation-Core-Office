@@ -49,6 +49,16 @@ This changelog is derived directly from the canonical versioning recorded across
   no longer escapes accented letters (only 3% smaller on the same process).
 
 ### Fixed
+- **Text between processes is UTF-8: agent hooks and text-mode subprocess calls.** The 11 hook scripts read and
+  wrote the host's JSON in the locale's code page; on Windows a pipe uses the ANSI code page (cp1252) with strict
+  errors (per the `sys.stdin` documentation), and a command containing "Á" (0x81 in UTF-8, undefined in cp1252)
+  made the hook exit with code 1 before reading the payload (measured with `PYTHONIOENCODING=cp1252`). They now
+  reconfigure stdin and stdout to UTF-8. And 29 `subprocess` calls with `text=True` in 15 files decoded the
+  child's output in the locale's code page: `git_local._git` on a commit titled "Ação “citada”" raised
+  `UnicodeDecodeError` under `LC_ALL=C` (measured on 2026-12-13). They now pass `encoding="utf-8",
+  errors="replace"`, and the children that are Python get `PYTHONIOENCODING=utf-8`. The gate in
+  `test_encoding_explicito.py` now also refuses a text-mode `subprocess` call without `encoding`. A Windows console
+  program that writes in the OEM code page (the `cmd` of `dag_runner`) shows U+FFFD in place of an accent.
 - **The local API listens with the system's connection queue instead of socketserver's 5.** `ThreadingHTTPServer`
   inherits `request_queue_size` from `socketserver.TCPServer`, "usually 5" per its documentation, which also says
   that once the queue is full further clients get "Connection denied"; Python 3.15 changed that default to
