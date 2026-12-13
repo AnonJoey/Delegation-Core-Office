@@ -199,6 +199,19 @@ def test_vault_path_vazio_nao_confere_as_pastas_no_cwd(cfg, monkeypatch, tmp_pat
     assert result["status"] == "error" and "vault_path is empty" in result["detail"], result
 
 
+@pytest.mark.parametrize("valor", [".", "./", "  "])
+def test_vault_path_ponto_e_recusado_como_o_vazio(cfg, monkeypatch, tmp_path, valor):
+    """"." e a pasta atual do processo: a escrita no vault ja o recusava e o doctor dizia ok."""
+    monkeypatch.chdir(tmp_path)
+    for f in cfg.vault_folders:
+        (tmp_path / f).mkdir()
+    cfg.vault_path = valor
+
+    result = doctor.check_vault_folders(cfg)
+
+    assert result["status"] == "error" and "vault_path is empty or '.'" in result["detail"], result
+
+
 def test_config_ilegivel_leva_o_doctor_a_dizer_o_que_falta(tmp_path, monkeypatch):
     """O caminho inteiro: config.json truncado, Config.load() nos padroes, e as duas
     conferencias que dependem dele dizem erro em vez de "ok" e "configured but absent"."""

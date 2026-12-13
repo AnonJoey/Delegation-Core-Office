@@ -96,9 +96,11 @@ def check_vault_folders(cfg) -> dict:
     # Vazio, `Path("")` e a pasta atual, que existe: a conferencia rodava nela. Um config.json
     # ilegivel cai nos padroes, e o padrao de vault_path e vazio (medido em 13/12/2026: o
     # doctor dizia "configured but absent" das pastas do padrao, procuradas no cwd).
-    if not str(cfg.vault_path or "").strip():
+    # "." (ou "./") tambem: e a pasta atual do processo, e a escrita no vault ja o recusa
+    # (raiz_vault._vazio); o doctor dizia ok e cada escrita respondia erro.
+    if str(Path(str(cfg.vault_path or "").strip())) == ".":
         return {"check": "vault_folders", "status": "error",
-                "detail": "vault_path is empty in config.json",
+                "detail": "vault_path is empty or '.' in config.json",
                 "fix": "delegation-core setup"}
     vault = cfg.vault
     if not vault.is_dir():

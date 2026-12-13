@@ -191,6 +191,19 @@ def test_vault_path_vazio_nao_grava_na_pasta_atual(tmp_path, monkeypatch, escrev
     assert list(cwd.iterdir()) == []
 
 
+@pytest.mark.parametrize("valor", [".", "./"])
+def test_vault_path_ponto_e_recusado_com_a_mensagem_certa(tmp_path, monkeypatch, valor):
+    """"." no config e a pasta atual do processo, como o vazio: recusado, e a mensagem nao diz so
+    "empty" para quem escreveu "." (revisao do porte no Office, 13/12/2026)."""
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    monkeypatch.setattr(notewriter, "post_write_links", lambda *a, **kw: None)
+    r = notewriter.create_note(_VaultFalso(_cfg(Path(valor))), "Projects", "Uma nota", "texto")
+    assert "vault_path is empty or '.'" in r.get("error", ""), r
+    assert list(cwd.iterdir()) == []
+
+
 def test_alerta_com_vault_path_vazio(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert not raiz_vault.presente(Path(""))
