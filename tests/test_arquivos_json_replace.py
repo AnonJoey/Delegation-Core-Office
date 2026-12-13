@@ -114,6 +114,7 @@ def test_no_laco_de_eventos_o_replace_negado_nao_dorme(tmp_path, monkeypatch):
     import asyncio
 
     monkeypatch.setattr(arquivos_json, "_TENTATIVAS_REPLACE", 4)
+    monkeypatch.setattr(arquivos_json, "_SERVIDOR_NA_THREAD_PRINCIPAL", True)
     esperas, chamadas = [], []
     monkeypatch.setattr(arquivos_json.time, "sleep", esperas.append)
     monkeypatch.setattr(arquivos_json.os, "replace", _replace_que_nega(2, chamadas))
@@ -135,6 +136,7 @@ def test_thread_de_fundo_com_o_proprio_laco_ainda_tenta_de_novo(tmp_path, monkey
     import threading
 
     monkeypatch.setattr(arquivos_json, "_TENTATIVAS_REPLACE", 4)
+    monkeypatch.setattr(arquivos_json, "_SERVIDOR_NA_THREAD_PRINCIPAL", True)
     esperas, chamadas = [], []
     monkeypatch.setattr(arquivos_json.time, "sleep", esperas.append)
     monkeypatch.setattr(arquivos_json.os, "replace", _replace_que_nega(2, chamadas))
@@ -155,3 +157,38 @@ def test_thread_de_fundo_com_o_proprio_laco_ainda_tenta_de_novo(tmp_path, monkey
     t.join(10)
     assert erro == [] and len(chamadas) == 3 and esperas == [0.01, 0.02]
     assert [p.name for p in d.iterdir()] == ["a.json"]
+
+
+def test_cli_com_asyncio_run_na_thread_principal_ainda_tenta_de_novo(tmp_path, monkeypatch):
+    """Third review of fork PR 313: the CLI runs `asyncio.run` on the main thread and does not set the
+    server mark; there is no session to protect there."""
+    import asyncio
+
+    monkeypatch.setattr(arquivos_json, "_TENTATIVAS_REPLACE", 4)
+    monkeypatch.setattr(arquivos_json, "_SERVIDOR_NA_THREAD_PRINCIPAL", False)
+    esperas, chamadas = [], []
+    monkeypatch.setattr(arquivos_json.time, "sleep", esperas.append)
+    monkeypatch.setattr(arquivos_json.os, "replace", _replace_que_nega(2, chamadas))
+    d, alvo = _pasta(tmp_path)
+
+    async def dentro():
+        arquivos_json.gravar_json(alvo, "novo")
+
+    asyncio.run(dentro())
+    assert len(chamadas) == 3 and esperas == [0.01, 0.02]
+    assert [p.name for p in d.iterdir()] == ["a.json"]
+
+
+def test_o_servidor_liga_a_marca_antes_do_mcp_run():
+    import ast
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parent.parent / "src" / "delegation_core" / "server.py").read_text(encoding="utf-8")
+    run_server = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "run_server")
+    linhas = {}
+    for n in ast.walk(run_server):
+        if isinstance(n, ast.Call):
+            nome = ast.unparse(n.func)
+            if nome in ("servidor_na_thread_principal", "mcp.run"):
+                linhas.setdefault(nome, n.lineno)
+    assert linhas.get("servidor_na_thread_principal", 10**9) < linhas.get("mcp.run", 0)

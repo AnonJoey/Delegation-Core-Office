@@ -3602,6 +3602,9 @@ def run_server(cfg: Config):
     _OCULTAS = _disp.aplicar(mcp, cfg)
     if _OCULTAS:
         logger.info("tools hidden on this machine: %s", ", ".join(sorted(_OCULTAS)))
+    # From here on the main thread's loop is the server's: gravar_json does not sleep there.
+    from .arquivos_json import servidor_na_thread_principal
+    servidor_na_thread_principal()
     mcp.run(
         transport="http",
         host=cfg.server_host,

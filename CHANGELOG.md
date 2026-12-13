@@ -54,8 +54,9 @@ This changelog is derived directly from the canonical versioning recorded across
   without the lock: `perguntas.listar` reads the file without it, and the cards lock is a thread lock another process
   does not see. A reader in the middle made the write fail. `arquivos_json.gravar_json` now tries up to 12 times, with
   a wait of 0.01 s doubling up to 0.25 s (1.81 s in all; how long an antivirus or the indexer holds the file was not
-  measured), and leaves no temporary file when it gives up; on POSIX, and on the server's loop (main thread), where
-  sleeping would stall every session, it stays one attempt. Background threads with their own loop still retry. The test that measures the denial with a reader open runs only on Windows.
+  measured), and leaves no temporary file when it gives up; on POSIX, and on the server's loop (main thread, marked by
+  `run_server` before `mcp.run`), where sleeping would stall every session, it stays one attempt. The CLI and
+  background threads with their own loop still retry. The test that measures the denial with a reader open runs only on Windows.
 - **The `## Related` added after the search no longer erases what entered the note during it.** `post_write_links`
   (after `write_note` and `vault_update_note`) and `relink_folder` read the note, ran the semantic search (BGE and
   Chroma, tenths of a second to seconds) and wrote the copy they had read plus the links. Measured in the fork on

@@ -31,14 +31,26 @@ def ler_json(caminho: Path, tipo: type = dict):
     return dados if isinstance(dados, tipo) else tipo()
 
 
+_SERVIDOR_NA_THREAD_PRINCIPAL = False
+
+
+def servidor_na_thread_principal() -> None:
+    """`run_server` calls this right before `mcp.run`: from then on, the main thread's loop is the
+    server's. Without the mark (the CLI also runs `asyncio.run` on the main thread), `gravar_json`
+    always retries."""
+    global _SERVIDOR_NA_THREAD_PRINCIPAL
+    _SERVIDOR_NA_THREAD_PRINCIPAL = True
+
+
 def _no_laco_de_eventos() -> bool:
-    """Whether this is the main thread with a running loop: the server's (`mcp.run`), where sleeping
-    stalls every session. A background thread with its own `asyncio.run` (maintenance, `_bg` jobs) may
-    wait, and a sync tool runs in the threadpool, with no loop (measured on fastmcp 3.4.11)."""
+    """Whether this is the server's main thread with its loop running, where sleeping stalls every
+    session. A background thread with its own `asyncio.run` (maintenance, `_bg` jobs) may wait, sync
+    tools and prompts run in the threadpool, with no loop (measured on fastmcp 3.4.11), and the CLI
+    does not set the mark (third review of fork PR 313)."""
     import asyncio
     import threading
 
-    if threading.current_thread() is not threading.main_thread():
+    if not _SERVIDOR_NA_THREAD_PRINCIPAL or threading.current_thread() is not threading.main_thread():
         return False
     try:
         asyncio.get_running_loop()
