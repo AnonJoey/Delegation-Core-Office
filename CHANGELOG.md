@@ -97,6 +97,10 @@ This changelog is derived directly from the canonical versioning recorded across
   with `llama_binary` empty any process with the port in its argv came back (measured on 2026-12-13 with an
   unrelated `python -c ... <port>`), and stop terminates what it returns. With no binary name it now returns
   nothing and stop answers `not_running`. Port of the fork's fix of 2026-12-13.
+- **With no llama binary in the config, the session-end hook does not stop another process.** Its `find_pid`
+  had the same `Path("").name` match: with `llama_binary` empty, an unrelated `python -c ... <port>` came back
+  (measured on 2026-12-13 against the real `/proc`), and the hook sends SIGTERM, then SIGKILL, to what it returns.
+  With no binary name it now finds nothing and stops at guard 5. Port of the fork's fix of 2026-12-13.
 - **The compression pool test now warms every worker before it measures the event loop.** Its comment said it
   warmed the workers, but one call started one: `ProcessPoolExecutor` starts workers on demand (spawn and
   forkserver), so the other three started inside the measured window. Measured on a Linux PC on 2026-12-12: one
