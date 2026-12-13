@@ -52,9 +52,9 @@ This changelog is derived directly from the canonical versioning recorded across
 - **On Windows, `gravar_json` retries an `os.replace` that was denied.** It is denied (PermissionError, WinError 5)
   while the destination is open, whatever the sharing mode of whoever opened it (bpo-46003), and there is a reader
   without the lock: `perguntas.listar` reads the file without it, and the cards lock is a thread lock another process
-  does not see. A reader in the middle made the write fail. `arquivos_json.gravar_json` now tries up to 6 times, with
-  a wait of 0.01 s doubling (0.31 s in all), and leaves no temporary file when it gives up; on POSIX it stays one
-  attempt. The test that measures the denial with a reader open runs only on Windows.
+  does not see. A reader in the middle made the write fail. `arquivos_json.gravar_json` now tries up to 12 times, with
+  a wait of 0.01 s doubling up to 0.25 s (1.81 s in all; how long an antivirus or the indexer holds the file was not
+  measured), and leaves no temporary file when it gives up; on POSIX it stays one attempt. The test that measures the denial with a reader open runs only on Windows.
 - **The `## Related` added after the search no longer erases what entered the note during it.** `post_write_links`
   (after `write_note` and `vault_update_note`) and `relink_folder` read the note, ran the semantic search (BGE and
   Chroma, tenths of a second to seconds) and wrote the copy they had read plus the links. Measured in the fork on

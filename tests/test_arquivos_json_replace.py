@@ -93,3 +93,16 @@ def test_no_windows_o_replace_com_o_destino_aberto_e_negado_e_a_escrita_passa(tm
         leitor.close()
     assert negados == [1]
     assert arquivos_json.ler_json(alvo, str) == "novo"
+
+
+def test_a_espera_entre_tentativas_tem_teto(tmp_path, monkeypatch):
+    """Review of fork PR 312: 0.31 s could run out with a reader that holds longer (antivirus, indexer).
+    The wait doubles up to the cap, 1.81 s in all on Windows."""
+    monkeypatch.setattr(arquivos_json, "_TENTATIVAS_REPLACE", 12)
+    esperas, chamadas = [], []
+    monkeypatch.setattr(arquivos_json.time, "sleep", esperas.append)
+    monkeypatch.setattr(arquivos_json.os, "replace", _replace_que_nega(11, chamadas))
+    d, alvo = _pasta(tmp_path)
+    arquivos_json.gravar_json(alvo, "novo")
+    assert esperas == [0.01, 0.02, 0.04, 0.08, 0.16] + [0.25] * 6
+    assert round(sum(esperas), 2) == 1.81

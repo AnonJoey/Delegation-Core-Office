@@ -13,10 +13,13 @@ import time
 from pathlib import Path
 
 #: Attempts of `os.replace` on Windows, where it is denied (PermissionError, WinError 5) while the
-#: destination is open, whatever the sharing mode of whoever opened it (bpo-46003, Eryk Sun): a reader
-#: without the lock holds the file for milliseconds. Waits of 0.01 s doubling, 0.31 s in all. On POSIX a
-#: rename does not depend on who has the file open, and a PermissionError there does not go away.
-_TENTATIVAS_REPLACE = 6 if os.name == "nt" else 1
+#: destination is open, whatever the sharing mode of whoever opened it (bpo-46003, Eryk Sun). Waits of
+#: 0.01 s doubling up to 0.25 s, 1.81 s in all: a reader without the lock holds the file for milliseconds,
+#: but an antivirus or the indexer opening a file just written may hold it longer, by an amount not
+#: measured (review of fork PR 312). The budget is only spent while the replace keeps being denied.
+#: On POSIX a rename does not depend on who has the file open, and a PermissionError there does not go away.
+_TENTATIVAS_REPLACE = 12 if os.name == "nt" else 1
+_ESPERA_MAX_S = 0.25
 
 
 def ler_json(caminho: Path, tipo: type = dict):
@@ -44,4 +47,4 @@ def gravar_json(caminho: Path, dados) -> None:
                 tmp.unlink(missing_ok=True)
                 raise
             time.sleep(espera)
-            espera *= 2
+            espera = min(espera * 2, _ESPERA_MAX_S)
