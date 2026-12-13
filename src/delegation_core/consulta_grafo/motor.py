@@ -366,7 +366,8 @@ _CACHE: "OrderedDict[tuple, Grafo]" = OrderedDict()
 _TRAVA = threading.Lock()
 #: Grafos grandes custam memoria: o de 160 MB em disco vira alguns GB em dict.
 #: Dois cabem; o terceiro despeja o mais antigo.
-MAX_EM_MEMORIA = int(os.environ.get("DC_GRAFOS_EM_MEMORIA", "2"))
+#: Empty means the default: int("") broke the module import (13/12/2026).
+MAX_EM_MEMORIA = int(os.environ.get("DC_GRAFOS_EM_MEMORIA") or "2")
 
 
 def carregar(caminho_json: str | Path, raiz_codigo: str | Path | None = None) -> Grafo:
