@@ -59,6 +59,11 @@ This changelog is derived directly from the canonical versioning recorded across
   graph engine and GRAPHIFY_GOOGLE_WORKSPACE_TIMEOUT empty broke every Google Workspace export. Both now read
   `os.environ.get(X) or default`, and the gate in `tests/test_variavel_vazia.py` also covers `int()` and
   `float()` (except a read inside a `try` that catches ValueError).
+- **Two graph builds at once no longer erase each other's entry in the registry.** `build_graph` read
+  `graphs_registry.json`, filed the notes into the vault (minutes on a large vault) and saved the copy it had read:
+  measured on 2026-12-13 in the fork, two builds of different repositories at once ended with one entry, both
+  answering ok. The registry's read-modify-write now runs under `locking.ler_modificar_escrever`
+  (`registro_grafos.atualizar_registro`), and the save goes through `arquivos_json.gravar_json`.
 - **Text between processes is UTF-8: agent hooks and text-mode subprocess calls.** The case that matters is
   Windows, where a pipe uses the ANSI code page (cp1252) with strict errors (per the `sys.stdin` and `subprocess`
   documentation). The 11 hook scripts read and wrote the host's JSON in that code page, and a command containing
