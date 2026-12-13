@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from pathlib import Path
+
 import pytest
 
 from delegation_core import digestao_vault
@@ -146,7 +148,7 @@ def vault(tmp_path, monkeypatch):
     (s / "2026-06-18-transcript-aaaa.md").write_text(TRANS)
     (s / "2026-06-19-transcript-bbbb.md").write_text(TRANS)
     (s / "2026-06-19-Sessao curada do dia.md").write_text("---\ntitle: curada\n---\nx")
-    (s / "transcript-semdata.md").write_text(TRANS)
+    (s / "transcript-semdata.md").write_text(TRANS.replace("date: 2026-06-18\n", ""))  # sem data em lugar nenhum
     cfg = Config(vault_path=str(tmp_path), vault_folders=["Sessions"])
     return VaultFalso(cfg)
 
@@ -168,6 +170,24 @@ def test_digerir_escreve_resumo_ligado_a_fonte_e_nao_repete(vault):
     assert "—" not in texto
     # o resumo nao conta como sessao curada do dia, e a transcricao ja feita sai da fila
     assert [p.name for p in digestao_vault.pendentes(vault.cfg)] == ["transcript-semdata.md"]
+
+
+def test_transcricao_sem_data_no_nome_usa_a_do_frontmatter(vault):
+    """O exportador grava `transcript-<id>.md` com a data so no frontmatter (305 de 677 brutas no
+    vault do servidor, 13/12/2026). Antes, o resumo de uma sessao de 23/11 feito em 12/12 saia como
+    nota de 2026-12-12, e a fila punha essas transcricoes atras de todas as datadas."""
+    s = vault.cfg.vault / "Sessions"
+    (s / "2026-06-18-transcript-aaaa.md").unlink()
+    (s / "transcript-2c9f.md").write_text(TRANS.replace("2026-06-18", "2026-11-23"))
+    assert [p.name for p in digestao_vault.pendentes(vault.cfg)] == ["transcript-2c9f.md", "transcript-semdata.md"]
+    r = digestao_vault.digerir(vault, maximo=1, perguntar=_modelo())
+    assert Path(r["feitos"][0]["resumo"]).name.startswith("2026-11-23-Resumo da sessao")
+
+
+def test_data_da_sessao_so_vale_no_frontmatter():
+    assert digestao_vault._data_da_sessao("transcript-x.md", "---\ntitle: t\n---\ndate: 2026-01-01\n") is None
+    assert digestao_vault._data_da_sessao("transcript-x.md", "---\ndate: '2026-01-02'\n---\n") == "2026-01-02"
+    assert digestao_vault._data_da_sessao("2026-01-03-transcript.md", "---\ndate: 2026-01-04\n---\n") == "2026-01-03"
 
 
 def test_citacao_sem_lastro_vai_para_o_rodape(vault):

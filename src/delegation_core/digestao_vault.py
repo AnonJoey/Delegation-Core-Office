@@ -23,6 +23,7 @@ from pathlib import Path
 
 _BRUTA = re.compile(r"transcript|transcri[cç][aã]o", re.IGNORECASE)
 _DATA = re.compile(r"(\d{4}-\d{2}-\d{2})")
+_DATA_NO_CABECALHO = re.compile(r"^date:\s*[\"']?(\d{4}-\d{2}-\d{2})", re.M)
 _DIGERE = re.compile(r"^digere:\s*[\"']?(.+?)[\"']?\s*$", re.M)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
 _PARTE = re.compile(r"^(.+)-parte-\d+$")
@@ -190,6 +191,7 @@ def pendentes(cfg) -> list[Path]:
         return []
     notas = [p for p in base.iterdir() if p.suffix == ".md" and p.is_file()]
     brutas, curadas = [], []
+    datas = {}
     dias_curados = set()
     ja_digeridas = set()
     for p in notas:
@@ -207,6 +209,7 @@ def pendentes(cfg) -> list[Path]:
             continue  # resumo gerado nao e transcricao nem conta como sessao curada do dia
         if _BRUTA.search(p.name):
             brutas.append(p)
+            datas[p] = _data_da_sessao(p.name, cab)
             continue
         curadas.append(p)
         d = _DATA.match(p.name)
@@ -226,12 +229,13 @@ def pendentes(cfg) -> list[Path]:
                 continue
         except OSError:
             continue
+        # So a data do nome decide o "dia ja curado", como antes: a do frontmatter muda o nome do
+        # resumo e a ordem da fila, nao o que entra nela.
         d = _DATA.match(p.name)
         if d and d.group(1) in dias_curados:
             continue
         saida.append(p)
-    saida.sort(key=lambda p: (_DATA.match(p.name).group(1) if _DATA.match(p.name) else "", p.stat().st_mtime),
-               reverse=True)
+    saida.sort(key=lambda p: (datas.get(p) or "", p.stat().st_mtime), reverse=True)
     return saida
 
 
@@ -265,6 +269,24 @@ def _assunto(texto: str, stem: str) -> str:
     if not t or "<" in t:
         t = _primeira_fala(texto)
     return (t or stem)[:70]
+
+
+def _data_da_sessao(nome: str, cabecalho: str = "") -> str | None:
+    """A data da sessao: a do comeco do nome, ou a do `date:` do frontmatter.
+
+    O exportador de sessoes grava `transcript-<id>.md`, sem data no nome, com a data so no
+    frontmatter: 305 das 677 transcricoes brutas do vault do servidor em 13/12/2026, e as 305 tem
+    o `date:`. Sem ler o frontmatter, o resumo dessas saia com a data do dia da digestao: as tres
+    sessoes de novembro resumidas em 12/12 viraram notas de 2026-12-12."""
+    d = _DATA.match(nome)
+    if d:
+        return d.group(1)
+    if cabecalho.startswith("---"):
+        fim = cabecalho.find("\n---", 3)
+        m = _DATA_NO_CABECALHO.search(cabecalho[:fim] if fim != -1 else cabecalho)
+        if m:
+            return m.group(1)
+    return None
 
 
 def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
@@ -397,7 +419,6 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
             except OSError:
                 pass
             continue
-        d = _DATA.match(p.name)
         titulo = _sem_travessao(f"Resumo da sessao - {_assunto(texto, p.stem)}")
         rodape = ["## Fonte", "", f"Resumo automatico, pelo modelo local, da transcricao [[{p.stem}]] "
                   f"({r['partes']} partes)."]
@@ -410,7 +431,7 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
         resumo = r["resumo"].replace(chr(0x2014), ",").replace(chr(0x2013), "-")
         corpo = ("---\ngerado_por: digestao\ntype: session\n"
                  f"digere: {p.stem}\n---\n\n" + resumo + "\n\n" + "\n".join(rodape) + "\n")
-        nota = _gravar(vault, titulo, corpo, d.group(1) if d else None)
+        nota = _gravar(vault, titulo, corpo, _data_da_sessao(p.name, texto))
         feito = {"transcricao": p.name, "resumo": nota.get("path") or nota.get("error"),
                  "partes": r["partes"], "sem_lastro": len(r["sem_lastro"])}
         if antes:
