@@ -66,7 +66,12 @@ class LocalTaskWorker:
         if self._thread and self._thread.is_alive():
             return
         # Anything left `running` belongs to a worker that no longer exists.
-        localqueue.requeue_orphans()
+        try:
+            localqueue.requeue_orphans()
+        except OSError as e:
+            # A reader holding the store when it is replaced (Windows) must not keep the worker
+            # from starting; the orphans wait for the next start (fourth review of fork PR 314).
+            logger.warning("interrupted tasks not requeued now: %s", e)
         self._stop.clear()
         self._thread = threading.Thread(
             target=self._run, name="local-task-worker", daemon=True
@@ -94,7 +99,14 @@ class LocalTaskWorker:
                 if not self._gravar_pendentes():
                     self._stop.wait(self._poll)
                     continue
-                task = localqueue.claim_next()
+                try:
+                    task = localqueue.claim_next()
+                except OSError as e:
+                    # The replace in claim_next denied after its retries (Windows, a reader holding the
+                    # store): leaving here ended the thread, and with it the queue and the kept answers.
+                    logger.warning("local queue not writable now (%s); trying again", e)
+                    self._stop.wait(self._poll)
+                    continue
                 if task is None:
                     self._maybe_unload_idle_model()
                     # Event.wait rather than sleep: stop() interrupts an idle

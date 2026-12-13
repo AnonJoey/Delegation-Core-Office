@@ -74,7 +74,8 @@ This changelog is derived directly from the canonical versioning recorded across
   a corrupt file moves now (broken JSON, or bytes that are not UTF-8, which raised `UnicodeDecodeError` before). On a
   denied read, readers get the last copy read; writers never write over the queue a list built from it:
   `local_task_submit` and `local_task_cancel` return `unavailable` with `retryable`, the worker claims nothing that
-  round, and an answer whose finish is denied stays in the worker and is written before the next task.
+  round, and an answer whose finish is denied stays in the worker and is written before the next task. A replace
+  still denied inside `claim_next` or `requeue_orphans` no longer ends the worker thread.
 - **With the replace denied, the heartbeat still shows the attention items and no `.tmp` stays.** `para_cliente`
   raised, the server swallowed it and returned an empty attention, and `atencao_vistas.json.tmp` stayed; the items now
   show and come back next time. `atencao.gravar` removes its `.tmp` and raises, as before. Port of fork PR 314.

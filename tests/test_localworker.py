@@ -295,3 +295,31 @@ def test_an_answer_whose_finish_is_denied_is_kept_and_written_later(monkeypatch)
     assert len(engine.calls) == 1
     assert denials["n"] == 0 and worker._pendentes == []
 
+
+def test_a_denied_replace_in_claim_or_requeue_does_not_end_the_worker(monkeypatch):
+    """Fourth review of fork PR 314: the replace inside claim_next (and requeue_orphans, at start) can still raise
+    after its retries; nothing caught it in _run, and the thread ended with the queue and the kept answers."""
+    engine = FakeEngine()
+    t = localqueue.submit("still runs")
+    real_claim = localqueue.claim_next
+    denials = {"claim": 2}
+
+    def flaky_claim(*a, **k):
+        if denials["claim"]:
+            denials["claim"] -= 1
+            raise PermissionError(13, "denied (fake)")
+        return real_claim(*a, **k)
+
+    def denied_requeue():
+        raise PermissionError(13, "denied (fake)")
+    monkeypatch.setattr(localqueue, "claim_next", flaky_claim)
+    monkeypatch.setattr(localqueue, "requeue_orphans", denied_requeue)
+    worker = LocalTaskWorker(engine, poll_seconds=0.01)
+    worker.start()
+    try:
+        assert _drain(worker, lambda: localqueue.get(t["id"])["status"] == "done")
+        assert worker.running
+    finally:
+        worker.stop()
+    assert denials["claim"] == 0
+
