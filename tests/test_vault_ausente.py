@@ -172,6 +172,33 @@ def test_export_session_nao_recria_o_vault(renomeado):
     assert not renomeado.vault.exists()
 
 
+
+@pytest.mark.parametrize("escrever", ["create_note", "export"])
+def test_vault_path_vazio_nao_grava_na_pasta_atual(tmp_path, monkeypatch, escrever):
+    """vault_path vazio e `Path(".")`, que existe: create_note gravava `Projects/<data>-<titulo>.md`
+    na pasta atual e respondia ok (13/12/2026). Agora e erro e nada nasce no cwd."""
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    monkeypatch.setattr(notewriter, "post_write_links", lambda *a, **kw: None)
+    vault = _VaultFalso(_cfg(Path("")))
+    assert str(vault.cfg.vault) == "."
+    if escrever == "create_note":
+        r = notewriter.create_note(vault, "Projects", "Uma nota", "texto")
+    else:
+        r = session.export(vault, "Sessao", "resumo")
+    assert "vault_path is empty" in r.get("error", ""), r
+    assert list(cwd.iterdir()) == []
+
+
+def test_alerta_com_vault_path_vazio(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert not raiz_vault.presente(Path(""))
+    ctx = SimpleNamespace(cfg=SimpleNamespace(vault=Path("")))
+    d = vigia.regra_vault_ausente(ctx)
+    assert [x.sujeito for x in d] == ["vault"] and "vault_path is empty" in d[0].mensagem
+
+
 def test_export_session_com_o_vault_no_lugar_grava(renomeado):
     r = session.export(_VaultFalso(_cfg(renomeado.vault)), "Sessao", "resumo")
     assert r.get("status") == "ok"
