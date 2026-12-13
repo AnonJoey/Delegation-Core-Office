@@ -54,6 +54,11 @@ This changelog is derived directly from the canonical versioning recorded across
   the current folder: `dag_runner` put `dag_executions.db` there (measured in the fork on 2026-12-13, where 8 more
   places had the same form). It now uses `os.environ.get(...) or default`, and `tests/test_variavel_vazia.py`
   refuses `Path(os.environ.get(X, default))`.
+- **A numeric environment variable that is set but empty means the default.** `int(os.environ.get(X, "2"))`
+  with X empty raises ValueError: measured on 2026-12-13, DC_GRAFOS_EM_MEMORIA empty broke the import of the
+  graph engine and GRAPHIFY_GOOGLE_WORKSPACE_TIMEOUT empty broke every Google Workspace export. Both now read
+  `os.environ.get(X) or default`, and the gate in `tests/test_variavel_vazia.py` also covers `int()` and
+  `float()` (except a read inside a `try` that catches ValueError).
 - **Text between processes is UTF-8: agent hooks and text-mode subprocess calls.** The case that matters is
   Windows, where a pipe uses the ANSI code page (cp1252) with strict errors (per the `sys.stdin` and `subprocess`
   documentation). The 11 hook scripts read and wrote the host's JSON in that code page, and a command containing

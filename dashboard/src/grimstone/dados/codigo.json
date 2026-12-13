@@ -1580,11 +1580,11 @@
   {
    "arquivos": 2,
    "caminho": "consulta_grafo/",
-   "linhas": 339,
+   "linhas": 340,
    "nome": "consulta_grafo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 339
+    "autoral": 340
    }
   },
   {
@@ -1783,12 +1783,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 88202,
-  "linhas_autorais": 42211,
+  "linhas": 88203,
+  "linhas_autorais": 42212,
   "modulos": 26,
   "testes": {
    "arquivos": 378,
-   "funcoes": 3685
+   "funcoes": 3689
   }
  },
  "versao": "0.17.0"
