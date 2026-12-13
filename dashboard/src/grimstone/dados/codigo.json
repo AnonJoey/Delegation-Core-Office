@@ -1787,8 +1787,8 @@
   "linhas_autorais": 42211,
   "modulos": 26,
   "testes": {
-   "arquivos": 377,
-   "funcoes": 3682
+   "arquivos": 378,
+   "funcoes": 3685
   }
  },
  "versao": "0.17.0"

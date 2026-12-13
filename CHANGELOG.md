@@ -49,6 +49,11 @@ This changelog is derived directly from the canonical versioning recorded across
   no longer escapes accented letters (only 3% smaller on the same process).
 
 ### Fixed
+- **An environment variable that is set but empty does not become the current folder.**
+  `os.environ.get("DELEGATION_CORE_HOME", default)` returns "" when the variable is set and empty, and `Path("")` is
+  the current folder: `dag_runner` put `dag_executions.db` there (measured in the fork on 2026-12-13, where 8 more
+  places had the same form). It now uses `os.environ.get(...) or default`, and `tests/test_variavel_vazia.py`
+  refuses `Path(os.environ.get(X, default))`.
 - **Text between processes is UTF-8: agent hooks and text-mode subprocess calls.** The case that matters is
   Windows, where a pipe uses the ANSI code page (cp1252) with strict errors (per the `sys.stdin` and `subprocess`
   documentation). The 11 hook scripts read and wrote the host's JSON in that code page, and a command containing
