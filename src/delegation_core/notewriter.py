@@ -55,7 +55,11 @@ def post_write_links(vault, note_path: Path, rel_path: str, folder: str, stem: s
                 if h.get("path") != rel_path][:5]
         links = wikilinks(hits, vault.cfg.merge_threshold, vault.cfg.vault)
         if links:
-            updated = content.rstrip() + f"\n\n## Related\n{links}\n"
+            # Read again here, not the copy from before the search: the search (BGE and Chroma) takes tenths
+            # of a second to seconds, and whatever entered the note meanwhile (another vault_update_note,
+            # which FastMCP runs in a pool thread, Obsidian, the sync) was written over (measured 13/12/2026).
+            atual = note_path.read_text(encoding="utf-8")
+            updated = atual.rstrip() + f"\n\n## Related\n{links}\n"
             note_path.write_text(updated, encoding="utf-8")
             vault.index_note(updated, {"title": stem, "path": rel_path, "folder": folder})
             inject_backlinks(vault, stem,

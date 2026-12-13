@@ -334,8 +334,16 @@ def relink_folder(
             if not new_links:
                 continue
 
-            updated = add_related_links(content, new_links)
-            if updated == content:
+            # Read again after the search, as in post_write_links: writing the copy from before it erased
+            # what entered the note during the search. A link the note gained meanwhile is not added twice.
+            atual = f.read_text(encoding="utf-8")
+            if atual != content:
+                ja = existing_targets(atual)
+                pares = [(lk, cm) for lk, cm in zip(new_links, new_link_paths) if Path(cm).stem not in ja]
+                new_links = [lk for lk, _ in pares]
+                new_link_paths = [cm for _, cm in pares]
+            updated = add_related_links(atual, new_links)
+            if updated == atual:
                 continue
 
             f.write_text(updated, encoding="utf-8")
