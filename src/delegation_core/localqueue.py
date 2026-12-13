@@ -156,7 +156,16 @@ def _write(tasks: list[dict]) -> None:
         json.dump(tasks, fh, indent=2, ensure_ascii=False)
         fh.flush()
         os.fsync(fh.fileno())
-    substituir(tmp, STORE_PATH)
+    try:
+        substituir(tmp, STORE_PATH)
+    except OSError:
+        # Denied after the retries (Windows, a reader holding the store): the store is as it was,
+        # and the .tmp does not stay behind (fifth review of fork PR 314).
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     global _cache
     assinatura = _assinatura()
     _cache = (assinatura, [dict(t) for t in tasks]) if assinatura is not None else None

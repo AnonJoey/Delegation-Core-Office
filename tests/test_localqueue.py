@@ -204,6 +204,20 @@ def test_writers_never_write_a_list_built_from_a_failed_read(store, monkeypatch)
     assert [(t["prompt"], t["status"]) for t in tasks] == [("keep me", "queued")]
 
 
+def test_a_denied_replace_keeps_the_store_and_leaves_no_tmp(store, monkeypatch):
+    """Fifth review of fork PR 314: the replace in _write denied after its retries left local_tasks.json.tmp."""
+    localqueue.submit("keep me")
+
+    def denied(origem, alvo):
+        raise PermissionError(13, "denied (fake)")
+    with monkeypatch.context() as m:
+        m.setattr(localqueue, "substituir", denied)
+        with pytest.raises(OSError):
+            localqueue.submit("new")
+    assert not store.with_suffix(".json.tmp").exists()
+    assert [t["prompt"] for t in localqueue.list_tasks()] == ["keep me"]
+
+
 def test_stats_counts_by_status():
     localqueue.submit("q1")
     done = localqueue.submit("q2")

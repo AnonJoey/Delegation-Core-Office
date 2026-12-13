@@ -111,3 +111,13 @@ def test_leitura_negada_volta_como_erro_repetivel(monkeypatch):
         r = json.loads(r)
         assert r["retryable"] is True and "not readable now" in r["error"]
 
+
+def test_troca_negada_na_gravacao_tambem_volta_como_erro_repetivel(monkeypatch):
+    """Quinta revisao do PR 314 do fork: a troca negada no _write e um PermissionError comum, nao LeituraNegada."""
+    def negada(*a, **k):
+        raise PermissionError(13, "denied (fake)")
+    monkeypatch.setattr(localqueue, "submit", negada)
+    monkeypatch.setattr(localqueue, "cancel", negada)
+    for r in (server.local_task_submit("p"), server.local_task_cancel("x")):
+        assert json.loads(r)["retryable"] is True
+

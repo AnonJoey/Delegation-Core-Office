@@ -68,14 +68,16 @@ This changelog is derived directly from the canonical versioning recorded across
   `recuperacao.pos_em_quarentena` rely on `os.rename` refusing an existing destination). Port of fork PRs 313 and 314.
 - **llama.cpp closes the log handle of its previous start before rotating, and a denied rotation does not stop it.** On
   Windows the process held its own log and the rotation never went through; with the retry it failed after 1.81 s and
-  llama.cpp did not start. Now a rotation still denied only logs a warning and appends to the big log.
+  llama.cpp did not start. Now a rotation still denied only logs a warning and appends to the big log; the embeddings
+  server rotation does the same (a denied one stopped the embeddings server, and search with it).
 - **The local queue no longer loses tasks on a read that fails.** Any `OSError` on reading the store was treated as
   corruption and moved it to `.json.corrupt`; with the retry that move went through, emptying a healthy queue. Only
   a corrupt file moves now (broken JSON, or bytes that are not UTF-8, which raised `UnicodeDecodeError` before). On a
   denied read, readers get the last copy read; writers never write over the queue a list built from it:
   `local_task_submit` and `local_task_cancel` return `unavailable` with `retryable`, the worker claims nothing that
   round, and an answer whose finish is denied stays in the worker and is written before the next task. A replace
-  still denied inside `claim_next` or `requeue_orphans` no longer ends the worker thread.
+  still denied inside `claim_next` or `requeue_orphans` no longer ends the worker thread, a replace denied in
+  `_write` leaves no `.json.tmp`, and the two tools return `unavailable` for it too.
 - **With the replace denied, the heartbeat still shows the attention items and no `.tmp` stays.** `para_cliente`
   raised, the server swallowed it and returned an empty attention, and `atencao_vistas.json.tmp` stayed; the items now
   show and come back next time. `atencao.gravar` removes its `.tmp` and raises, as before. Port of fork PR 314.

@@ -191,7 +191,13 @@ class EmbedServer:
         log_path = cfg.embed_log_path
         try:
             if log_path.exists() and log_path.stat().st_size > 10 * 1024 * 1024:
-                substituir(log_path, log_path.with_suffix(log_path.suffix + ".1"))
+                # A rotation still denied (Windows, a reader holding the log) appends to the big log:
+                # rotating it is not worth leaving search without embeddings (fifth review of fork
+                # PR 314, the same as the llama.cpp one in engine.py).
+                try:
+                    substituir(log_path, log_path.with_suffix(log_path.suffix + ".1"))
+                except OSError as e:
+                    logger.warning("embeddings log not rotated (%s); appending to %s", e, log_path)
             self._log_fh = open(log_path, "a", encoding="utf-8")
             env = dict(os.environ)
             if (getattr(cfg, "embed_device", "auto") or "auto").strip().lower() == "cpu":

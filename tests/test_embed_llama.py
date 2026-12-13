@@ -227,6 +227,28 @@ def test_servidor_que_morre_na_partida_aponta_o_log(falso, tmp_path):
         embed_llama.EmbedServer(cfg).ensure()
 
 
+@NAO_WINDOWS
+def test_giro_do_log_negado_nao_impede_a_partida(falso, tmp_path, monkeypatch):
+    """Quinta revisao do PR 314 do fork: o giro negado caia no except da partida e a busca ficava sem embeddings.
+    Com um binario que sai com 3, chegar a mensagem dele prova que a partida passou do giro."""
+    cfg, _ = falso
+    morre = tmp_path / "morre"
+    morre.write_text("#!/bin/sh\nexit 3\n")
+    morre.chmod(0o755)
+    cfg.embed_llama_binary = str(morre)
+    log = cfg.embed_log_path
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "wb") as f:
+        f.truncate(10 * 1024 * 1024 + 1)
+
+    def negada(origem, alvo):
+        raise PermissionError(13, "negado (falso)")
+    monkeypatch.setattr(embed_llama, "substituir", negada)
+    with pytest.raises(embed_llama.EmbedLlamaError, match="exited with code 3"):
+        embed_llama.EmbedServer(cfg).ensure()
+    assert log.stat().st_size > 10 * 1024 * 1024
+
+
 # ── a funcao de embedding ────────────────────────────────────────────────────
 
 @NAO_WINDOWS
