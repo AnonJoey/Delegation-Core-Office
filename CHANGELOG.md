@@ -86,6 +86,12 @@ This changelog is derived directly from the canonical versioning recorded across
   daemon's `write_note` reaches it before the index refuses; under a systemd user service that folder is the home).
   It held for `export_session`, the organizer, the history and the watcher's alert too. It is now an error that
   says `vault_path` is empty. Port of the fork's fix of 2026-12-13.
+- **An empty path in an MCP tool that reads the disk is refused.** `ingest_folder`, `graph_build`,
+  `convert_to_markdown`, `extract_source_maps` and the rest resolved the path directly, and an empty string became
+  the daemon's current folder: measured on 2026-12-13, `ingest("")` with no configured source indexed the current
+  folder and answered ok. Under the systemd service that folder is the home. `caminho_vazio_mcp` refuses it with
+  `invalid_input` before the tool runs; `"."` and vault-relative paths are unchanged. A test requires every
+  path-named tool parameter to be classified as a disk path or a vault path. Port of the fork's fix of 2026-12-13.
 - **The compression pool test now warms every worker before it measures the event loop.** Its comment said it
   warmed the workers, but one call started one: `ProcessPoolExecutor` starts workers on demand (spawn and
   forkserver), so the other three started inside the measured window. Measured on a Linux PC on 2026-12-12: one
