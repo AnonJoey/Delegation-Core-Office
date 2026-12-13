@@ -7,12 +7,12 @@ lado: o rglob das pastas foi de 0,18 s para 26,2 s, e a contagem do vault inteir
 
 from __future__ import annotations
 
-import threading
 import time
 
 import pytest
 
 from delegation_core import contagem_vault
+from tests._espera import FiosNovos, Preso
 
 
 @pytest.fixture(autouse=True)
@@ -66,26 +66,16 @@ def test_vencido_responde_o_guardado_e_reconta_uma_vez_em_fundo(tmp_path, monkey
     contagem_vault.contagens(v, ["Fixes"])
     (v / "Fixes" / "nova.md").write_text("x")
     monkeypatch.setattr(contagem_vault, "VALIDADE_S", 0.0)
-    solta = threading.Event()
-    chamadas = []
-    original = contagem_vault.contar
-
-    def lenta(*a, **k):
-        chamadas.append(1)
-        assert solta.wait(10)
-        return original(*a, **k)
-
+    lenta = Preso(original=contagem_vault.contar)
     monkeypatch.setattr(contagem_vault, "contar", lenta)
-    inicio = time.monotonic()
+    fios = FiosNovos()
     r1 = contagem_vault.contagens(v, ["Fixes"])
     r2 = contagem_vault.contagens(v, ["Fixes"])
-    assert time.monotonic() - inicio < 2  # nao esperou a recontagem presa
+    assert lenta.ainda_preso()  # as duas voltaram sem esperar a recontagem presa
     assert r1["folder_counts"]["Fixes"] == 3 and r2["folder_counts"]["Fixes"] == 3
-    solta.set()
-    for _ in range(100):
-        if contagem_vault._recontando:
-            time.sleep(0.05)
-    assert len(chamadas) == 1  # uma recontagem, nao uma por pedido
+    lenta.soltar()
+    fios.esperar()
+    assert lenta.entradas == 1  # uma recontagem, nao uma por pedido
     monkeypatch.setattr(contagem_vault, "VALIDADE_S", 60.0)
     assert contagem_vault.contagens(v, ["Fixes"])["folder_counts"]["Fixes"] == 4
 
@@ -130,10 +120,11 @@ def test_get_stats_nao_espera_a_recontagem(tmp_path, monkeypatch):
     primeiro = vm.get_stats()
     assert primeiro["folder_counts"] == {"Fixes": 3, "Sessions": 1} and primeiro["files_counted_s_ago"] == 0
     monkeypatch.setattr(contagem_vault, "VALIDADE_S", 0.0)
-    solta = threading.Event()
-    monkeypatch.setattr(contagem_vault, "contar", lambda *a, **k: solta.wait(10) and {})
-    inicio = time.monotonic()
+    lenta = Preso(retorno={})
+    monkeypatch.setattr(contagem_vault, "contar", lenta)
+    fios = FiosNovos()
     r = vm.get_stats()
-    solta.set()
-    assert time.monotonic() - inicio < 2
+    assert lenta.ainda_preso()  # respondeu com a recontagem presa
+    lenta.soltar()
+    fios.esperar()
     assert r["folder_counts"] == {"Fixes": 3, "Sessions": 1} and r["vault_markdown_files"] == 4
