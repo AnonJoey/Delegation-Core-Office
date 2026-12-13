@@ -613,8 +613,8 @@ class DelegationEngine:
             _ultimo_reinicio = agora
         logger.warning("local model server stuck: running comando_reinicio_servidor: %s", " ".join(cmd))
         try:
-            r = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True,
-                                        timeout=_REINICIO_PRAZO_COMANDO_S)
+            r = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True, encoding="utf-8",
+                                        errors="replace", timeout=_REINICIO_PRAZO_COMANDO_S)
         except (OSError, subprocess.SubprocessError) as e:
             return f"The restart command failed: {e}"
         if r.returncode != 0:

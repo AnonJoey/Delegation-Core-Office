@@ -162,17 +162,17 @@ def test_sob_locale_ascii_a_diferenca_e_real(tmp_path):
 
 # ── subprocess em modo texto ─────────────────────────────────────────────────
 #
-# `text=True` sem `encoding=` decodifica a saida do filho pela MESMA pagina de
-# codigo do locale: ASCII com LC_ALL=C e a pagina ANSI no Windows (pela doc do
-# `subprocess`, que usa o padrao do `io.TextIOWrapper`). Git, gh, tailscale,
-# tesseract e o resto escrevem UTF-8 em qualquer sistema. Medido em 13/12/2026:
-# `git_local._git` num commit "Ação “citada”" com LC_ALL=C estourava
+# `text=True` sem `encoding=` decodifica a saida do filho pela pagina de codigo
+# do locale. O caso que importa e o Windows: a pagina ANSI (pela doc do
+# `subprocess`, que usa o padrao do `io.TextIOWrapper`). No Linux o Python 3.7+
+# liga o modo UTF-8 sozinho no locale C (medido: LC_ALL=C da utf8_mode=1), entao
+# o defeito so aparece la num locale que nao e UTF-8 nem C. Git, gh, tailscale,
+# tesseract e o resto escrevem UTF-8 em qualquer sistema. Medido em 13/12/2026
+# com LC_ALL=C e PYTHONUTF8=0, como o teste acima, para ter um locale que nao e
+# UTF-8: `git_local._git` num commit "Ação “citada”" estourava
 # UnicodeDecodeError; os mesmos bytes em cp1252 estouram no 0x9D das aspas.
 # Filho que e Python precisa tambem de PYTHONIOENCODING=utf-8 no `env`, senao
 # no Windows ele escreve cp1252 e o pai, lendo UTF-8, troca o acento por U+FFFD.
-
-_FUNCOES_DE_SUBPROCESSO = {"run", "check_output", "Popen", "call", "check_call"}
-
 
 def _modo_texto(no: ast.Call) -> bool:
     return any(k.arg in ("text", "universal_newlines") and isinstance(k.value, ast.Constant)
@@ -180,16 +180,13 @@ def _modo_texto(no: ast.Call) -> bool:
 
 
 def _subprocessos_de_texto_sem_encoding(arvore: ast.AST) -> list[int]:
-    linhas = []
-    for no in ast.walk(arvore):
-        if not isinstance(no, ast.Call):
-            continue
-        func = no.func
-        base = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-        if base in _FUNCOES_DE_SUBPROCESSO and _modo_texto(no) \
-                and not any(k.arg == "encoding" for k in no.keywords):
-            linhas.append(no.lineno)
-    return linhas
+    """Qualquer chamada com `text=True` e sem `encoding`, nao so `subprocess.run`:
+    o `text=True` tambem chega pelo `sem_janela(...)`, que monta os kwargs, e pelo
+    `asyncio.to_thread(subprocess.run, ...)`. Uma lista de nomes de funcao deixava
+    os dois de fora (13/12/2026: aqui o `engine` e o `service`, 6 no fork)."""
+    return [no.lineno for no in ast.walk(arvore)
+            if isinstance(no, ast.Call) and _modo_texto(no)
+            and not any(k.arg == "encoding" for k in no.keywords)]
 
 
 def test_nenhum_subprocesso_em_modo_texto_sem_encoding():
@@ -209,6 +206,8 @@ def test_nenhum_subprocesso_em_modo_texto_sem_encoding():
     ("subprocess.check_output(c, universal_newlines=True)", True),
     ("sp.Popen(c, stdout=PIPE, text=True)", True),
     ("run(c, text=True, timeout=5)", True),
+    ("subprocess.run(c, **sem_janela(capture_output=True, text=True, timeout=30))", True),
+    ("asyncio.to_thread(subprocess.run, c, capture_output=True, text=True)", True),
     ('subprocess.run(c, text=True, encoding="utf-8", errors="replace")', False),
     ("subprocess.run(c, capture_output=True)", False),
 ])
@@ -218,8 +217,9 @@ def test_a_varredura_de_subprocesso_pega_o_modo_texto_e_so_ele(chamada, pega):
 
 @pytest.mark.skipif(not hasattr(__import__("os"), "setsid"), reason="depende de locale POSIX")
 def test_git_local_le_commit_com_acento_sob_locale_ascii(tmp_path):
-    """O comportamento, nao so a forma: um interpretador com LC_ALL=C le pelo
-    `git_local._git` a mensagem de um commit com acento e aspas curvas."""
+    """O comportamento, nao so a forma: um interpretador num locale que nao e
+    UTF-8 (LC_ALL=C com PYTHONUTF8=0) le pelo `git_local._git` a mensagem de um
+    commit com acento e aspas curvas."""
     import os
     import shutil
     import subprocess

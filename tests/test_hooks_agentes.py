@@ -133,8 +133,8 @@ def test_o_script_do_claude_devolve_o_comando_com_acento_intacto():
 def test_sem_o_pacote_o_script_repassa_ao_comando_em_utf8(tmp_path):
     """Sem `delegation_core` importavel, o script chama `delegation-core hook`.
     O filho e Python: sem PYTHONIOENCODING=utf-8 ele herdaria o cp1252 e o pai,
-    lendo UTF-8, trocaria o acento por U+FFFD; com o locale ASCII (LC_ALL=C), o
-    pai sem `encoding=` estouraria UnicodeDecodeError."""
+    lendo UTF-8, trocaria o acento por U+FFFD; num locale que nao e UTF-8 (LC_ALL=C
+    com PYTHONUTF8=0), o pai sem `encoding=` estouraria UnicodeDecodeError."""
     duble = tmp_path / "delegation-core"
     duble.write_text(
         f"#!{sys.executable}\n"

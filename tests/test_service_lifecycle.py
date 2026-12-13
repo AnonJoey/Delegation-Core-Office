@@ -74,7 +74,12 @@ def test_windows_run_le_schtasks_na_codepage_do_sistema(monkeypatch):
     assert chamado["errors"] == "replace"
 
 
-def test_unix_run_mantem_a_decodificacao_padrao(monkeypatch):
+def test_unix_run_le_utf8(monkeypatch):
+    """systemctl e launchctl escrevem UTF-8. Num locale UTF-8 isto e o mesmo que
+    a decodificacao padrao; fora dele, a padrao (estrita) podia levantar
+    UnicodeDecodeError dentro do `_run`, que so trata FileNotFoundError e
+    TimeoutExpired. Ate 13/12/2026 este teste afirmava a padrao, para provar que
+    a correcao do schtasks (acima) so valia no Windows."""
     _em("Linux", monkeypatch)
     chamado = {}
 
@@ -85,8 +90,8 @@ def test_unix_run_mantem_a_decodificacao_padrao(monkeypatch):
     monkeypatch.setattr(service.subprocess, "run", executar)
 
     assert _run_real(["systemctl", "--user", "status", "delegation-core"]) == (0, "ok")
-    assert "encoding" not in chamado
-    assert "errors" not in chamado
+    assert chamado["encoding"] == "utf-8"
+    assert chamado["errors"] == "replace"
 
 
 # ── o timeout, que e a razao de stop existir separado ───────────────────────
