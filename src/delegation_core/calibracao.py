@@ -51,6 +51,7 @@ import stat
 
 from .config import CONFIG_DIR
 from .locking import arquivo_travado
+from .arquivos_json import substituir
 
 logger = logging.getLogger("calibracao")
 
@@ -109,7 +110,7 @@ def gravar(tok_sec: float) -> float:
                 fh.flush()
                 os.fsync(fh.fileno())
             os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
-            os.replace(tmp, ARQUIVO)
+            substituir(tmp, ARQUIVO)
     except Exception as e:
         logger.warning("nao foi possivel gravar a calibracao (%s); "
                        "o proximo uso recalibra", e)

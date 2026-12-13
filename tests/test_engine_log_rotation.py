@@ -94,8 +94,8 @@ def test_oversized_log_is_rotated_to_dot_one_and_fresh_log_opened(engine, popen_
 
 
 def test_rotation_replaces_stale_previous_dot_one(engine, popen_blocked):
-    """rename() over an existing target fails on Windows and is what the
-    unlink(missing_ok=True) guards — the old .1 must be replaced, not kept."""
+    """rename() over an existing target fails on Windows; the rotation goes through
+    arquivos_json.substituir (os.replace), so the old .1 must be replaced, not kept."""
     eng, cfg = engine
     rotated = cfg.llama_log_path.with_suffix(cfg.llama_log_path.suffix + ".1")
     rotated.write_bytes(b"ANCIENT-ROTATION")
@@ -146,3 +146,35 @@ def test_missing_binary_short_circuits_before_touching_the_log(engine, popen_blo
     assert not rotated.exists()
     assert cfg.llama_log_path.stat().st_size > TEN_MB
     assert popen_blocked == []
+
+
+def test_previous_handle_is_closed_before_rotating(engine, popen_blocked, monkeypatch):
+    """On Windows the engine's own open handle from the previous start blocked the rename: the
+    rotation now runs after closing it (review of fork PR 314)."""
+    import delegation_core.engine as engine_mod
+    eng, cfg = engine
+    _write_oversized_log(cfg.llama_log_path, b"OLD")
+    previous = open(cfg.llama_log_path, "a", encoding="utf-8")
+    eng._log_fh = previous
+    seen = []
+    real = engine_mod.substituir
+
+    def spy(origem, alvo):
+        seen.append(previous.closed)
+        real(origem, alvo)
+    monkeypatch.setattr(engine_mod, "substituir", spy)
+    assert eng._start() is False
+    assert seen == [True]
+
+
+def test_denied_rotation_does_not_stop_the_start(engine, popen_blocked, monkeypatch):
+    import delegation_core.engine as engine_mod
+    eng, cfg = engine
+    _write_oversized_log(cfg.llama_log_path, b"OLD")
+
+    def denied(origem, alvo):
+        raise PermissionError(13, "denied (fake)")
+    monkeypatch.setattr(engine_mod, "substituir", denied)
+    assert eng._start() is False
+    assert len(popen_blocked) == 1  # the spawn was still reached, appending to the big log
+    assert cfg.llama_log_path.stat().st_size > TEN_MB

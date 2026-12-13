@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
+from .arquivos_json import substituir
 
 logger = logging.getLogger("indice_sqlite")
 
@@ -818,7 +819,7 @@ class ClienteSqlite:
             self._conexao().backup(saida)
         finally:
             saida.close()
-        os.replace(tmp, destino)
+        substituir(tmp, destino)
         return destino
 
     def verificar(self) -> str:

@@ -44,6 +44,7 @@ import secrets
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
+from .arquivos_json import substituir
 
 logger = logging.getLogger("config")
 
@@ -901,7 +902,7 @@ class Config:
                 fh.write(dados)
                 fh.flush()
                 os.fsync(fh.fileno())
-            os.replace(tmp, CONFIG_FILE)
+            substituir(tmp, CONFIG_FILE)
         except Exception:
             tmp.unlink(missing_ok=True)
             raise

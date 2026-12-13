@@ -41,6 +41,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastmcp.server.middleware import Middleware, MiddlewareContext
+from .arquivos_json import substituir
 
 logger = logging.getLogger("client_tracking")
 
@@ -155,7 +156,7 @@ class ClientTrackingMiddleware(Middleware):
         # file into place.
         tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
         tmp.write_text(json.dumps(data), encoding="utf-8")
-        os.replace(tmp, path)
+        substituir(tmp, path)
 
 
 def list_connected_clients() -> list[dict]:

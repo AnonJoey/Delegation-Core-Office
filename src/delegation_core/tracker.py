@@ -8,11 +8,11 @@ Thread-safe via a threading.Lock; writes are atomic (write-then-rename).
 
 import json
 import logging
-import os
 import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
+from .arquivos_json import substituir
 
 logger = logging.getLogger("tracker")
 
@@ -354,7 +354,7 @@ class ProcessTracker:
         tmp = self.store_path.with_suffix(".tmp")
         try:
             tmp.write_text(json.dumps(processes, indent=2), encoding="utf-8")
-            os.replace(tmp, self.store_path)  # atomic on POSIX and Windows
+            substituir(tmp, self.store_path)  # atomic on POSIX and Windows
         except Exception as e:
             logger.error("Could not write processes store: %s", e)
             tmp.unlink(missing_ok=True)

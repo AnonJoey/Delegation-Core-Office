@@ -133,7 +133,8 @@ def _gravar(vault, escopo: dict, texto: str, *, resumo: str = "", metadados=None
     conteudo, _ = _proteger(cfg, _fm_escrever(fm, texto))
     tmp = p.with_name(p.name + ".tmp")
     tmp.write_text(conteudo, encoding="utf-8")
-    tmp.replace(p)
+    from .arquivos_json import substituir
+    substituir(tmp, p)
     rel = p.relative_to(cfg.vault).as_posix()
     if vault.index_note(conteudo, {"title": fm["title"], "path": rel, "folder": rel.split("/")[0]}):
         vault.stamp_indexed([rel])

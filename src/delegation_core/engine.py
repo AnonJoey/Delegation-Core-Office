@@ -33,6 +33,7 @@ import requests
 
 from . import gpu
 from . import calibracao
+from .arquivos_json import substituir
 from .config import Config
 
 logger = logging.getLogger("engine")
@@ -854,10 +855,20 @@ class DelegationEngine:
             # persistent service accumulates, not within a single run.
             _MAX_LLAMA_LOG_BYTES = 10 * 1024 * 1024
             log_path = self.cfg.llama_log_path
+            # The handle from the previous start is closed before rotating: on Windows the
+            # process holding its own log blocked the replace (review of fork PR 314).
+            if self._log_fh:
+                self._log_fh.close()
+                self._log_fh = None
             if log_path.exists() and log_path.stat().st_size > _MAX_LLAMA_LOG_BYTES:
-                rotated = log_path.with_suffix(log_path.suffix + ".1")
-                rotated.unlink(missing_ok=True)
-                log_path.rename(rotated)
+                # os.rename on Windows refuses an existing destination; the replace writes over the
+                # old .1 and retries while a reader holds either file. If it is still denied,
+                # llama.cpp starts appending to the big log: rotating it is not worth leaving the
+                # local model out.
+                try:
+                    substituir(log_path, log_path.with_suffix(log_path.suffix + ".1"))
+                except OSError as e:
+                    logger.warning("llama.cpp log not rotated (%s); appending to %s", e, log_path)
             # Endurecimento e nao defeito: o objeto vai para Popen(stdout=...),
             # que usa o fd cru, entao o llama.cpp escreve os proprios bytes.
             # Explicito para que uma escrita futura em Python por aqui nao herde

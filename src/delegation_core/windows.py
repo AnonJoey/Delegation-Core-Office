@@ -29,9 +29,9 @@ Two invariants, both enforced here rather than left to callers:
 
 import json
 import logging
-import os
 import shutil
 from pathlib import Path
+from .arquivos_json import substituir
 
 logger = logging.getLogger("windows")
 
@@ -83,7 +83,7 @@ def _atomic_write(path: Path, text: str) -> None:
     would leave the client unable to start, so this is not optional."""
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    substituir(tmp, path)
 
 
 def read_client_config() -> dict:

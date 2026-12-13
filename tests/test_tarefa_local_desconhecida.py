@@ -98,3 +98,26 @@ def test_as_tres_tabelas_de_orcamento_tem_os_mesmos_nomes():
 def test_docstring_lista_todos_os_nomes():
     doc = server.local_task_submit.__doc__
     assert all(nome in doc for nome in engine._TASK_BUDGETS)
+
+
+def test_leitura_negada_volta_como_erro_repetivel(monkeypatch):
+    """Terceira revisao do PR 314 do fork: submit e cancel levantam LeituraNegada quando a fila nao se le agora;
+    a ferramenta devolvia a excecao crua. Agora e `unavailable`, com retryable, e nada foi gravado."""
+    def negada(*a, **k):
+        raise localqueue.LeituraNegada("local task store not readable now (fake)")
+    monkeypatch.setattr(localqueue, "submit", negada)
+    monkeypatch.setattr(localqueue, "cancel", negada)
+    for r in (server.local_task_submit("p"), server.local_task_cancel("x")):
+        r = json.loads(r)
+        assert r["retryable"] is True and "not readable now" in r["error"]
+
+
+def test_troca_negada_na_gravacao_tambem_volta_como_erro_repetivel(monkeypatch):
+    """Quinta revisao do PR 314 do fork: a troca negada no _write e um PermissionError comum, nao LeituraNegada."""
+    def negada(*a, **k):
+        raise PermissionError(13, "denied (fake)")
+    monkeypatch.setattr(localqueue, "submit", negada)
+    monkeypatch.setattr(localqueue, "cancel", negada)
+    for r in (server.local_task_submit("p"), server.local_task_cancel("x")):
+        assert json.loads(r)["retryable"] is True
+

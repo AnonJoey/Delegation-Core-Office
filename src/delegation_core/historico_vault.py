@@ -26,6 +26,7 @@ import logging
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+from .arquivos_json import substituir
 
 logger = logging.getLogger("historico_vault")
 
@@ -169,7 +170,7 @@ def trazer_da_pasta_antiga(antiga: Path, nova: Path, prazo_s: float = 60.0) -> d
                 destino.parent.mkdir(exist_ok=True)
                 tmp = destino.with_name(destino.name + ".tmp")
                 shutil.copyfile(arq, tmp)
-                tmp.replace(destino)
+                substituir(tmp, destino)
                 copiados += 1
             except OSError:
                 falhas += 1

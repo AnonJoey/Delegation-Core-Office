@@ -51,6 +51,7 @@ from .config import (  # noqa: F401  (moram no config; reexportados)
     caminho_local_do_indice,
     em_pasta_sincronizada,
 )
+from .arquivos_json import substituir
 
 logger = logging.getLogger("recuperacao")
 
@@ -87,7 +88,7 @@ def _gravar_json(caminho: Path, dados: dict) -> None:
             json.dump(dados, f, indent=2, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, caminho)
+        substituir(tmp, caminho)
     except Exception:
         with contextlib.suppress(OSError):
             os.unlink(tmp)

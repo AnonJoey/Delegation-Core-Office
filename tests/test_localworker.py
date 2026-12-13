@@ -268,3 +268,85 @@ def test_unload_is_not_attempted_when_nothing_is_loaded():
     finally:
         worker.stop()
     assert engine.shutdowns == 0
+
+
+def test_an_answer_whose_finish_is_denied_is_kept_and_written_later(monkeypatch):
+    """Third review of fork PR 314: with the store read denied when the answer arrived, the answer was lost and
+    the task stayed running until a restart ran it again. Now it waits in the worker and goes in later."""
+    engine = FakeEngine()
+    t = localqueue.submit("keep the answer")
+    real = localqueue.finish
+    denials = {"n": 3}
+
+    def flaky(task_id, **kw):
+        if denials["n"]:
+            denials["n"] -= 1
+            raise localqueue.LeituraNegada("denied (fake)")
+        return real(task_id, **kw)
+    monkeypatch.setattr(localqueue, "finish", flaky)
+    worker = LocalTaskWorker(engine, poll_seconds=0.01)
+    worker.start()
+    try:
+        assert _drain(worker, lambda: localqueue.get(t["id"])["status"] == "done")
+        assert worker.running
+    finally:
+        worker.stop()
+    assert localqueue.get(t["id"])["result"] == "answer to keep the answer"
+    assert len(engine.calls) == 1
+    assert denials["n"] == 0 and worker._pendentes == []
+
+
+def test_a_denied_replace_in_claim_or_requeue_does_not_end_the_worker(monkeypatch):
+    """Fourth review of fork PR 314: the replace inside claim_next (and requeue_orphans, at start) can still raise
+    after its retries; nothing caught it in _run, and the thread ended with the queue and the kept answers."""
+    engine = FakeEngine()
+    t = localqueue.submit("still runs")
+    real_claim = localqueue.claim_next
+    denials = {"claim": 2}
+
+    def flaky_claim(*a, **k):
+        if denials["claim"]:
+            denials["claim"] -= 1
+            raise PermissionError(13, "denied (fake)")
+        return real_claim(*a, **k)
+
+    def denied_requeue():
+        raise PermissionError(13, "denied (fake)")
+    monkeypatch.setattr(localqueue, "claim_next", flaky_claim)
+    monkeypatch.setattr(localqueue, "requeue_orphans", denied_requeue)
+    worker = LocalTaskWorker(engine, poll_seconds=0.01)
+    worker.start()
+    try:
+        assert _drain(worker, lambda: localqueue.get(t["id"])["status"] == "done")
+        assert worker.running
+    finally:
+        worker.stop()
+    assert denials["claim"] == 0
+
+
+def test_a_kept_answer_is_written_when_the_worker_stops(monkeypatch):
+    """Sixth review of fork PR 314: an answer still in _pendentes was dropped without a word on stop, and the
+    next start ran the task again. Now stop tries once more; here the store is readable again by then."""
+    engine = FakeEngine()
+    t = localqueue.submit("written on stop")
+    real = localqueue.finish
+    state = {"deny": True, "calls": 0}
+
+    def flaky(task_id, **kw):
+        state["calls"] += 1
+        if state["deny"]:
+            raise localqueue.LeituraNegada("denied (fake)")
+        return real(task_id, **kw)
+    monkeypatch.setattr(localqueue, "finish", flaky)
+    worker = LocalTaskWorker(engine, poll_seconds=60)   # no second poll before stop
+    worker.start()
+    try:
+        # the denied finish, then the denied retry at the top of the loop: the worker now waits its poll
+        assert _drain(worker, lambda: state["calls"] >= 2)
+        assert localqueue.get(t["id"])["status"] == "running"
+        state["deny"] = False
+    finally:
+        worker.stop()
+    assert localqueue.get(t["id"])["status"] == "done"
+    assert worker._pendentes == []
+

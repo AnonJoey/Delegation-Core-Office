@@ -739,7 +739,8 @@ def cmd_ocr_setup(args):
             console.print(f"[red]  {lang}: falhou ({e})[/red]")
             tmp.unlink(missing_ok=True)
             return 1
-        tmp.replace(alvo)
+        from .arquivos_json import substituir
+        substituir(tmp, alvo)
         console.print(f"  {lang}: {alvo.stat().st_size // 1024} KB")
     from .imagens import idiomas_disponiveis
     console.print(f"idiomas disponiveis: {', '.join(idiomas_disponiveis(destino))}")

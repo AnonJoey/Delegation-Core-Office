@@ -46,7 +46,8 @@ def registrar(sumidas: int, no_indice: int, amostra: list[str]) -> dict:
     alvo.parent.mkdir(parents=True, exist_ok=True)
     tmp = alvo.with_suffix(".tmp")
     tmp.write_text(json.dumps(estado, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(alvo)
+    from .arquivos_json import substituir
+    substituir(tmp, alvo)
     return estado
 
 

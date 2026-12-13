@@ -18,6 +18,7 @@ import shutil
 from pathlib import Path
 
 from .clients import SELF
+from .arquivos_json import substituir
 
 
 def cursor_config() -> Path:
@@ -66,7 +67,7 @@ def _instalar(cliente: str, caminho: Path, raiz: str, entrada: dict) -> dict:
             shutil.copy2(caminho, copia)
     tmp = caminho.with_suffix(caminho.suffix + ".tmp")
     tmp.write_text(json.dumps(dados, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(caminho)
+    substituir(tmp, caminho)
     return {"client": cliente, "path": str(caminho), "status": "updated" if antes else "installed"}
 
 

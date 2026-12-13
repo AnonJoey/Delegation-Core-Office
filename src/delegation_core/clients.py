@@ -54,6 +54,7 @@ from pathlib import Path
 
 from .config import Config
 from .windows import SELF, read_client_config, write_client_config
+from .arquivos_json import substituir
 
 logger = logging.getLogger("clients")
 
@@ -203,7 +204,7 @@ def install_antigravity(cfg: Config) -> dict:
     # one is read by every agy session.
     tmp = ANTIGRAVITY_CONFIG.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(ANTIGRAVITY_CONFIG)
+    substituir(tmp, ANTIGRAVITY_CONFIG)
     return {"client": "antigravity", "path": str(ANTIGRAVITY_CONFIG),
             "status": "updated" if before else "installed"}
 
@@ -255,7 +256,7 @@ def install_claude_desktop(cfg: Config, target_path: Path | None = None) -> dict
 
     tmp = config_file.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(config_file)
+    substituir(tmp, config_file)
     return {"client": "claude-desktop", "path": str(config_file),
             "status": "updated" if before else "installed",
             "repaired_unsafe_url_entry": reparado}
@@ -363,7 +364,7 @@ def install_chrome_antigravity(target_path: Path | None = None) -> dict:
 
     tmp = config_file.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(config_file)
+    substituir(tmp, config_file)
     return {"client": "antigravity", "path": str(config_file), "status": "updated" if before else "installed"}
 
 
@@ -438,7 +439,7 @@ def _gravar_settings(path: Path, dados: dict) -> None:
             shutil.copy2(path, backup)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(dados, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    substituir(tmp, path)
 
 
 def _sem_os_nossos(grupos: list) -> tuple[list, int]:

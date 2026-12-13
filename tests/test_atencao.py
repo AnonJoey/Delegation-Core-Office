@@ -197,6 +197,36 @@ def test_para_cliente_sem_arquivo_ou_velho(tmp_path):
     assert atencao.para_cliente(tmp_path, "x") is None
 
 
+def _replace_denied(monkeypatch):
+    """On Windows os.replace is denied with the destination open; on the server loop substituir tries once."""
+    from delegation_core import arquivos_json
+
+    def denied(origem, alvo):
+        raise PermissionError(13, "denied (fake)")
+    monkeypatch.setattr(arquivos_json.os, "replace", denied)
+
+
+def test_para_cliente_with_the_replace_denied_shows_and_leaves_no_tmp(tmp_path, monkeypatch):
+    """Before, the exception went up: the heartbeat returned an empty attention and atencao_vistas.json.tmp
+    stayed (measured in the fork on 13/12/2026 with a fake os.replace). Now it shows, and the items come back."""
+    _grava(tmp_path, [dict(ITEM, chave=f"k{i}", texto=f"item {i}") for i in range(3)])
+    with monkeypatch.context() as m:
+        _replace_denied(m)
+        a = atencao.para_cliente(tmp_path, "cli")
+        assert [x["what"] for x in a["new"]] == ["item 0", "item 1", "item 2"]
+        assert not (tmp_path / "atencao_vistas.json.tmp").exists()
+    assert [x["what"] for x in atencao.para_cliente(tmp_path, "cli")["new"]] == ["item 0", "item 1", "item 2"]
+    assert atencao.para_cliente(tmp_path, "cli")["new"] == []
+
+
+def test_gravar_with_the_replace_denied_leaves_no_tmp(cfg, tmp_path, monkeypatch):
+    cfg.referencias_enabled = False
+    _replace_denied(monkeypatch)
+    with pytest.raises(PermissionError):
+        atencao.gravar(cfg, tmp_path, abertos=[])
+    assert not (tmp_path / "atencao.json.tmp").exists()
+
+
 def test_heartbeat_traz_attention(tmp_path, monkeypatch):
     import delegation_core.server as server
     from delegation_core import config

@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from pathlib import Path
-from .arquivos_json import ler_json
+from .arquivos_json import ler_json, substituir
 
 CANAIS = ("branch", "stable")
 MANTER = 20
@@ -48,7 +48,7 @@ def registrar_antes(raiz: Path, destino: str) -> dict | None:
     arq.parent.mkdir(parents=True, exist_ok=True)
     tmp = arq.with_suffix(".tmp")
     tmp.write_text(json.dumps(hist, indent=2), encoding="utf-8")
-    tmp.replace(arq)
+    substituir(tmp, arq)
     return item
 
 

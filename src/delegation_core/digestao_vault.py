@@ -20,6 +20,7 @@ import logging
 import re
 import time
 from pathlib import Path
+from .arquivos_json import substituir
 
 _BRUTA = re.compile(r"transcript|transcri[cç][aã]o", re.IGNORECASE)
 _DATA = re.compile(r"(\d{4}-\d{2}-\d{2})")
@@ -65,7 +66,7 @@ def _lembrar_vazias(cfg, vazias: dict) -> None:
         arq.parent.mkdir(parents=True, exist_ok=True)
         tmp = arq.with_name(arq.name + ".tmp")
         tmp.write_text(json.dumps(vazias, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(arq)
+        substituir(tmp, arq)
     except OSError:
         pass  # perder a lista custa uma chamada rapida por nota na proxima noite; nao derruba o job
 
@@ -96,7 +97,7 @@ def _lembrar_falhas(cfg, falhas: dict) -> None:
         arq.parent.mkdir(parents=True, exist_ok=True)
         tmp = arq.with_name(arq.name + ".tmp")
         tmp.write_text(json.dumps(falhas, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(arq)
+        substituir(tmp, arq)
     except OSError:
         pass  # perder a lista so faz a transcricao ser tentada de novo
 
