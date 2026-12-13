@@ -147,6 +147,62 @@ def test_corrupt_store_is_set_aside_not_fatal(store):
     assert localqueue.submit("after the damage")["status"] == "queued"
 
 
+def test_store_that_is_not_utf8_is_set_aside_not_fatal(store):
+    store.write_bytes(b"\xff\xfe not utf-8")
+    assert localqueue.list_tasks() == []
+    assert store.with_suffix(".json.corrupt").exists()
+
+
+def test_a_read_that_fails_does_not_set_a_healthy_store_aside(store, monkeypatch):
+    """On Windows the open can be denied for a moment (another process or the antivirus holding the
+    file). Before, that also moved the store to .json.corrupt, and with the retry in substituir the
+    move went through: the queue emptied (review of fork PR 314)."""
+    from pathlib import Path
+    localqueue.submit("keep me")
+    assert len(localqueue.list_tasks()) == 1
+    localqueue._cache = None
+    real_open = Path.open
+
+    def denied(self, *a, **k):
+        if self == localqueue.STORE_PATH:
+            raise PermissionError(13, "denied (fake)")
+        return real_open(self, *a, **k)
+    with monkeypatch.context() as m:
+        m.setattr(Path, "open", denied)
+        assert localqueue.list_tasks() == []
+        assert not store.with_suffix(".json.corrupt").exists()
+    assert [t["prompt"] for t in localqueue.list_tasks()] == ["keep me"]
+
+
+def _read_denied(m):
+    from pathlib import Path
+    real_open = Path.open
+
+    def denied(self, *a, **k):
+        if self == localqueue.STORE_PATH:
+            raise PermissionError(13, "denied (fake)")
+        return real_open(self, *a, **k)
+    m.setattr(Path, "open", denied)
+
+
+def test_writers_never_write_a_list_built_from_a_failed_read(store, monkeypatch):
+    """With nothing cached (a daemon that just started), a denied read used to return [] and submit
+    wrote [new] over the real queue (second review of fork PR 314). Now the writers stop."""
+    first = localqueue.submit("keep me")
+    localqueue._cache = None
+    with monkeypatch.context() as m:
+        _read_denied(m)
+        with pytest.raises(OSError):
+            localqueue.submit("new")
+        with pytest.raises(OSError):
+            localqueue.cancel(first["id"])
+        assert localqueue.claim_next() is None          # the worker tries again on its next poll
+        assert localqueue.finish(first["id"], result="x") is None
+        assert localqueue.requeue_orphans() == 0
+    tasks = localqueue.list_tasks()
+    assert [(t["prompt"], t["status"]) for t in tasks] == [("keep me", "queued")]
+
+
 def test_stats_counts_by_status():
     localqueue.submit("q1")
     done = localqueue.submit("q2")

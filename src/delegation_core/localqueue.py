@@ -39,6 +39,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from .arquivos_json import substituir
 
 logger = logging.getLogger("localqueue")
 
@@ -98,7 +99,12 @@ def _assinatura() -> tuple[str, int, int] | None:
     return (str(STORE_PATH), st.st_mtime_ns, st.st_size)
 
 
-def _read() -> list[dict]:
+class LeituraNegada(OSError):
+    """The store exists but could not be read now. Whoever writes stops here: a list built from a
+    failed read would be written over the real queue (second review of fork PR 314)."""
+
+
+def _read(para_gravar: bool = False) -> list[dict]:
     """As tarefas do disco, como copias: quem chama pode mexer sem tocar no cache.
 
     Relida so quando o arquivo mudou por fora (outro processo, edicao a mao);
@@ -118,17 +124,27 @@ def _read() -> list[dict]:
     except FileNotFoundError:
         _cache = None
         return []
-    except (json.JSONDecodeError, OSError) as e:
-        # A corrupt store must not take the daemon down with it: the queue is an
-        # accessory to a server whose real job is the vault. Move it aside so the
-        # next write starts clean and the damaged file is still there to look at.
-        logger.error("local task store unreadable (%s) — starting a new one", e)
+    except ValueError as e:
+        # A corrupt store (broken JSON, or bytes that are not UTF-8) must not take the
+        # daemon down with it: the queue is an accessory to a server whose real job is
+        # the vault. Move it aside so the next write starts clean and the damaged file
+        # is still there to look at.
+        logger.error("local task store corrupt (%s), starting a new one", e)
         _cache = None
         try:
-            STORE_PATH.replace(STORE_PATH.with_suffix(".json.corrupt"))
+            substituir(STORE_PATH, STORE_PATH.with_suffix(".json.corrupt"))
         except OSError:
             pass
         return []
+    except OSError as e:
+        # A read that failed is not a corrupt file (on Windows, another process or the
+        # antivirus holding it): it stays where it is. Before, it went aside too, and
+        # with the retry in substituir the move went through, emptying a healthy queue
+        # (review of fork PR 314). The last copy read, if there is one.
+        logger.warning("local task store not readable now (%s); keeping it", e)
+        if para_gravar:
+            raise LeituraNegada(f"local task store not readable now ({e}); nothing was written") from e
+        return [dict(t) for t in _cache[1]] if _cache is not None else []
 
 
 def _write(tasks: list[dict]) -> None:
@@ -140,7 +156,7 @@ def _write(tasks: list[dict]) -> None:
         json.dump(tasks, fh, indent=2, ensure_ascii=False)
         fh.flush()
         os.fsync(fh.fileno())
-    tmp.replace(STORE_PATH)
+    substituir(tmp, STORE_PATH)
     global _cache
     assinatura = _assinatura()
     _cache = (assinatura, [dict(t) for t in tasks]) if assinatura is not None else None
@@ -190,7 +206,7 @@ def submit(prompt: str, system: str = "", task: str = "default",
         "error": None,
     }
     with _lock:
-        tasks = _read()
+        tasks = _read(para_gravar=True)
         tasks.append(record)
         _write(_prune(tasks))
     logger.info("queued local task %s from %s (%s)", record["id"], submitted_by, task)
@@ -221,7 +237,7 @@ def cancel(task_id: str) -> dict | None:
     is shared with every other queued task — the cure is worse than the wait.
     """
     with _lock:
-        tasks = _read()
+        tasks = _read(para_gravar=True)
         for t in tasks:
             if t["id"] != task_id:
                 continue
@@ -243,7 +259,10 @@ def claim_next(now: str = "") -> dict | None:
     """
     now = now or _now()
     with _lock:
-        tasks = _read()
+        try:
+            tasks = _read(para_gravar=True)
+        except LeituraNegada:
+            return None  # the worker tries again on its next poll
         promovidas = 0
         for t in sorted(tasks, key=lambda t: t["created"]):
             if t["status"] == "scheduled" and t["run_after"] and _vencida(t["run_after"], now):
@@ -278,7 +297,13 @@ def finish(task_id: str, result: str = "", error: str = "") -> dict | None:
     reporting a bare "empty result".
     """
     with _lock:
-        tasks = _read()
+        try:
+            tasks = _read(para_gravar=True)
+        except LeituraNegada as e:
+            # Raising here would end the worker thread (_run_one calls finish from its except).
+            # The task stays running, and requeue_orphans returns it at the next start.
+            logger.error("local task %s not finished: %s", task_id, e)
+            return None
         for t in tasks:
             if t["id"] != task_id:
                 continue
@@ -303,7 +328,11 @@ def requeue_orphans() -> int:
     simply sit there looking active forever. Called once at startup.
     """
     with _lock:
-        tasks = _read()
+        try:
+            tasks = _read(para_gravar=True)
+        except LeituraNegada as e:
+            logger.error("interrupted tasks not requeued: %s", e)
+            return 0
         orphans = [t for t in tasks if t["status"] == "running"]
         for t in orphans:
             t["status"] = "queued"
