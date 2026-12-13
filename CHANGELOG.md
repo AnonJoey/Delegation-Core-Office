@@ -71,6 +71,15 @@ This changelog is derived directly from the canonical versioning recorded across
   "[WinError 5] Access is denied" (run 48945370460). On Linux no file in the folder stays open after the fixture;
   the Windows cause was not measured, so this only retries, up to 50 attempts, and raises the same error if it
   persists.
+- **A digest summary takes the session date from the frontmatter when the file name has none.** The session
+  exporter writes `transcript-<id>.md` with the date only in the frontmatter: 305 of the 677 raw transcripts in
+  the team server's vault on 2026-12-13. Their summaries got the date of the day the digest ran, so three November
+  sessions became notes of 2026-12-12. The queue order uses the same date now; what enters the queue does not
+  change. Port of the fork's fix of 2026-12-13.
+- **`doctor` no longer reports an empty binary, model or vault path as present.** `Path("")` is the current
+  folder, which exists, and an unreadable `config.json` falls back to defaults with those fields empty and
+  `engine_mode` "local": the doctor said "binary and model present" and checked the vault folders in the current
+  directory. Empty fields are now listed as missing. Port of the fork's fix of 2026-12-13.
 - **The compression pool test now warms every worker before it measures the event loop.** Its comment said it
   warmed the workers, but one call started one: `ProcessPoolExecutor` starts workers on demand (spawn and
   forkserver), so the other three started inside the measured window. Measured on a Linux PC on 2026-12-12: one
