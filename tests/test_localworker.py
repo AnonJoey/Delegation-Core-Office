@@ -268,3 +268,30 @@ def test_unload_is_not_attempted_when_nothing_is_loaded():
     finally:
         worker.stop()
     assert engine.shutdowns == 0
+
+
+def test_an_answer_whose_finish_is_denied_is_kept_and_written_later(monkeypatch):
+    """Third review of fork PR 314: with the store read denied when the answer arrived, the answer was lost and
+    the task stayed running until a restart ran it again. Now it waits in the worker and goes in later."""
+    engine = FakeEngine()
+    t = localqueue.submit("keep the answer")
+    real = localqueue.finish
+    denials = {"n": 3}
+
+    def flaky(task_id, **kw):
+        if denials["n"]:
+            denials["n"] -= 1
+            raise localqueue.LeituraNegada("denied (fake)")
+        return real(task_id, **kw)
+    monkeypatch.setattr(localqueue, "finish", flaky)
+    worker = LocalTaskWorker(engine, poll_seconds=0.01)
+    worker.start()
+    try:
+        assert _drain(worker, lambda: localqueue.get(t["id"])["status"] == "done")
+        assert worker.running
+    finally:
+        worker.stop()
+    assert localqueue.get(t["id"])["result"] == "answer to keep the answer"
+    assert len(engine.calls) == 1
+    assert denials["n"] == 0 and worker._pendentes == []
+

@@ -1116,6 +1116,9 @@ def local_task_submit(prompt: str, system: str = "", task: str = "default",
     except ValueError as e:
         # Prompt vazio e run_after que nao se le: os dois sao do pedido.
         return json.dumps(erros.entrada_invalida(str(e)))
+    except _localqueue.LeituraNegada as e:
+        # The store could not be read now (on Windows, a reader holding it): nothing was written.
+        return json.dumps(erros.indisponivel(str(e)))
     return json.dumps({
         "task_id": record["id"],
         "status": record["status"],
@@ -1171,7 +1174,10 @@ def local_task_cancel(task_id: str) -> str:
     A running task is left alone and reported as running: stopping it would mean
     killing the llama.cpp process every other queued task is waiting on.
     """
-    record = _localqueue.cancel(task_id)
+    try:
+        record = _localqueue.cancel(task_id)
+    except _localqueue.LeituraNegada as e:
+        return json.dumps(erros.indisponivel(str(e)))
     if record is None:
         return json.dumps(erros.nao_encontrado(f"No local task {task_id!r}."))
     return json.dumps(record)

@@ -57,6 +57,10 @@ class LocalTaskWorker:
         self._idle_since: float | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        # Answers whose finish could not be written yet (store not readable or not replaceable
+        # now): kept here and written before the next claim, so a two-minute inference is not
+        # thrown away by a reader holding the file for a moment (third review of fork PR 314).
+        self._pendentes: list[tuple[str, dict]] = []
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -87,6 +91,9 @@ class LocalTaskWorker:
         asyncio.set_event_loop(loop)
         try:
             while not self._stop.is_set():
+                if not self._gravar_pendentes():
+                    self._stop.wait(self._poll)
+                    continue
                 task = localqueue.claim_next()
                 if task is None:
                     self._maybe_unload_idle_model()
@@ -139,6 +146,29 @@ class LocalTaskWorker:
             # task still runs against whatever is (or isn't) loaded.
             logger.warning("could not unload the idle local model: %s", e)
 
+    def _finish(self, task_id: str, **kw) -> dict | None:
+        """localqueue.finish; when the store cannot be read or replaced now, the answer waits in
+        _pendentes and goes in before the next claim. None also when it was kept."""
+        try:
+            return localqueue.finish(task_id, **kw)
+        except OSError as e:
+            logger.warning("local task %s: answer kept, store not writable now (%s); "
+                           "trying again before the next task", task_id, e)
+            self._pendentes.append((task_id, kw))
+            return None
+
+    def _gravar_pendentes(self) -> bool:
+        """True when no answer is waiting to be written."""
+        while self._pendentes:
+            task_id, kw = self._pendentes[0]
+            try:
+                localqueue.finish(task_id, **kw)
+            except OSError:
+                return False
+            self._pendentes.pop(0)
+            logger.info("local task %s: kept answer written", task_id)
+        return True
+
     def _run_one(self, loop, task: dict) -> None:
         started = time.time()
         try:
@@ -150,14 +180,14 @@ class LocalTaskWorker:
                     force_local=True,
                 )
             )
-            localqueue.finish(task["id"], result=result)
-            logger.info(
-                "local task %s done in %.1fs (%s)",
-                task["id"], time.time() - started, task.get("submitted_by", "unknown"),
-            )
+            if self._finish(task["id"], result=result) is not None:
+                logger.info(
+                    "local task %s done in %.1fs (%s)",
+                    task["id"], time.time() - started, task.get("submitted_by", "unknown"),
+                )
         except Exception as e:
             # A failed task must reach a terminal state, or it stays `running`
             # forever and the next restart quietly requeues it into the same
             # failure. The submitter reads the reason off the record.
-            localqueue.finish(task["id"], error=f"{type(e).__name__}: {e}")
+            self._finish(task["id"], error=f"{type(e).__name__}: {e}")
             logger.warning("local task %s failed: %s", task["id"], e)

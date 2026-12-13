@@ -297,13 +297,8 @@ def finish(task_id: str, result: str = "", error: str = "") -> dict | None:
     reporting a bare "empty result".
     """
     with _lock:
-        try:
-            tasks = _read(para_gravar=True)
-        except LeituraNegada as e:
-            # Raising here would end the worker thread (_run_one calls finish from its except).
-            # The task stays running, and requeue_orphans returns it at the next start.
-            logger.error("local task %s not finished: %s", task_id, e)
-            return None
+        # A denied read raises LeituraNegada: the worker keeps the answer and calls again.
+        tasks = _read(para_gravar=True)
         for t in tasks:
             if t["id"] != task_id:
                 continue

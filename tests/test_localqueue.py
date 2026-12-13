@@ -197,7 +197,8 @@ def test_writers_never_write_a_list_built_from_a_failed_read(store, monkeypatch)
         with pytest.raises(OSError):
             localqueue.cancel(first["id"])
         assert localqueue.claim_next() is None          # the worker tries again on its next poll
-        assert localqueue.finish(first["id"], result="x") is None
+        with pytest.raises(OSError):                     # the worker keeps the answer
+            localqueue.finish(first["id"], result="x")
         assert localqueue.requeue_orphans() == 0
     tasks = localqueue.list_tasks()
     assert [(t["prompt"], t["status"]) for t in tasks] == [("keep me", "queued")]
