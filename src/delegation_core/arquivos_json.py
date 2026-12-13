@@ -9,7 +9,14 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
+
+#: Attempts of `os.replace` on Windows, where it is denied (PermissionError, WinError 5) while the
+#: destination is open, whatever the sharing mode of whoever opened it (bpo-46003, Eryk Sun): a reader
+#: without the lock holds the file for milliseconds. Waits of 0.01 s doubling, 0.31 s in all. On POSIX a
+#: rename does not depend on who has the file open, and a PermissionError there does not go away.
+_TENTATIVAS_REPLACE = 6 if os.name == "nt" else 1
 
 
 def ler_json(caminho: Path, tipo: type = dict):
@@ -27,4 +34,14 @@ def gravar_json(caminho: Path, dados) -> None:
     caminho.parent.mkdir(parents=True, exist_ok=True)
     tmp = caminho.with_suffix(caminho.suffix + ".tmp")
     tmp.write_text(json.dumps(dados, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, caminho)
+    espera = 0.01
+    for tentativa in range(_TENTATIVAS_REPLACE):
+        try:
+            os.replace(tmp, caminho)
+            return
+        except PermissionError:
+            if tentativa == _TENTATIVAS_REPLACE - 1:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(espera)
+            espera *= 2

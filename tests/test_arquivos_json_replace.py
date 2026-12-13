@@ -1,0 +1,95 @@
+"""`gravar_json` on Windows: `os.replace` is denied while a reader has the destination open (bpo-46003).
+
+Port of fork PR 312. `perguntas.listar` reads `open_questions.json` without the lock, and the cards
+lock is a thread lock another process does not see, so a reader in the middle made the write fail.
+"""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from delegation_core import arquivos_json
+
+
+def _replace_que_nega(vezes, chamadas):
+    real = os.replace
+
+    def replace(origem, alvo):
+        chamadas.append(1)
+        if len(chamadas) <= vezes:
+            raise PermissionError(13, "Access is denied")
+        return real(origem, alvo)
+    return replace
+
+
+def _pasta(tmp_path):
+    d = tmp_path / "so_o_alvo"
+    d.mkdir()
+    alvo = d / "a.json"
+    alvo.write_text('"velho"', encoding="utf-8")
+    return d, alvo
+
+
+def test_gravar_json_tenta_de_novo_o_replace_negado(tmp_path, monkeypatch):
+    monkeypatch.setattr(arquivos_json, "_TENTATIVAS_REPLACE", 4)
+    esperas, chamadas = [], []
+    monkeypatch.setattr(arquivos_json.time, "sleep", esperas.append)
+    monkeypatch.setattr(arquivos_json.os, "replace", _replace_que_nega(2, chamadas))
+    d, alvo = _pasta(tmp_path)
+    arquivos_json.gravar_json(alvo, "novo")
+    assert arquivos_json.ler_json(alvo, str) == "novo"
+    assert len(chamadas) == 3 and esperas == [0.01, 0.02]
+    assert [p.name for p in d.iterdir()] == ["a.json"]
+
+
+def test_gravar_json_desiste_depois_das_tentativas_sem_deixar_temporario(tmp_path, monkeypatch):
+    monkeypatch.setattr(arquivos_json, "_TENTATIVAS_REPLACE", 3)
+    chamadas = []
+    monkeypatch.setattr(arquivos_json.time, "sleep", lambda s: None)
+    monkeypatch.setattr(arquivos_json.os, "replace", _replace_que_nega(99, chamadas))
+    d, alvo = _pasta(tmp_path)
+    with pytest.raises(PermissionError):
+        arquivos_json.gravar_json(alvo, "novo")
+    assert len(chamadas) == 3
+    assert alvo.read_text(encoding="utf-8") == '"velho"'
+    assert [p.name for p in d.iterdir()] == ["a.json"]
+
+
+def test_no_posix_o_replace_negado_nao_e_repetido(tmp_path, monkeypatch):
+    if os.name == "nt":
+        assert arquivos_json._TENTATIVAS_REPLACE > 1
+        return
+    assert arquivos_json._TENTATIVAS_REPLACE == 1
+    chamadas = []
+    monkeypatch.setattr(arquivos_json.os, "replace", _replace_que_nega(1, chamadas))
+    d, alvo = _pasta(tmp_path)
+    with pytest.raises(PermissionError):
+        arquivos_json.gravar_json(alvo, "novo")
+    assert len(chamadas) == 1
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows denies the replace with the destination open")
+def test_no_windows_o_replace_com_o_destino_aberto_e_negado_e_a_escrita_passa(tmp_path, monkeypatch):
+    """Measures on Windows what bpo-46003 says: the first attempt is denied with a reader open; the reader
+    closes when the denial happens (no clock), and the next attempt goes through."""
+    d, alvo = _pasta(tmp_path)
+    leitor = open(alvo, "rb")
+    negados = []
+    real = os.replace
+
+    def replace(origem, destino):
+        try:
+            return real(origem, destino)
+        except PermissionError:
+            negados.append(1)
+            leitor.close()
+            raise
+
+    monkeypatch.setattr(arquivos_json.os, "replace", replace)
+    try:
+        arquivos_json.gravar_json(alvo, "novo")
+    finally:
+        leitor.close()
+    assert negados == [1]
+    assert arquivos_json.ler_json(alvo, str) == "novo"
