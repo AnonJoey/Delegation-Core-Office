@@ -65,7 +65,9 @@ This changelog is derived directly from the canonical versioning recorded across
   answering ok. The registry's read-modify-write now runs under `locking.ler_modificar_escrever`
   (`registro_grafos.atualizar_registro`). A registry failure (lock not acquired in time, disk) is an error in the
   answer, and one in the second save no longer passes for a filing failure: the notes are in the vault, and the
-  answer says their paths are not in the registry.
+  answer says their paths are not in the registry. Two builds of the SAME name: the second save also keeps the paths
+  the other build saved after its read, so no note is left in the vault with no rebuild to clean it up; the entry's
+  metadata is the last build that registered.
 - **Text between processes is UTF-8: agent hooks and text-mode subprocess calls.** The case that matters is
   Windows, where a pipe uses the ANSI code page (cp1252) with strict errors (per the `sys.stdin` and `subprocess`
   documentation). The 11 hook scripts read and wrote the host's JSON in that code page, and a command containing

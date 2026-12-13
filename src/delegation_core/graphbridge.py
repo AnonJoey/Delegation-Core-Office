@@ -703,7 +703,14 @@ async def build_graph(cfg, vault_manager, source_path: str,
     arquivados = filed.pop("written_paths", [])
 
     def _guardar_caminhos(registro: dict) -> None:
-        registro.setdefault(graph_name, {**entrada})["vault_paths"] = arquivados
+        atual = registro.setdefault(graph_name, {**entrada})
+        # Another build of the SAME name may have saved its paths after our read: its notes are in the
+        # vault, and without them in the list no rebuild would clean them up. Keep the ones we did not
+        # read (the ones we read, this build already deleted or rewrote). In a lone build the current
+        # list is the one read, and nothing is kept (review of fork PR 309).
+        vistos = set(previous_paths) | set(arquivados)
+        alheios = [c for c in atual.get("vault_paths", []) if c not in vistos]
+        atual["vault_paths"] = list(arquivados) + alheios
 
     # Outside the filing try: the notes are already in the vault, and a failure here is not "filing failed".
     try:
