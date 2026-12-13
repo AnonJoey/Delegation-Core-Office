@@ -22,6 +22,7 @@ from rich.progress import (
     TimeRemainingColumn,
     TransferSpeedColumn,
 )
+from .arquivos_json import substituir
 
 console = Console()
 
@@ -98,7 +99,7 @@ def download_model(model: dict, models_dir: Path) -> Path | None:
     ok = _download_file(model["url"], partial, f"Downloading {model['name']}")
     if not ok:
         return None
-    partial.rename(dest)
+    substituir(partial, dest)
     return dest
 
 

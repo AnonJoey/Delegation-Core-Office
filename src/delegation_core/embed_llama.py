@@ -41,6 +41,7 @@ import numpy as np
 import requests
 
 from .locking import arquivo_travado
+from .arquivos_json import substituir
 
 try:    # com o chromadb instalado a funcao segue sendo uma EmbeddingFunction do Chroma
     from chromadb.api.types import EmbeddingFunction as _BaseDaFuncao
@@ -190,7 +191,7 @@ class EmbedServer:
         log_path = cfg.embed_log_path
         try:
             if log_path.exists() and log_path.stat().st_size > 10 * 1024 * 1024:
-                log_path.replace(log_path.with_suffix(log_path.suffix + ".1"))
+                substituir(log_path, log_path.with_suffix(log_path.suffix + ".1"))
             self._log_fh = open(log_path, "a", encoding="utf-8")
             env = dict(os.environ)
             if (getattr(cfg, "embed_device", "auto") or "auto").strip().lower() == "cpu":
