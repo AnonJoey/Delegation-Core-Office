@@ -1162,13 +1162,15 @@ def install_dashboard(root: Path) -> dict:
                 msi = _download_release_asset(root, "*.msi", tmp) or None
                 if msi is None:
                     nsis = _download_release_asset(root, "*.exe", tmp)
+            # msiexec and the NSIS installer are Windows programs: they write in the local ANSI code page,
+            # not UTF-8 (as schtasks does in service._run). The "mbcs" codec only exists on Windows.
             if msi:
                 p = subprocess.run(["msiexec", "/i", str(msi), "/qb"],
-                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800, **sem_janela())
+                                   capture_output=True, text=True, encoding="mbcs", errors="replace", timeout=1800, **sem_janela())
                 return {"method": "msi", "status": "installed" if p.returncode == 0 else "failed",
                         "path": str(msi), "detail": (p.stdout + p.stderr).strip()[-400:]}
             if nsis:
-                p = subprocess.run([str(nsis), "/S"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800, **sem_janela())
+                p = subprocess.run([str(nsis), "/S"], capture_output=True, text=True, encoding="mbcs", errors="replace", timeout=1800, **sem_janela())
                 return {"method": "nsis", "status": "installed" if p.returncode == 0 else "failed",
                         "path": str(nsis), "detail": (p.stdout + p.stderr).strip()[-400:]}
             return {"method": None, "status": "not_found", "detail": manual}
