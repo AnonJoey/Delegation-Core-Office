@@ -56,7 +56,8 @@ This changelog is derived directly from the canonical versioning recorded across
   reconfigure stdin and stdout to UTF-8. And 29 `subprocess` calls with `text=True` in 15 files decoded the
   child's output in the locale's code page: `git_local._git` on a commit titled "Ação “citada”" raised
   `UnicodeDecodeError` under `LC_ALL=C` (measured on 2026-12-13). They now pass `encoding="utf-8",
-  errors="replace"`, and the children that are Python get `PYTHONIOENCODING=utf-8`. The gate in
+  errors="replace"` (the two of the dashboard installer on Windows, msiexec and NSIS, which write in the ANSI
+  code page, pass `mbcs`), and the children that are Python get `PYTHONIOENCODING=utf-8`. The gate in
   `test_encoding_explicito.py` now also refuses a text-mode `subprocess` call without `encoding`. A Windows console
   program that writes in the OEM code page (the `cmd` of `dag_runner`) shows U+FFFD in place of an accent.
 - **The local API listens with the system's connection queue instead of socketserver's 5.** `ThreadingHTTPServer`
