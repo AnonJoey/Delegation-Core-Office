@@ -13,12 +13,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
-from ..arquivos_json import ler_json
+from ..arquivos_json import ler_json, substituir
 
 ESTADOS = ("pending", "approved", "denied", "used", "expired")
 
@@ -58,7 +57,7 @@ class Aprovacoes:
         self.caminho.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.caminho.with_suffix(".tmp")
         tmp.write_text(json.dumps(pedidos, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.caminho)
+        substituir(tmp, self.caminho)
 
     def _vencer(self, pedidos: list[dict]) -> bool:
         agora = self._relogio().isoformat()

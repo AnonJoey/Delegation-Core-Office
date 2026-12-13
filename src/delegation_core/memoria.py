@@ -21,13 +21,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
-from .arquivos_json import ler_json
+from .arquivos_json import ler_json, substituir
 
 
 def hash_texto(dados: bytes | str) -> str:
@@ -142,7 +141,7 @@ class Propostas:
         self.caminho.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.caminho.with_suffix(".tmp")
         tmp.write_text(json.dumps(itens, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.caminho)
+        substituir(tmp, self.caminho)
 
     def propor(self, vault, nota: str, texto_novo: str, trecho_antigo: str = "",
                motivo: str = "", autor: str = "") -> dict:
@@ -237,7 +236,7 @@ def _gravar_arquivo(cfg):
         texto, _ = _proteger(cfg, texto)
         tmp = p.with_name(p.name + ".tmp")
         tmp.write_text(texto, encoding="utf-8")
-        os.replace(tmp, p)
+        substituir(tmp, p)
         return {"status": "ok"}
     return gravar
 

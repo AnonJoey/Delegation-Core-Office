@@ -25,9 +25,9 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
 import time
 from pathlib import Path
+from .arquivos_json import substituir
 
 logger = logging.getLogger(__name__)
 
@@ -203,7 +203,7 @@ def gravar(cfg, config_dir: Path, abertos: list[dict] | None = None) -> dict:
     destino = Path(config_dir) / ARQUIVO
     tmp = destino.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, destino)
+    substituir(tmp, destino)
     return {"itens": len(d["itens"]), "erros": list(d["erros"])}
 
 
@@ -238,6 +238,6 @@ def para_cliente(config_dir: Path, cliente: str, limite: int = 8, agora: float |
         vistas[cliente] = (list(vistas.get(cliente) or []) + [i["chave"] for i in mostrar])[-500:]
         tmp = base / (VISTAS + ".tmp")
         tmp.write_text(json.dumps(vistas, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, base / VISTAS)
+        substituir(tmp, base / VISTAS)
     return {"new": [{"kind": i.get("tipo"), "what": i.get("texto"), "look_with": i.get("dica")} for i in mostrar],
             "not_shown_yet": len(novos) - len(mostrar), "total": len(itens)}

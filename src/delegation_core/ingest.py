@@ -22,6 +22,7 @@ from .config import CONFIG_DIR
 from .locking import arquivo_travado
 from .embeddings import chunk_text, effective_chunk_chars
 from .notes import client_from_path
+from .arquivos_json import substituir
 
 logger = logging.getLogger("ingest")
 
@@ -79,7 +80,7 @@ def _atomic_write_registry(registry: dict):
         with tempfile.NamedTemporaryFile("w", dir=str(target_dir), delete=False, encoding="utf-8") as tf:
             json.dump(registry, tf, indent=2)
             tmp = tf.name
-        os.replace(tmp, str(_REGISTRY_FILE))
+        substituir(tmp, str(_REGISTRY_FILE))
     except Exception as e:
         if tmp and os.path.exists(tmp):
             try:

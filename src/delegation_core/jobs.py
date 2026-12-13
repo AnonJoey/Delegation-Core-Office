@@ -22,6 +22,7 @@ import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
+from .arquivos_json import substituir
 
 logger = logging.getLogger("jobs")
 
@@ -88,7 +89,7 @@ def _record_duration(task_name: str, seconds: float) -> None:
                 json.dump(data, fh, indent=2)
                 fh.flush()
                 os.fsync(fh.fileno())
-            os.replace(tmp, _DURATIONS_PATH)
+            substituir(tmp, _DURATIONS_PATH)
     except Exception as e:  # advisory only — never fail a job over telemetry
         logger.debug("Could not record duration for %s: %s", task_name, e)
 

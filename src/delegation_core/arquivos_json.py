@@ -59,23 +59,34 @@ def _no_laco_de_eventos() -> bool:
     return True
 
 
+def substituir(origem: str | Path, alvo: str | Path) -> None:
+    """`os.replace` that, on Windows, retries while the destination is open (see above).
+
+    Every file replace in the core goes through here (tests/test_replace_pelo_helper.py, with the
+    exceptions and the reason for each). On the server's loop, one attempt only: sleeping there would
+    stall every session for up to 1.81 s, and the caller already handles the failure (reviews of fork
+    PR 313)."""
+    tentativas = 1 if _no_laco_de_eventos() else _TENTATIVAS_REPLACE
+    espera = 0.01
+    for tentativa in range(tentativas):
+        try:
+            os.replace(origem, alvo)
+            return
+        except PermissionError:
+            if tentativa == tentativas - 1:
+                raise
+            time.sleep(espera)
+            espera = min(espera * 2, _ESPERA_MAX_S)
+
+
 def gravar_json(caminho: Path, dados) -> None:
     """Grava por arquivo temporario e troca, para nunca deixar JSON pela metade."""
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
     tmp = caminho.with_suffix(caminho.suffix + ".tmp")
     tmp.write_text(json.dumps(dados, indent=2, ensure_ascii=False), encoding="utf-8")
-    # On the server's loop, one attempt only: sleeping there would stall every session for up to 1.81 s,
-    # and the caller already handles the failure (reviews of fork PR 313).
-    tentativas = 1 if _no_laco_de_eventos() else _TENTATIVAS_REPLACE
-    espera = 0.01
-    for tentativa in range(tentativas):
-        try:
-            os.replace(tmp, caminho)
-            return
-        except PermissionError:
-            if tentativa == tentativas - 1:
-                tmp.unlink(missing_ok=True)
-                raise
-            time.sleep(espera)
-            espera = min(espera * 2, _ESPERA_MAX_S)
+    try:
+        substituir(tmp, caminho)
+    except PermissionError:
+        tmp.unlink(missing_ok=True)
+        raise

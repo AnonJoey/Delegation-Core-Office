@@ -30,6 +30,7 @@ import unicodedata
 from pathlib import Path, PurePosixPath
 
 from . import locking
+from .arquivos_json import substituir
 
 logger = logging.getLogger("notes")
 
@@ -820,7 +821,7 @@ def gravar_estado(caminho: Path, estado: dict) -> None:
             json.dump(estado, fh, indent=2)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, caminho)
+        substituir(tmp, caminho)
     except Exception as e:
         try:
             tmp.unlink(missing_ok=True)
