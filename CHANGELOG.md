@@ -108,7 +108,9 @@ This changelog is derived directly from the canonical versioning recorded across
   config, `create_note` wrote `fixes/<date>-<title>.md` into the process's current folder and answered ok (the
   daemon's `write_note` reaches it before the index refuses; under a systemd user service that folder is the home).
   It held for `export_session`, the organizer, the history and the watcher's alert too. It is now an error that
-  says `vault_path` is empty. Port of the fork's fix of 2026-12-13.
+  says `vault_path` is empty. Port of the fork's fix of 2026-12-13. A `vault_path` of `.` (or `./`) is refused the
+  same way, because it is the same folder; the message says "empty or '.'", and `doctor` refuses both instead of
+  answering ok for `.` (found by the review of this port).
 - **An empty path in an MCP tool that reads the disk is refused.** `ingest_folder`, `graph_build`,
   `convert_to_markdown`, `extract_source_maps` and the rest resolved the path directly, and an empty string became
   the daemon's current folder: measured on 2026-12-13, `ingest("")` with no configured source indexed the current
