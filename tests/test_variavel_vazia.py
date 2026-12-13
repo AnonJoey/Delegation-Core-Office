@@ -59,7 +59,9 @@ def test_com_as_variaveis_vazias_nada_cai_na_pasta_atual(tmp_path):
         "import os\n"
         "from delegation_core import dag_runner\n"
         "caminhos = [dag_runner.DB_PATH]\n"
-        "print(sum(not c.is_absolute() for c in caminhos))\n"
+        # sem raiz e relativo a pasta atual; "/srv/data/house" nao e absoluto no Windows (falta a unidade),
+        # mas tem raiz
+        "print(sum(not c.anchor for c in caminhos))\n"
         "print(sorted(os.listdir('.')))\n"
     )
     casa = tmp_path / "casa"
@@ -73,6 +75,6 @@ def test_com_as_variaveis_vazias_nada_cai_na_pasta_atual(tmp_path):
     r = subprocess.run([sys.executable, "-P", "-c", programa], cwd=atual, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", env=amb, timeout=120)
     assert r.returncode == 0, r.stderr[-800:]
-    relativos, conteudo = r.stdout.splitlines()
-    assert relativos == "0"
+    sem_raiz, conteudo = r.stdout.splitlines()
+    assert sem_raiz == "0"
     assert conteudo == "[]"
