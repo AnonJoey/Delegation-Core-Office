@@ -117,12 +117,33 @@ def _rodar_script(script, payload, env_extra, *args):
                           capture_output=True, env=env, timeout=30)
 
 
+def _payload_do_host(host: str) -> dict:
+    """O formato de cada host, o mesmo de `test_formato_de_cada_host`."""
+    c = {"command": _COMANDO_COM_ACENTO, "description": "lista"}
+    return {
+        "claude": {"tool_name": "Bash", "tool_input": c},
+        "codex": {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": c},
+        "vscode": {"tool_name": "run_in_terminal", "tool_input": c},
+        "copilot_cli": {"toolName": "bash", "toolArgs": json.dumps(c)},
+        "copilot_ide": {"toolName": "run_in_terminal", "toolArgs": json.dumps(c)},
+        "gemini": {"tool_name": "run_shell_command", "tool_input": c},
+        "antigravity": {"toolCall": {"name": "run_command", "args": {"CommandLine": _COMANDO_COM_ACENTO}}},
+        "vibe": {"tool_name": "bash", "tool_input": c},
+        "trae": {"tool_name": "RunCommand", "tool_input": c},
+        "droid": {"tool_name": "Execute", "tool_input": c},
+        "cursor": {"tool_input": c},
+    }[host]
+
+
 @pytest.mark.parametrize("script", sorted(SCRIPTS.glob("*.py")), ids=lambda p: p.stem)
 def test_cada_script_le_e_escreve_utf8_mesmo_com_o_pipe_em_cp1252(script):
-    payload = {"tool_name": "Bash", "tool_input": {"command": _COMANDO_COM_ACENTO, "description": "lista"}}
-    p = _rodar_script(script, payload, {"PYTHONPATH": str(SCRIPTS.parents[2])}, "-P")
+    """Cada script, com o payload do seu host, devolve o comando com acento.
+    Exigir a resposta e o que pega o hook que falha aberto: saida vazia tambem
+    e UTF-8 valido, e foi assim que um ambiente quebrado passou no Windows."""
+    p = _rodar_script(script, _payload_do_host(script.stem), {"PYTHONPATH": str(SCRIPTS.parents[2])}, "-P")
     assert p.returncode == 0, p.stderr.decode("utf-8", "replace")[-600:]
-    p.stdout.decode("utf-8")  # a saida, se houver, e UTF-8 valido
+    resposta = json.loads(p.stdout.decode("utf-8"))
+    assert _COMANDO_COM_ACENTO in json.dumps(resposta, ensure_ascii=False)
 
 
 def test_o_script_do_claude_devolve_o_comando_com_acento_intacto():
