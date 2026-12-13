@@ -77,7 +77,8 @@ This changelog is derived directly from the canonical versioning recorded across
   `local_task_submit` and `local_task_cancel` return `unavailable` with `retryable`, the worker claims nothing that
   round, and an answer whose finish is denied stays in the worker and is written before the next task. A replace
   still denied inside `claim_next` or `requeue_orphans` no longer ends the worker thread, a replace denied in
-  `_write` leaves no `.json.tmp`, and the two tools return `unavailable` for it too.
+  `_write` leaves no `.json.tmp`, and the two tools return `unavailable` for it too. When the worker stops, it tries the
+  kept answers once more and names in the log the tasks it could not write.
 - **With the replace denied, the heartbeat still shows the attention items and no `.tmp` stays.** `para_cliente`
   raised, the server swallowed it and returned an empty attention, and `atencao_vistas.json.tmp` stayed; the items now
   show and come back next time. `atencao.gravar` removes its `.tmp` and raises, as before. Port of fork PR 314.

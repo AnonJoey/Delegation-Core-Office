@@ -120,6 +120,12 @@ class LocalTaskWorker:
                 # and the model never unloads.
                 self._idle_since = time.time()
         finally:
+            # One last try for the kept answers; what still cannot be written is named in the log.
+            # The task stays running and the next start requeues it (sixth review of fork PR 314).
+            if not self._gravar_pendentes():
+                logger.warning("local worker stopped with %d answer(s) not written (tasks %s); they "
+                               "run again after the next start", len(self._pendentes),
+                               ", ".join(t for t, _ in self._pendentes))
             try:
                 loop.run_until_complete(self._engine.aclose())
             except Exception:
