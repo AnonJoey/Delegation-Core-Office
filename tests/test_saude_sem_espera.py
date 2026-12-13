@@ -16,6 +16,7 @@ import pytest
 
 import delegation_core.server as server
 from delegation_core import saude_sem_espera
+from tests._espera import PRAZO_S
 
 
 class Cofre:
@@ -24,13 +25,15 @@ class Cofre:
     def __init__(self, raiz: Path):
         self.cfg = SimpleNamespace(vault=raiz)
         self.chamadas: list[bool] = []
+        self.forcados_terminados = 0
         self.libera = threading.Event()
         self.libera.set()
 
     def get_health_summary(self, force: bool = False) -> dict:
         self.chamadas.append(force)
         if force:
-            self.libera.wait(5)
+            self.libera.wait(PRAZO_S)
+            self.forcados_terminados += 1
         return {"total_notes": 10, "generated_notes": 1, "fresco": True}
 
 
@@ -54,7 +57,7 @@ def _grava(cache, cofre, idade, **extra):
 
 
 def _espera_thread():
-    for _ in range(100):
+    for _ in range(1500):  # ate 30 s: so se esgota se o passe de fundo travar
         if not saude_sem_espera._refazendo.locked():
             return
         time.sleep(0.02)
@@ -64,9 +67,8 @@ def _espera_thread():
 def test_cache_vencido_responde_na_hora_e_refaz_em_fundo(cache, cofre):
     _grava(cache, cofre, idade=900)
     cofre.libera.clear()
-    t0 = time.monotonic()
     r = saude_sem_espera.resumo(cofre)
-    assert time.monotonic() - t0 < 1
+    assert cofre.forcados_terminados == 0  # respondeu com o passe ainda preso
     assert r["total_notes"] == 7 and r["refreshing"] is True and r["stale_seconds"] >= 900
     assert "computed_at_ts" not in r and "vault_path" not in r
     cofre.libera.set()
@@ -115,9 +117,8 @@ def test_escopo_padrao_nao_espera(cache, cofre, monkeypatch):
     cofre.libera.clear()
     cofre.cfg.default_search_scope = ""
     monkeypatch.setattr(server, "_vault", cofre)
-    t0 = time.monotonic()
     assert server._default_scope() == "notes+external"
-    assert time.monotonic() - t0 < 1
+    assert cofre.forcados_terminados == 0  # o escopo saiu sem esperar o passe preso
     cofre.libera.set()
     _espera_thread()
 

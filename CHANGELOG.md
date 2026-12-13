@@ -49,6 +49,28 @@ This changelog is derived directly from the canonical versioning recorded across
   no longer escapes accented letters (only 3% smaller on the same process).
 
 ### Fixed
+- **The local API listens with the system's connection queue instead of socketserver's 5.** `ThreadingHTTPServer`
+  inherits `request_queue_size` from `socketserver.TCPServer`, "usually 5" per its documentation, which also says
+  that once the queue is full further clients get "Connection denied"; Python 3.15 changed that default to
+  `socket.SOMAXCONN`. The thin client gives the daemon 0.25 s to accept and runs the command locally when it does
+  not. Measured on a Linux PC on 2026-12-13, 12 concurrent clients with a 0.25 s connect timeout against a server
+  that holds the GIL on each request: 14 of 360 connections failed with a queue of 5, 0 of 360 with 128 (48
+  clients: 105 of 240 against 0). This was the likely cause of the 24-client thin client test failing once on the
+  Windows CI of PR 108 (23 of 24 outputs stored). `servidor_http.ServidorHTTP` is used by both dashboard API
+  servers, and a test checks that `listen()` receives `SOMAXCONN` and that no server is built straight from
+  `ThreadingHTTPServer`. Windows was not measured.
+- **Tests no longer put a wall-clock ceiling on "did not wait".** The master CI went red on Windows after the merge
+  of PR 108: the search sync test measured 1.29 s against its 1 s ceiling with correct code. Ten tests now prove
+  it without the clock: by event (`tests/_espera.py`: the slow work is held until the test releases it, and the
+  test asks whether it has finished), by a spy on `time.sleep`, or by what the code left behind; and `tests/test_testes_sem_teto_de_relogio.py` refuses a new ceiling on a clock difference inside
+  an assert unless the test is listed with its margin (one is: the mute daemon call, 20 s against a 1.5 s
+  timeout). Each rewritten test was seen failing with the defect it guards put back. The local worker stop test
+  never reached the idle wait it was written for (it stopped the worker right after starting it), and passed with
+  that wait replaced by a 30 s sleep; it now waits for the worker to find the queue empty.
+- **The index folder rename in the registry tests retries on Windows while it is denied.** It failed once with
+  "[WinError 5] Access is denied" (run 48945370460). On Linux no file in the folder stays open after the fixture;
+  the Windows cause was not measured, so this only retries, up to 50 attempts, and raises the same error if it
+  persists.
 - **The compression pool test now warms every worker before it measures the event loop.** Its comment said it
   warmed the workers, but one call started one: `ProcessPoolExecutor` starts workers on demand (spawn and
   forkserver), so the other three started inside the measured window. Measured on a Linux PC on 2026-12-12: one

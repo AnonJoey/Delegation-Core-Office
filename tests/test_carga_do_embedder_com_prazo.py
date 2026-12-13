@@ -1,12 +1,12 @@
 """A carga do modelo de embeddings nao pode pendurar tudo que precisa do indice."""
 import threading
-import time
 
 import pytest
 
 from delegation_core import embeddings, vault as vault_mod
 from delegation_core.config import Config
 from delegation_core.vault import VaultManager
+from tests._espera import Preso
 
 
 @pytest.fixture(autouse=True)
@@ -28,12 +28,11 @@ def _lenta():
 
 
 def test_carga_que_passa_do_prazo_solta_quem_espera_com_o_motivo():
-    fabrica, solta, _ = _lenta()
-    t0 = time.time()
+    fabrica = Preso(retorno="embedder")
     with pytest.raises(TimeoutError, match="passou de 0.3 s"):
         embeddings.carregar_com_prazo(("k",), fabrica, 0.3)
-    assert time.time() - t0 < 2
-    solta.set()
+    assert fabrica.ainda_preso()  # soltou quem esperava com a carga ainda em andamento
+    fabrica.soltar()
 
 
 def test_a_proxima_chamada_continua_esperando_a_mesma_carga_e_nao_inicia_outra():

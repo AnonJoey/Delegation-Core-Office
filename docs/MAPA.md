@@ -65,6 +65,7 @@ processo. A CLI que escreve no índice entrega o trabalho ao daemon
 - `stdio_bridge.py`: ponte stdio para o Claude Desktop.
 - `capabilities.py`: o relatório gerado do que o servidor faz.
 - `dashboard_api.py`: a API JSON do dashboard.
+- `servidor_http.py`: o `ServidorHTTP`, que escuta com a fila de conexoes do sistema (`SOMAXCONN`) em vez da de 5 do socketserver; os dois servidores da API nascem dele.
 
 **Vault, índice e notas**
 - `vault.py`: o `VaultManager`. Abre o índice, indexa, busca, reindexa e mede a

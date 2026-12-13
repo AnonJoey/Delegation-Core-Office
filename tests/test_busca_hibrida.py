@@ -13,6 +13,7 @@ import delegation_core.server as server
 from delegation_core import busca_hibrida
 # importado antes do fixture autouse trocar a funcao: e o original
 from delegation_core.busca_hibrida import reordenador as REORDENADOR_REAL
+from tests._espera import FiosNovos, Preso
 from delegation_core.config import Config
 
 
@@ -298,22 +299,19 @@ def test_busca_externa_traz_acerto_so_lexico_com_o_texto_do_pedaco(cfg, monkeypa
 
 
 def test_sincronia_externa_roda_em_segundo_plano_uma_de_cada_vez(cfg, monkeypatch):
-    """A busca nunca espera a sincronia (a primeira levou 183 s no indice real)."""
-    import threading
-    liberar = threading.Event()
-    chamadas = []
+    """A busca nunca espera a sincronia (a primeira levou 183 s no indice real).
 
-    def lenta(vault, idx=None):
-        chamadas.append(1)
-        liberar.wait(5)
-        return {}
+    Sem relogio: o teto de 1 s caiu no CI do Windows do Office com 1,29 s (12/12/2026)."""
+    lenta = Preso(retorno={})
     monkeypatch.setattr(busca_hibrida, "sincronizar_externo", lenta)
     v = SimpleNamespace(cfg=cfg, collection=ColecaoFalsa({}))
-    t = __import__("time").time()
+    fios = FiosNovos()
     busca_hibrida._indice_externo(v)
     busca_hibrida._indice_externo(v)
-    assert __import__("time").time() - t < 1 and len(chamadas) == 1
-    liberar.set()
+    assert lenta.ainda_preso()  # as duas voltaram com a sincronia presa
+    lenta.soltar()
+    fios.esperar()
+    assert lenta.entradas == 1  # uma sincronia, nao uma por busca
 
 
 def test_nota_que_sumiu_entre_sincronias_nao_derruba_a_busca(cfg, monkeypatch):
@@ -451,7 +449,7 @@ def test_nota_lenta_no_disco_nao_conta_contra_o_reordenador(cfg, monkeypatch):
 
 def _espera_sincronia_em_fundo():
     import time
-    for _ in range(200):
+    for _ in range(1500):  # ate 30 s: o prazo so se esgota se a sincronia travar
         if not busca_hibrida._sincronizando.locked():
             return
         time.sleep(0.02)
@@ -468,28 +466,17 @@ def test_primeira_sincronia_do_processo_e_na_hora(cfg):
 
 def test_sincronia_vencida_nao_segura_a_busca_e_roda_uma_vez(cfg, monkeypatch):
     """Medido em 10/12/2026: com o passe de saude rodando, a sincronia levou o passe inteiro (12,9 s numa busca)."""
-    import threading
-    import time
-
     busca_hibrida._indice(cfg)  # primeira, na hora
-    solta = threading.Event()
-    chamadas = []
-    original = busca_hibrida.sincronizar
-
-    def lenta(c, idx=None):
-        chamadas.append(1)
-        assert solta.wait(10)
-        return original(c, idx)
-
+    lenta = Preso(original=busca_hibrida.sincronizar)
     monkeypatch.setattr(busca_hibrida, "sincronizar", lenta)
     busca_hibrida._estado["sincronizado_em"] = 1.0  # vencida, mas ja sincronizou uma vez
-    inicio = time.monotonic()
+    fios = FiosNovos()
     busca_hibrida._indice(cfg)
     busca_hibrida._indice(cfg)
-    assert time.monotonic() - inicio < 2
-    solta.set()
-    _espera_sincronia_em_fundo()
-    assert chamadas == [1]
+    assert lenta.ainda_preso()  # as duas buscas voltaram com a sincronia presa
+    lenta.soltar()
+    fios.esperar()
+    assert lenta.entradas == 1
 
 
 def test_nota_nova_entra_depois_da_sincronia_em_fundo(cfg):

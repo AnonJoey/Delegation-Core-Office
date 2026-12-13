@@ -37,6 +37,25 @@ class _Embedder:
         return "probe"
 
 
+def _renomear(origem: Path, destino: Path) -> None:
+    """os.rename, repetido no Windows enquanto der PermissionError.
+
+    No CI do Windows (12/12/2026, run 48945370460) o rename da pasta do indice falhou uma vez com
+    "[WinError 5] Access is denied" e passou nas outras rodadas. No Linux, contado em 13/12/2026,
+    nenhum arquivo da pasta fica aberto neste processo depois da fixture, nem antes do gc. A causa no
+    Windows nao foi medida (outro processo lendo o arquivo recem-escrito e uma hipotese); isto so
+    tenta de novo, por numero de tentativas, e falha com o mesmo erro se ele persistir."""
+    import sys
+    for tentativa in range(50):
+        try:
+            os.rename(origem, destino)
+            return
+        except PermissionError:
+            if sys.platform != "win32" or tentativa == 49:
+                raise
+            time.sleep(0.1)
+
+
 @pytest.fixture
 def indice(tmp_path, monkeypatch):
     """Um indice real com duas fontes externas e uma nota do vault."""
@@ -148,7 +167,7 @@ def test_cli_queue_poe_as_fontes_da_quarentena_na_fila(indice, monkeypatch, tmp_
     from delegation_core import cli, daemon
     cfg, fonte_a, fonte_b, *_ = indice
     quarentena = cfg.chroma_path.with_name(".chroma_bge-danificado-teste")
-    os.rename(cfg.chroma_path, quarentena)
+    _renomear(cfg.chroma_path, quarentena)
     # Um carimbo que sobrou de antes: certifica uma linha que o indice novo nao
     # tem, e deixaria o `ingest` da reconstrucao pular o arquivo.
     ingest._save_registry({str(fonte_a): {"recursive": True, "files": {"x.md": [1.0, 1]}}})
@@ -167,7 +186,7 @@ def test_cli_queue_soma_ao_pedido_em_andamento(indice, monkeypatch):
     from delegation_core import cli, daemon
     cfg, fonte_a, fonte_b, *_ = indice
     quarentena = cfg.chroma_path.with_name(".chroma_bge-danificado-teste")
-    os.rename(cfg.chroma_path, quarentena)
+    _renomear(cfg.chroma_path, quarentena)
     recuperacao._gravar_json(recuperacao.caminho_do_pedido(), {
         "notas_feitas": False, "fontes": [{"path": "/falsa", "recursive": True, "exclude": []}],
         "fontes_feitas": []})
@@ -195,7 +214,7 @@ def test_cli_queue_recusa_com_o_daemon_no_ar(indice, monkeypatch):
     from delegation_core import cli, daemon
     cfg, *_ = indice
     quarentena = cfg.chroma_path.with_name(".chroma_bge-danificado-teste")
-    os.rename(cfg.chroma_path, quarentena)
+    _renomear(cfg.chroma_path, quarentena)
     monkeypatch.setattr(cli, "_graph_config", lambda: cfg)
     monkeypatch.setattr(daemon, "is_listening", lambda _c: True)
 

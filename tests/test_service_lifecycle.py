@@ -411,10 +411,11 @@ def test_porta_ja_silenciosa_nao_espera_nada(monkeypatch):
     from delegation_core import service
 
     monkeypatch.setattr(service, "_port_answers", lambda: False)
+    dormiu = []
+    monkeypatch.setattr(time, "sleep", dormiu.append)
 
-    t0 = time.monotonic()
     assert service.wait_until_down(timeout_seconds=15, interval=0.5) is True
-    assert time.monotonic() - t0 < 1.0, "nao pode esperar quando ja esta parado"
+    assert dormiu == [], "nao pode esperar quando ja esta parado"
 
 
 def test_is_up_continua_esperando_a_SUBIDA(monkeypatch):

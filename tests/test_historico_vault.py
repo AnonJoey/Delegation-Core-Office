@@ -259,9 +259,8 @@ def test_copia_da_pasta_antiga_para_no_prazo_e_deixa_o_resto_para_depois(vault, 
     blobs = _historico_antigo(vault.cfg.vault)
     monkeypatch.setattr(extractor, "materialize_if_dataless", lambda arq, timeout=5.0: (_t.sleep(0.05), True)[1])
     nova = tmp_path / "estado" / "historico"
-    t0 = _t.monotonic()
     r = historico_vault.trazer_da_pasta_antiga(vault.cfg.vault / ".historico", nova, prazo_s=0.01)
-    assert _t.monotonic() - t0 < 1.0
+    # parou no prazo: sobrou blob para a proxima abertura (sem teto de parede, que cai com carga)
     assert r["blobs_copiados"] + r["blobs_nao_copiados"] == len(blobs) and r["blobs_nao_copiados"] >= 1
     # a abertura seguinte, sem pressa, termina o servico
     monkeypatch.setattr(extractor, "materialize_if_dataless", lambda arq, timeout=5.0: True)

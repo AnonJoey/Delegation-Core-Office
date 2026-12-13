@@ -157,14 +157,26 @@ def test_start_requeues_tasks_orphaned_by_a_restart():
         worker.stop()
 
 
-def test_stop_is_prompt_when_idle():
+def test_stop_is_prompt_when_idle(monkeypatch):
     """Idle waiting uses Event.wait, not sleep, so shutdown is not held hostage
-    to a full poll interval."""
+    to a full poll interval.
+
+    The stop waits until the worker has found the queue empty. Before 2026-12-13
+    it came right after start(), and the thread usually saw the stop flag before
+    its first poll: the test passed with the idle wait swapped for a 30 s sleep."""
+    idle = threading.Event()
+
+    def empty_queue():
+        idle.set()
+        return None
+
+    monkeypatch.setattr(localqueue, "claim_next", empty_queue)
     worker = LocalTaskWorker(FakeEngine(), poll_seconds=30)
     worker.start()
-    began = time.time()
+    assert idle.wait(10)
     worker.stop(timeout=5)
-    assert time.time() - began < 2.0
+    # `running` is the thread itself: a worker asleep in a 30 s poll is still
+    # alive after the 5 s join, so this holds without timing the wall clock.
     assert not worker.running
 
 
