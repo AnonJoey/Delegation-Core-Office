@@ -106,10 +106,13 @@ _COMANDO_COM_ACENTO = "helm list --namespace Ávila “x”"
 
 
 def _rodar_script(script, payload, env_extra, *args):
+    """O ambiente do teste menos PYTHON*, LC_* e LANG. Um ambiente minimo nao
+    serve: no Windows o filho precisa do USERPROFILE, porque o config chama
+    Path.home() no import, e sem ele o hook falhava aberto e nao respondia
+    (CI do Office no Windows, 13/12/2026)."""
     import os
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONIOENCODING": "cp1252", **env_extra}
-    if os.name == "nt":
-        env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", r"C:\Windows")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "LC_")) and k != "LANG"}
+    env.update({"PYTHONIOENCODING": "cp1252", **env_extra})
     return subprocess.run([sys.executable, *args, str(script)], input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                           capture_output=True, env=env, timeout=30)
 

@@ -66,10 +66,10 @@ def test_com_as_variaveis_vazias_nada_cai_na_pasta_atual(tmp_path):
     casa.mkdir()
     atual = tmp_path / "atual"
     atual.mkdir()
-    amb = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(casa), "USERPROFILE": str(casa),
-           "PYTHONPATH": str(RAIZ / "src"), "DELEGATION_CORE_HOME": "", "XDG_CACHE_HOME": "", "HOUSE_ROOT": ""}
-    if os.name == "nt":
-        amb["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", r"C:\Windows")
+    # o ambiente do teste (no Windows o filho precisa dele inteiro), com a casa trocada e as tres vazias
+    amb = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    amb.update({"HOME": str(casa), "USERPROFILE": str(casa), "PYTHONPATH": str(RAIZ / "src"),
+                "DELEGATION_CORE_HOME": "", "XDG_CACHE_HOME": "", "HOUSE_ROOT": ""})
     r = subprocess.run([sys.executable, "-P", "-c", programa], cwd=atual, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", env=amb, timeout=120)
     assert r.returncode == 0, r.stderr[-800:]
