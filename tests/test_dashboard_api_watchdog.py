@@ -128,7 +128,10 @@ def _run_with_stubbed_server(monkeypatch, tmp_path, parent_pid):
         def server_close(self):
             pass
 
-    monkeypatch.setattr(dashboard_api, "ThreadingHTTPServer", InstantServer)
+    # run() builds its server through `ServidorHTTP` (the system's connection queue). Stubbing
+    # the old name does not fail: the real server starts and the test blocks in serve_forever
+    # (it hung the fork's integrated suite on 2026-12-13). If the name goes away, setattr fails.
+    monkeypatch.setattr(dashboard_api, "ServidorHTTP", InstantServer)
 
     class FakeCfg:
         vault_path = str(tmp_path)

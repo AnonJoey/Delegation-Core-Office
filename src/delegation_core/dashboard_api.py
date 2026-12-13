@@ -83,6 +83,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .servidor_http import ServidorHTTP
 from . import notewriter as _notewriter
 
 logger = logging.getLogger("dashboard_api")
@@ -1316,7 +1317,7 @@ def serve_in_process(cfg, vault, tracker, host: str = "127.0.0.1",
     _cfg, _vault, _tracker = cfg, vault, tracker
     _token = cfg.ensure_server_token()
 
-    server = ThreadingHTTPServer((host, port), _Handler)
+    server = ServidorHTTP((host, port), _Handler)
     threading.Thread(
         target=server.serve_forever,
         daemon=True,
@@ -1359,7 +1360,7 @@ def run(port: int = 0, host: str = "127.0.0.1", parent_pid: int | None = None) -
     # and then binding a second socket at that number for the real server —
     # that TOCTOU gap lets another process grab the port in between and crash
     # startup. ThreadingHTTPServer's own bind is the only bind that matters.
-    server = ThreadingHTTPServer((host, port), _Handler)
+    server = ServidorHTTP((host, port), _Handler)
     actual_port = server.server_address[1]
     if parent_pid is not None:
         _start_parent_watchdog(parent_pid, server)
