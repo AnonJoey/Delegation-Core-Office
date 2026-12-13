@@ -62,6 +62,7 @@ import statistics
 
 from .config import CONFIG_DIR
 from .locking import arquivo_travado
+from .arquivos_json import substituir
 
 logger = logging.getLogger("afericao")
 
@@ -181,7 +182,7 @@ def gravar_referencia(medida: dict) -> None:
             tmp = ARQUIVO.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(medida, indent=2, ensure_ascii=False),
                            encoding="utf-8")
-            tmp.replace(ARQUIVO)
+            substituir(tmp, ARQUIVO)
     except Exception as e:
         logger.warning("nao foi possivel gravar a afericao (%s)", e)
 

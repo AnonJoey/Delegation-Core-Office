@@ -34,6 +34,7 @@ import shutil
 import zipfile
 from datetime import datetime
 from pathlib import Path
+from .arquivos_json import substituir
 
 #: Estados pequenos, relativos a CONFIG_DIR. Arquivo que nao existir e pulado.
 ESTADOS = (
@@ -110,7 +111,7 @@ def exportar(destino: Path, com_vault: bool = False) -> dict:
         z.writestr("manifest.json", json.dumps(manifesto, indent=2))
         for nome, b in arquivos.items():
             z.writestr(nome, b)
-    tmp.replace(destino)
+    substituir(tmp, destino)
     return {"path": str(destino), "files": len(arquivos), "vault_notes": vault_n,
             "scrubbed_keys": tiradas, "bytes": destino.stat().st_size}
 
@@ -201,7 +202,7 @@ def importar(origem: Path, mapa: list[tuple[str, str]] | None = None, aplicar: b
         tmp.write_bytes(b)
         if alvo == config.CONFIG_FILE:
             tmp.chmod(0o600)
-        tmp.replace(alvo)
+        substituir(tmp, alvo)
     resultado["applied"] = True
     resultado["backup_dir"] = str(backup) if backup.exists() else ""
     return resultado

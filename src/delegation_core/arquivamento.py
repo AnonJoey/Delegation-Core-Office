@@ -79,6 +79,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .locking import arquivo_travado
+from .arquivos_json import substituir
 
 logger = logging.getLogger("arquivamento")
 
@@ -184,7 +185,7 @@ def gravar(pasta: Path, mapa: dict[str, str]) -> None:
             tmp = alvo.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(mapa, indent=2, sort_keys=True),
                            encoding="utf-8")
-            tmp.replace(alvo)
+            substituir(tmp, alvo)
     except Exception as e:
         logger.warning("nao foi possivel gravar o manifesto de arquivamento "
                        "(%s); o proximo build refaz tudo", e)
