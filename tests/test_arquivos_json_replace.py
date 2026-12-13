@@ -106,3 +106,23 @@ def test_a_espera_entre_tentativas_tem_teto(tmp_path, monkeypatch):
     arquivos_json.gravar_json(alvo, "novo")
     assert esperas == [0.01, 0.02, 0.04, 0.08, 0.16] + [0.25] * 6
     assert round(sum(esperas), 2) == 1.81
+
+
+def test_no_laco_de_eventos_o_replace_negado_nao_dorme(tmp_path, monkeypatch):
+    """Review of fork PR 313: sleeping up to 1.81 s inside `async def` would stall the whole loop. One
+    attempt only, and the error goes up to the caller."""
+    import asyncio
+
+    monkeypatch.setattr(arquivos_json, "_TENTATIVAS_REPLACE", 4)
+    esperas, chamadas = [], []
+    monkeypatch.setattr(arquivos_json.time, "sleep", esperas.append)
+    monkeypatch.setattr(arquivos_json.os, "replace", _replace_que_nega(2, chamadas))
+    d, alvo = _pasta(tmp_path)
+
+    async def dentro():
+        arquivos_json.gravar_json(alvo, "novo")
+
+    with pytest.raises(PermissionError):
+        asyncio.run(dentro())
+    assert len(chamadas) == 1 and esperas == []
+    assert [p.name for p in d.iterdir()] == ["a.json"]

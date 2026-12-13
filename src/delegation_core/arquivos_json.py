@@ -31,19 +31,32 @@ def ler_json(caminho: Path, tipo: type = dict):
     return dados if isinstance(dados, tipo) else tipo()
 
 
+def _no_laco_de_eventos() -> bool:
+    import asyncio
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
 def gravar_json(caminho: Path, dados) -> None:
     """Grava por arquivo temporario e troca, para nunca deixar JSON pela metade."""
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
     tmp = caminho.with_suffix(caminho.suffix + ".tmp")
     tmp.write_text(json.dumps(dados, indent=2, ensure_ascii=False), encoding="utf-8")
+    # In the thread of an event loop, one attempt only: sleeping there would stall every session for up
+    # to 1.81 s, and the caller already handles the failure (review of fork PR 313).
+    tentativas = 1 if _no_laco_de_eventos() else _TENTATIVAS_REPLACE
     espera = 0.01
-    for tentativa in range(_TENTATIVAS_REPLACE):
+    for tentativa in range(tentativas):
         try:
             os.replace(tmp, caminho)
             return
         except PermissionError:
-            if tentativa == _TENTATIVAS_REPLACE - 1:
+            if tentativa == tentativas - 1:
                 tmp.unlink(missing_ok=True)
                 raise
             time.sleep(espera)
