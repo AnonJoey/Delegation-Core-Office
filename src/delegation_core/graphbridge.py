@@ -54,7 +54,7 @@ logger = logging.getLogger("graphbridge")
 # Moram em registro_grafos.py (folha): codigo_vault e vigia so leem o registro,
 # e importar o graphbridge inteiro por isso fechava o ciclo graphbridge -> linker
 # -> vault -> ... -> codigo_vault -> graphbridge.
-from .registro_grafos import _load_registry, _save_registry  # noqa: E402,F401
+from .registro_grafos import _load_registry, _save_registry, atualizar_registro  # noqa: E402,F401
 
 
 def _slugify(name: str) -> str:
@@ -643,18 +643,23 @@ async def build_graph(cfg, vault_manager, source_path: str,
         logger.error("Graph build failed for %s: %s", root, e)
         return {"error": f"Graph build failed: {e}"}
 
-    registry = _load_registry(cfg)
-    previous_paths = list((registry.get(graph_name) or {}).get("vault_paths") or [])
-    registry[graph_name] = {
+    # Read and write under the registry lock, and again after filing: filing takes minutes, and
+    # saving the copy read before it erased what another build registered meanwhile (2026-12-13).
+    entrada = {
         "source_path": str(root),
         "built_at": datetime.now().isoformat(),
         "node_count": G.number_of_nodes(),
         "edge_count": G.number_of_edges(),
         "community_count": len(communities),
         "out_dir": str(out_dir),
-        "vault_paths": previous_paths,
     }
-    _save_registry(cfg, registry)
+    previous_paths: list[str] = []
+
+    def _registrar(registro: dict) -> None:
+        previous_paths[:] = list((registro.get(graph_name) or {}).get("vault_paths") or [])
+        registro[graph_name] = {**entrada, "vault_paths": list(previous_paths)}
+
+    atualizar_registro(cfg, _registrar)
 
     result = {
         "status": "ok",
@@ -682,8 +687,12 @@ async def build_graph(cfg, vault_manager, source_path: str,
                                           manifest_dir=out_dir)
         # Record what landed in the vault so the next rebuild can clean up after
         # this one — community numbering is not stable across runs.
-        registry[graph_name]["vault_paths"] = filed.get("written_paths", [])
-        _save_registry(cfg, registry)
+        arquivados = filed.get("written_paths", [])
+
+        def _guardar_caminhos(registro: dict) -> None:
+            registro.setdefault(graph_name, {**entrada})["vault_paths"] = arquivados
+
+        atualizar_registro(cfg, _guardar_caminhos)
         # The full path list belongs in the registry, not in the tool response:
         # it is one line per article, so a mid-sized repo returned hundreds of
         # near-identical strings straight into the calling agent's context.

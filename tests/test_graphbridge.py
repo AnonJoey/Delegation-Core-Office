@@ -769,3 +769,52 @@ def test_os_tres_artefatos_opcionais_tem_o_mesmo_contrato():
                             ("wiki_dir", "wiki_dir = None"),
                             ("html_path", "html_path = None")):
         assert sentinela in fonte, f"{nome} nao zera o caminho na falha"
+
+
+def test_dois_builds_juntos_ficam_os_dois_no_registro(cfg, tmp_path, monkeypatch):
+    """O build lia o registro, arquivava as notas (minutos num vault grande) e gravava a copia lida:
+    medido em 13/12/2026, com dois builds de repositorios diferentes ao mesmo tempo o registro
+    terminava so com um, os dois respondendo ok. Aqui o arquivamento do A espera, por evento, o B
+    terminar inteiro; sem a trava do registro o save do A apaga a entrada do B."""
+    import asyncio
+    import threading
+
+    pytest.importorskip("networkx")
+    pytest.importorskip("tree_sitter_python")
+    from delegation_core import graphbridge
+
+    Path(cfg.vault_path).mkdir(parents=True, exist_ok=True)
+    for nome in ("repo_a", "repo_b"):
+        d = tmp_path / nome
+        d.mkdir()
+        for i in range(3):
+            (d / f"m{i}.py").write_text(f"def f{i}(x):\n    return g{i}(x)\n\ndef g{i}(y):\n    return y\n",
+                                        encoding="utf-8")
+
+    a_arquivando, b_terminou = threading.Event(), threading.Event()
+    original = graphbridge._write_artifacts_to_vault
+
+    def arquivar(vault_manager, graph_name, *a, **k):
+        if graph_name == "repo_a":
+            a_arquivando.set()
+            assert b_terminou.wait(120), "o build B nao terminou"
+        return original(vault_manager, graph_name, *a, **k)
+
+    monkeypatch.setattr(graphbridge, "_write_artifacts_to_vault", arquivar)
+    vm = FakeVaultManager(cfg)
+    resultados = {}
+
+    def rodar(nome):
+        resultados[nome] = asyncio.run(graphbridge.build_graph(cfg, vm, str(tmp_path / nome), name=nome, force=True))
+
+    fio_a = threading.Thread(target=rodar, args=("repo_a",))
+    fio_a.start()
+    assert a_arquivando.wait(120), "o build A nao chegou ao arquivamento"
+    rodar("repo_b")
+    b_terminou.set()
+    fio_a.join(120)
+
+    assert {r.get("status") for r in resultados.values()} == {"ok"}, resultados
+    registro = graphbridge._load_registry(cfg)
+    assert sorted(registro) == ["repo_a", "repo_b"]
+    assert "vault_paths" in registro["repo_a"] and "vault_paths" in registro["repo_b"]
