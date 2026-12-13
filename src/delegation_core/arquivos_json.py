@@ -32,8 +32,14 @@ def ler_json(caminho: Path, tipo: type = dict):
 
 
 def _no_laco_de_eventos() -> bool:
+    """Whether this is the main thread with a running loop: the server's (`mcp.run`), where sleeping
+    stalls every session. A background thread with its own `asyncio.run` (maintenance, `_bg` jobs) may
+    wait, and a sync tool runs in the threadpool, with no loop (measured on fastmcp 3.4.11)."""
     import asyncio
+    import threading
 
+    if threading.current_thread() is not threading.main_thread():
+        return False
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -47,8 +53,8 @@ def gravar_json(caminho: Path, dados) -> None:
     caminho.parent.mkdir(parents=True, exist_ok=True)
     tmp = caminho.with_suffix(caminho.suffix + ".tmp")
     tmp.write_text(json.dumps(dados, indent=2, ensure_ascii=False), encoding="utf-8")
-    # In the thread of an event loop, one attempt only: sleeping there would stall every session for up
-    # to 1.81 s, and the caller already handles the failure (review of fork PR 313).
+    # On the server's loop, one attempt only: sleeping there would stall every session for up to 1.81 s,
+    # and the caller already handles the failure (reviews of fork PR 313).
     tentativas = 1 if _no_laco_de_eventos() else _TENTATIVAS_REPLACE
     espera = 0.01
     for tentativa in range(tentativas):

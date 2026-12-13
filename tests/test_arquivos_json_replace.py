@@ -126,3 +126,32 @@ def test_no_laco_de_eventos_o_replace_negado_nao_dorme(tmp_path, monkeypatch):
         asyncio.run(dentro())
     assert len(chamadas) == 1 and esperas == []
     assert [p.name for p in d.iterdir()] == ["a.json"]
+
+
+def test_thread_de_fundo_com_o_proprio_laco_ainda_tenta_de_novo(tmp_path, monkeypatch):
+    """Second review of fork PR 313: maintenance and `_bg` jobs run `asyncio.run` in a thread, where
+    waiting stalls no session."""
+    import asyncio
+    import threading
+
+    monkeypatch.setattr(arquivos_json, "_TENTATIVAS_REPLACE", 4)
+    esperas, chamadas = [], []
+    monkeypatch.setattr(arquivos_json.time, "sleep", esperas.append)
+    monkeypatch.setattr(arquivos_json.os, "replace", _replace_que_nega(2, chamadas))
+    d, alvo = _pasta(tmp_path)
+    erro = []
+
+    async def dentro():
+        arquivos_json.gravar_json(alvo, "novo")
+
+    def fundo():
+        try:
+            asyncio.run(dentro())
+        except BaseException as e:  # noqa: BLE001 - the test checks it below
+            erro.append(e)
+
+    t = threading.Thread(target=fundo)
+    t.start()
+    t.join(10)
+    assert erro == [] and len(chamadas) == 3 and esperas == [0.01, 0.02]
+    assert [p.name for p in d.iterdir()] == ["a.json"]
