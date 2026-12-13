@@ -80,6 +80,12 @@ This changelog is derived directly from the canonical versioning recorded across
   folder, which exists, and an unreadable `config.json` falls back to defaults with those fields empty and
   `engine_mode` "local": the doctor said "binary and model present" and checked the vault folders in the current
   directory. Empty fields are now listed as missing. Port of the fork's fix of 2026-12-13.
+- **With an empty `vault_path`, nothing is written into the current folder.** The vault root guard
+  (`raiz_vault.presente`) got `Path("")`, the current folder, and let the write through: with the same unreadable
+  config, `create_note` wrote `fixes/<date>-<title>.md` into the process's current folder and answered ok (the
+  daemon's `write_note` reaches it before the index refuses; under a systemd user service that folder is the home).
+  It held for `export_session`, the organizer, the history and the watcher's alert too. It is now an error that
+  says `vault_path` is empty. Port of the fork's fix of 2026-12-13.
 - **The compression pool test now warms every worker before it measures the event loop.** Its comment said it
   warmed the workers, but one call started one: `ProcessPoolExecutor` starts workers on demand (spawn and
   forkserver), so the other three started inside the measured window. Measured on a Linux PC on 2026-12-12: one
