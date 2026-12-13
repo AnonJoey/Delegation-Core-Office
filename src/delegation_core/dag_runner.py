@@ -20,7 +20,7 @@ import yaml
 
 from .procs import sem_janela
 
-DB_PATH = Path(os.environ.get("DELEGATION_CORE_HOME", Path.home() / ".delegation_core")) / "dag_executions.db"
+DB_PATH = Path(os.environ.get("DELEGATION_CORE_HOME") or Path.home() / ".delegation_core") / "dag_executions.db"
 
 
 @dataclass
