@@ -57,6 +57,27 @@ This changelog is derived directly from the canonical versioning recorded across
   measured), and leaves no temporary file when it gives up; on POSIX, and on the server's loop (main thread, marked by
   `run_server` before `mcp.run`), where sleeping would stall every session, it stays one attempt. The CLI and
   background threads with their own loop still retry. The test that measures the denial with a reader open runs only on Windows.
+- **Every file replace in the core retries on Windows, not only `gravar_json`.** The retry above becomes a public
+  `arquivos_json.substituir(origem, alvo)`, and the direct calls go through it: 15 `os.replace` in 13 modules
+  (config.json, read by every session hook, job durations, process and client tracking, attention, memory, ingest
+  registry, notes, calibration, approvals, the index, recovery, client config on Windows), 17 atomic
+  `tmp.replace(destination)` in 12 modules (the local queue among them), the llama.cpp and embeddings log rotations, the move of a corrupt local
+  queue and the `.part` of a downloaded model (a parallel download finishing first made `os.rename` raise
+  `FileExistsError` on Windows). A test refuses a new direct `os.replace`, `os.rename`, `Path.replace` or
+  `Path.rename` outside `cores/` and `graph/`; the exceptions say why (`notewriter.rename_note` and
+  `recuperacao.pos_em_quarentena` rely on `os.rename` refusing an existing destination). Port of fork PRs 313 and 314.
+- **llama.cpp closes the log handle of its previous start before rotating, and a denied rotation does not stop it.** On
+  Windows the process held its own log and the rotation never went through; with the retry it failed after 1.81 s and
+  llama.cpp did not start. Now a rotation still denied only logs a warning and appends to the big log.
+- **The local queue no longer loses tasks on a read that fails.** Any `OSError` on reading the store was treated as
+  corruption and moved it to `.json.corrupt`; with the retry that move went through, emptying a healthy queue. Only
+  a corrupt file moves now (broken JSON, or bytes that are not UTF-8, which raised `UnicodeDecodeError` before). On a
+  denied read, readers get the last copy read; writers never write over the queue a list built from it:
+  `local_task_submit` and `local_task_cancel` return `unavailable` with `retryable`, the worker claims nothing that
+  round, and an answer whose finish is denied stays in the worker and is written before the next task.
+- **With the replace denied, the heartbeat still shows the attention items and no `.tmp` stays.** `para_cliente`
+  raised, the server swallowed it and returned an empty attention, and `atencao_vistas.json.tmp` stayed; the items now
+  show and come back next time. `atencao.gravar` removes its `.tmp` and raises, as before. Port of fork PR 314.
 - **The `## Related` added after the search no longer erases what entered the note during it.** `post_write_links`
   (after `write_note` and `vault_update_note`) and `relink_folder` read the note, ran the semantic search (BGE and
   Chroma, tenths of a second to seconds) and wrote the copy they had read plus the links. Measured in the fork on
