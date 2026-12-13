@@ -340,7 +340,7 @@ def regra_grafo_desatualizado(ctx) -> list[Disparo]:
             # painel, dentro do fork) nao envelhece com commit do resto do repo;
             # pasta fora de git faz o comando falhar e fica de fora
             n = subprocess.run(["git", "-C", src, "rev-list", "--count", f"{feito}..HEAD", "--", "."],
-                               capture_output=True, text=True, timeout=10, **sem_janela())
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, **sem_janela())
         except (OSError, subprocess.TimeoutExpired):
             continue
         if n.returncode != 0 or not n.stdout.strip().isdigit():

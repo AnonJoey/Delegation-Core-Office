@@ -112,7 +112,7 @@ def _run_gws_export(file_id: str, mime_type: str, output: Path, resource_key: st
         [exe, "drive", "files", "export", "--params", json.dumps(params), "-o", output.name],
         capture_output=True,
         cwd=output.parent,
-        text=True,
+        text=True, encoding="utf-8", errors="replace",
         timeout=timeout, **sem_janela(),
     )
     if result.returncode != 0:

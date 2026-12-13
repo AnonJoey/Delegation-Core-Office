@@ -26,6 +26,7 @@ error plus a one-line fix.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -441,7 +442,7 @@ def sondar_indice(cfg, timeout: int = 120) -> dict:
         completed = subprocess.run(
             [sys.executable, "-c", _PROBE_SOURCE, str(cfg.chroma_path),
              cfg.collection_name, json.dumps(list(_SCOPE_FILTERS))],
-            capture_output=True, text=True, timeout=timeout, **sem_janela(),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=timeout, **sem_janela(),
         )
     except subprocess.TimeoutExpired:
         return {"timeout": True, "sinal": None}
@@ -1042,7 +1043,7 @@ def check_grafo_desatualizado(cfg) -> dict:
         try:
             r = subprocess.run(
                 ["git", "-C", str(fonte), "log", "-1", "--format=%cd", "--date=short"],
-                capture_output=True, text=True, timeout=10, **sem_janela())
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, **sem_janela())
             ultimo = r.stdout.strip()
         except Exception:
             continue

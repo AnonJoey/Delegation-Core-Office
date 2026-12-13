@@ -11,7 +11,7 @@ from .procs import sem_janela
 def _git(root: Path, *args: str, timeout: int = 60) -> tuple[int, str]:
     try:
         p = subprocess.run(["git", "-C", str(root), *args],
-                           capture_output=True, text=True, timeout=timeout, **sem_janela())
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **sem_janela())
         return p.returncode, (p.stdout + p.stderr).strip()
     except FileNotFoundError:
         return 127, "git not found"

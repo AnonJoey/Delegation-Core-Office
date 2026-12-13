@@ -186,11 +186,11 @@ def notas_de_codigo_mudado(cfg, grafo: str, anterior: bool = False, limite: int 
     if not commit or not fonte:
         return {"error": f"graph '{grafo}' has no built_at_commit or source_path; cannot diff"}
     r = subprocess.run(["git", "-C", fonte, "diff", "-U0", "--relative", f"{commit}..HEAD", "--", "."],
-                       capture_output=True, text=True, timeout=60, **sem_janela())
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **sem_janela())
     if r.returncode != 0:
         return {"error": f"git diff failed: {r.stderr.strip()[:200]}"}
     n_commits = subprocess.run(["git", "-C", fonte, "rev-list", "--count", f"{commit}..HEAD", "--", "."],
-                               capture_output=True, text=True, timeout=30, **sem_janela()).stdout.strip()
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, **sem_janela()).stdout.strip()
     faixas = faixas_do_diff(r.stdout)
     tocados = nos_tocados(dados.get("nodes") or [], faixas)
     por_id = {n.get("id"): n for n in dados.get("nodes") or []}

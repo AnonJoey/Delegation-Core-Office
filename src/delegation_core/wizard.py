@@ -196,7 +196,7 @@ def _check_linux_packages() -> tuple[str, list[str]]:
     required = ["python3-venv", "python3-dev", "build-essential"]
     missing = []
     for pkg in required:
-        r = subprocess.run(["dpkg", "-s", pkg], capture_output=True, text=True, **sem_janela())
+        r = subprocess.run(["dpkg", "-s", pkg], capture_output=True, text=True, encoding="utf-8", errors="replace", **sem_janela())
         if r.returncode != 0:
             missing.append(pkg)
     if missing:
@@ -220,7 +220,7 @@ def _install_linux_packages(missing: list[str]):
 
 
 def _check_xcode() -> bool:
-    r = subprocess.run(["xcode-select", "-p"], capture_output=True, text=True, **sem_janela())
+    r = subprocess.run(["xcode-select", "-p"], capture_output=True, text=True, encoding="utf-8", errors="replace", **sem_janela())
     return r.returncode == 0
 
 

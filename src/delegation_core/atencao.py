@@ -159,7 +159,7 @@ def _codigo_mudado(cfg) -> list[dict]:
         fonte = ((_load_registry(cfg) or {}).get(nome) or {}).get("source_path")
         if not fonte or not Path(fonte).is_dir():
             continue
-        head = subprocess.run(["git", "-C", fonte, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10, **sem_janela())
+        head = subprocess.run(["git", "-C", fonte, "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, **sem_janela())
         if head.returncode != 0:
             continue
         marca = (gj.stat().st_mtime_ns, head.stdout.strip())
