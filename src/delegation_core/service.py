@@ -203,7 +203,7 @@ STOP_TIMEOUT_SEC = 600
 
 def _run(cmd: list[str], timeout: int = 30) -> tuple[int, str]:
     try:
-        kwargs = sem_janela(capture_output=True, text=True, timeout=timeout)
+        kwargs = sem_janela(capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         if platform.system() == "Windows":
             # `schtasks.exe` escreve na code page ANSI local. `PYTHONUTF8=1`
             # mudaria a decodificacao padrao do subprocess para UTF-8 e pode

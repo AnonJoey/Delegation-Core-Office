@@ -62,7 +62,7 @@ def _hooks_dir(root: Path) -> Path:
     try:
         res = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "--git-path", "hooks"],
-            capture_output=True, text=True, **sem_janela(),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", **sem_janela(),
         )
         if res.returncode == 0 and res.stdout.strip():
             hooks_path = Path(res.stdout.strip())

@@ -49,6 +49,54 @@ This changelog is derived directly from the canonical versioning recorded across
   no longer escapes accented letters (only 3% smaller on the same process).
 
 ### Fixed
+- **On Windows, `gravar_json` retries an `os.replace` that was denied.** It is denied (PermissionError, WinError 5)
+  while the destination is open, whatever the sharing mode of whoever opened it (bpo-46003), and there is a reader
+  without the lock: `perguntas.listar` reads the file without it, and the cards lock is a thread lock another process
+  does not see. A reader in the middle made the write fail. `arquivos_json.gravar_json` now tries up to 12 times, with
+  a wait of 0.01 s doubling up to 0.25 s (1.81 s in all; how long an antivirus or the indexer holds the file was not
+  measured), and leaves no temporary file when it gives up; on POSIX, and on the server's loop (main thread, marked by
+  `run_server` before `mcp.run`), where sleeping would stall every session, it stays one attempt. The CLI and
+  background threads with their own loop still retry. The test that measures the denial with a reader open runs only on Windows.
+- **The `## Related` added after the search no longer erases what entered the note during it.** `post_write_links`
+  (after `write_note` and `vault_update_note`) and `relink_folder` read the note, ran the semantic search (BGE and
+  Chroma, tenths of a second to seconds) and wrote the copy they had read plus the links. Measured in the fork on
+  13/12/2026: an append made during the search was gone, and the note kept only the `## Related`. FastMCP runs a sync
+  tool in a pool thread by default, so two `vault_update_note` on the same note run together; Obsidian and the sync
+  write too. The note is now read again right before the write, and `relink_folder` does not repeat a link the note
+  gained meanwhile. And `post_write_links` adds only the links the note does not have yet, inside the `## Related` it
+  already has: each `vault_update_note` left a new section with the same links.
+- **An environment variable that is set but empty does not become the current folder.**
+  `os.environ.get("DELEGATION_CORE_HOME", default)` returns "" when the variable is set and empty, and `Path("")` is
+  the current folder: `dag_runner` put `dag_executions.db` there (measured in the fork on 2026-12-13, where 8 more
+  places had the same form). It now uses `os.environ.get(...) or default`, and `tests/test_variavel_vazia.py`
+  refuses `Path(os.environ.get(X, default))`.
+- **A numeric environment variable that is set but empty means the default.** `int(os.environ.get(X, "2"))`
+  with X empty raises ValueError: measured on 2026-12-13, DC_GRAFOS_EM_MEMORIA empty broke the import of the
+  graph engine and GRAPHIFY_GOOGLE_WORKSPACE_TIMEOUT empty broke every Google Workspace export. Both now read
+  `os.environ.get(X) or default`, and the gate in `tests/test_variavel_vazia.py` also covers `int()` and
+  `float()` (except a read inside a `try` that catches ValueError).
+- **Two graph builds at once no longer erase each other's entry in the registry.** `build_graph` read
+  `graphs_registry.json`, filed the notes into the vault (minutes on a large vault) and saved the copy it had read:
+  measured on 2026-12-13 in the fork, two builds of different repositories at once ended with one entry, both
+  answering ok. The registry's read-modify-write now runs under `locking.ler_modificar_escrever`
+  (`registro_grafos.atualizar_registro`). A registry failure (lock not acquired in time, disk) is an error in the
+  answer, and one in the second save no longer passes for a filing failure: the notes are in the vault, and the
+  answer says their paths are not in the registry. Two builds of the SAME name: the second save also keeps the paths
+  the other build saved after its read, so no note is left in the vault with no rebuild to clean it up; the entry's
+  metadata is the last build that registered.
+- **Text between processes is UTF-8: agent hooks and text-mode subprocess calls.** The case that matters is
+  Windows, where a pipe uses the ANSI code page (cp1252) with strict errors (per the `sys.stdin` and `subprocess`
+  documentation). The 11 hook scripts read and wrote the host's JSON in that code page, and a command containing
+  "Á" (0x81 in UTF-8, undefined in cp1252) made the hook exit with code 1 before reading the payload (measured
+  with `PYTHONIOENCODING=cp1252`); they now reconfigure stdin and stdout to UTF-8. And 31 calls with `text=True` in
+  17 files decoded the child's output in the locale's code page: in a locale that is not UTF-8 (measured with
+  `LC_ALL=C` and `PYTHONUTF8=0`; with `LC_ALL=C` alone, Python turns on its UTF-8 mode), `git_local._git` on a
+  commit titled "Ação “citada”" raised `UnicodeDecodeError`. They now pass `encoding="utf-8", errors="replace"`
+  (the two of the dashboard installer on Windows, msiexec and NSIS, which write in the ANSI code page, pass
+  `mbcs`), and the children that are Python get `PYTHONIOENCODING=utf-8`. The gate in `test_encoding_explicito.py`
+  now refuses any call with `text=True` and no `encoding`, also through `sem_janela(...)` and `asyncio.to_thread`.
+  `service._run` outside Windows now reads UTF-8 (the same as before in a UTF-8 locale). A Windows console program
+  that writes in the OEM code page (the `cmd` of `dag_runner`) shows U+FFFD in place of an accent.
 - **The local API listens with the system's connection queue instead of socketserver's 5.** `ThreadingHTTPServer`
   inherits `request_queue_size` from `socketserver.TCPServer`, "usually 5" per its documentation, which also says
   that once the queue is full further clients get "Connection denied"; Python 3.15 changed that default to
@@ -71,6 +119,38 @@ This changelog is derived directly from the canonical versioning recorded across
   "[WinError 5] Access is denied" (run 48945370460). On Linux no file in the folder stays open after the fixture;
   the Windows cause was not measured, so this only retries, up to 50 attempts, and raises the same error if it
   persists.
+- **A digest summary takes the session date from the frontmatter when the file name has none.** The session
+  exporter writes `transcript-<id>.md` with the date only in the frontmatter: 305 of the 677 raw transcripts in
+  the team server's vault on 2026-12-13. Their summaries got the date of the day the digest ran, so three November
+  sessions became notes of 2026-12-12. The queue order uses the same date now; what enters the queue does not
+  change. Port of the fork's fix of 2026-12-13.
+- **`doctor` no longer reports an empty binary, model or vault path as present.** `Path("")` is the current
+  folder, which exists, and an unreadable `config.json` falls back to defaults with those fields empty and
+  `engine_mode` "local": the doctor said "binary and model present" and checked the vault folders in the current
+  directory. Empty fields are now listed as missing. Port of the fork's fix of 2026-12-13.
+- **With an empty `vault_path`, nothing is written into the current folder.** The vault root guard
+  (`raiz_vault.presente`) got `Path("")`, the current folder, and let the write through: with the same unreadable
+  config, `create_note` wrote `fixes/<date>-<title>.md` into the process's current folder and answered ok (the
+  daemon's `write_note` reaches it before the index refuses; under a systemd user service that folder is the home).
+  It held for `export_session`, the organizer, the history and the watcher's alert too. It is now an error that
+  says `vault_path` is empty. Port of the fork's fix of 2026-12-13. A `vault_path` of `.` (or `./`) is refused the
+  same way, because it is the same folder; the message says "empty or '.'", and `doctor` refuses both instead of
+  answering ok for `.` (found by the review of this port).
+- **An empty path in an MCP tool that reads the disk is refused.** `ingest_folder`, `graph_build`,
+  `convert_to_markdown`, `extract_source_maps` and the rest resolved the path directly, and an empty string became
+  the daemon's current folder: measured on 2026-12-13, `ingest("")` with no configured source indexed the current
+  folder and answered ok. Under the systemd service that folder is the home. `caminho_vazio_mcp` refuses it with
+  `invalid_input` before the tool runs; `"."` and vault-relative paths are unchanged. A test requires every
+  path-named tool parameter to be classified as a disk path or a vault path. Port of the fork's fix of 2026-12-13.
+- **With no llama binary configured, the dashboard's stop button does not pick another process.**
+  `_find_llama_process` matched the binary name in argv[0], and `Path("").name` is "", which is in every argv[0]:
+  with `llama_binary` empty any process with the port in its argv came back (measured on 2026-12-13 with an
+  unrelated `python -c ... <port>`), and stop terminates what it returns. With no binary name it now returns
+  nothing and stop answers `not_running`. Port of the fork's fix of 2026-12-13.
+- **With no llama binary in the config, the session-end hook does not stop another process.** Its `find_pid`
+  had the same `Path("").name` match: with `llama_binary` empty, an unrelated `python -c ... <port>` came back
+  (measured on 2026-12-13 against the real `/proc`), and the hook sends SIGTERM, then SIGKILL, to what it returns.
+  With no binary name it now finds nothing and stops at guard 5. Port of the fork's fix of 2026-12-13.
 - **The compression pool test now warms every worker before it measures the event loop.** Its comment said it
   warmed the workers, but one call started one: `ProcessPoolExecutor` starts workers on demand (spawn and
   forkserver), so the other three started inside the measured window. Measured on a Linux PC on 2026-12-12: one

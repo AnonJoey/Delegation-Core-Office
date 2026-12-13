@@ -162,7 +162,7 @@ def exportar_em_filho(chroma_dir: Path, destino: Path, amostra: int = 50,
     cmd = [sys.executable, "-m", "delegation_core.migracao_indice", "exportar",
            str(chroma_dir), str(destino), str(amostra)]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=prazo, **sem_janela())
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=prazo, **sem_janela())
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"o Chroma nao terminou de exportar em {int(prazo)} s "
                            "(o indice pode estar travado)") from None
@@ -428,7 +428,7 @@ def comparar(cfg, *, amostra: int = 100, prazo: float = 600, origem: Path | None
             cmd = [sys.executable, "-m", "delegation_core.migracao_indice", "consultar",
                    str(copia), str(trabalho / "pedido.json"), str(trabalho / "resposta.json")]
             try:
-                p = subprocess.run(cmd, capture_output=True, text=True, timeout=prazo, **sem_janela())
+                p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=prazo, **sem_janela())
             except subprocess.TimeoutExpired:
                 raise RuntimeError("o Chroma nao respondeu a tempo") from None
         if p.returncode != 0:

@@ -61,7 +61,7 @@ def localizar_plocate(nome: str, limite: int = 200) -> list[str]:
         return []
     try:
         r = subprocess.run([exe, "-b", "-e", "-l", str(limite), "--", nome], capture_output=True,
-                           text=True, timeout=3, **sem_janela())
+                           text=True, encoding="utf-8", errors="replace", timeout=3, **sem_janela())
     except (OSError, subprocess.TimeoutExpired):
         return []
     return [p for p in r.stdout.splitlines() if p and not any(x in p + "/" for x in _IGNORAR)]

@@ -29,6 +29,7 @@ from __future__ import annotations
 import filecmp
 import hashlib
 import json
+import os
 import logging
 import shutil
 import subprocess
@@ -349,7 +350,7 @@ def _pip_install(root: Path) -> tuple[bool, str]:
     base = [sys.executable, "-m", "pip", "install", "--quiet"]
     for alvo in (f"{root}[graph,web]", str(root)):
         try:
-            p = subprocess.run([*base, alvo], capture_output=True, text=True, timeout=1800, **sem_janela())
+            p = subprocess.run([*base, alvo], capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=1800, **sem_janela())
         except subprocess.TimeoutExpired:
             return False, "pip timed out after 30 minutes"
         if p.returncode == 0:
@@ -551,7 +552,7 @@ def _finish_in_new_code(root: Path) -> list[dict]:
     """
     cmd = [sys.executable, "-m", "delegation_core", "update-finish", "--root", str(root)]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=300, **sem_janela())
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=300, **sem_janela())
         linhas = [l for l in p.stdout.splitlines() if l.startswith(FINISH_MARKER)]
         if p.returncode == 0 and linhas:
             passos = json.loads(linhas[-1][len(FINISH_MARKER):])
@@ -1005,7 +1006,7 @@ def _download_release_asset(root: Path, padrao: str, destino: Path) -> Path | No
         subprocess.run(
             ["gh", "release", "download", "--repo", repo_slug(root),
              "--pattern", padrao, "--dir", str(destino)],
-            capture_output=True, text=True, timeout=600, **sem_janela(),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, **sem_janela(),
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -1100,18 +1101,18 @@ def install_dashboard(root: Path) -> dict:
 
             if deb and shutil.which("dpkg"):
                 p = subprocess.run(["sudo", "dpkg", "-i", str(deb)],
-                                   capture_output=True, text=True, timeout=600, **sem_janela())
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, **sem_janela())
                 if p.returncode != 0 and shutil.which("apt-get"):
                     p = subprocess.run(["sudo", "apt-get", "install", "-f", "-y"],
-                                       capture_output=True, text=True, timeout=600, **sem_janela())
+                                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, **sem_janela())
                 return {"method": "deb", "status": "installed" if p.returncode == 0 else "failed",
                         "path": str(deb), "detail": (p.stdout + p.stderr).strip()[-400:]}
             if rpm and shutil.which("rpm"):
                 p = subprocess.run(["sudo", "rpm", "-i", str(rpm)],
-                                   capture_output=True, text=True, timeout=600, **sem_janela())
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, **sem_janela())
                 if p.returncode != 0 and shutil.which("dnf"):
                     p = subprocess.run(["sudo", "dnf", "install", "-y", str(rpm)],
-                                       capture_output=True, text=True, timeout=600, **sem_janela())
+                                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, **sem_janela())
                 return {"method": "rpm", "status": "installed" if p.returncode == 0 else "failed",
                         "path": str(rpm), "detail": (p.stdout + p.stderr).strip()[-400:]}
             if appimage:
@@ -1126,7 +1127,7 @@ def install_dashboard(root: Path) -> dict:
                 return {"method": None, "status": "not_found", "detail": manual}
 
             p = subprocess.run(["hdiutil", "attach", str(dmg), "-nobrowse", "-readonly"],
-                               capture_output=True, text=True, timeout=300, **sem_janela())
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, **sem_janela())
             # `hdiutil attach` exit status is what decides, not the last word of
             # its output. The shell version piped it and lost the status, so a
             # garbled mount left an empty path and `"$mnt"/*.app` collapsed to
@@ -1161,13 +1162,15 @@ def install_dashboard(root: Path) -> dict:
                 msi = _download_release_asset(root, "*.msi", tmp) or None
                 if msi is None:
                     nsis = _download_release_asset(root, "*.exe", tmp)
+            # msiexec and the NSIS installer are Windows programs: they write in the local ANSI code page,
+            # not UTF-8 (as schtasks does in service._run). The "mbcs" codec only exists on Windows.
             if msi:
                 p = subprocess.run(["msiexec", "/i", str(msi), "/qb"],
-                                   capture_output=True, text=True, timeout=1800, **sem_janela())
+                                   capture_output=True, text=True, encoding="mbcs", errors="replace", timeout=1800, **sem_janela())
                 return {"method": "msi", "status": "installed" if p.returncode == 0 else "failed",
                         "path": str(msi), "detail": (p.stdout + p.stderr).strip()[-400:]}
             if nsis:
-                p = subprocess.run([str(nsis), "/S"], capture_output=True, text=True, timeout=1800, **sem_janela())
+                p = subprocess.run([str(nsis), "/S"], capture_output=True, text=True, encoding="mbcs", errors="replace", timeout=1800, **sem_janela())
                 return {"method": "nsis", "status": "installed" if p.returncode == 0 else "failed",
                         "path": str(nsis), "detail": (p.stdout + p.stderr).strip()[-400:]}
             return {"method": None, "status": "not_found", "detail": manual}

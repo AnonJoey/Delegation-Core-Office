@@ -3480,6 +3480,9 @@ def run_server(cfg: Config):
     # Before scope and policy, so both see the right name: `read_note(path=...)` becomes note_name (see the module).
     from .sinonimos_de_argumento_mcp import SinonimosDeArgumentoMiddleware as _SinonimosDeArgumentoMiddleware
     mcp.add_middleware(_SinonimosDeArgumentoMiddleware())
+    # An empty disk path would be the daemon's current folder (the home, under the systemd service): refused (see the module).
+    from .caminho_vazio_mcp import CaminhoVazioMiddleware as _CaminhoVazioMiddleware
+    mcp.add_middleware(_CaminhoVazioMiddleware())
 
     # Wired here rather than at module import so that importing server.py — which
     # the tests and the capability registry both do — never has the side effect of
@@ -3599,6 +3602,9 @@ def run_server(cfg: Config):
     _OCULTAS = _disp.aplicar(mcp, cfg)
     if _OCULTAS:
         logger.info("tools hidden on this machine: %s", ", ".join(sorted(_OCULTAS)))
+    # From here on the main thread's loop is the server's: gravar_json does not sleep there.
+    from .arquivos_json import servidor_na_thread_principal
+    servidor_na_thread_principal()
     mcp.run(
         transport="http",
         host=cfg.server_host,

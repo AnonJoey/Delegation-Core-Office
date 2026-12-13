@@ -54,7 +54,7 @@ logger = logging.getLogger("graphbridge")
 # Moram em registro_grafos.py (folha): codigo_vault e vigia so leem o registro,
 # e importar o graphbridge inteiro por isso fechava o ciclo graphbridge -> linker
 # -> vault -> ... -> codigo_vault -> graphbridge.
-from .registro_grafos import _load_registry, _save_registry  # noqa: E402,F401
+from .registro_grafos import _load_registry, _save_registry, atualizar_registro  # noqa: E402,F401
 
 
 def _slugify(name: str) -> str:
@@ -643,18 +643,28 @@ async def build_graph(cfg, vault_manager, source_path: str,
         logger.error("Graph build failed for %s: %s", root, e)
         return {"error": f"Graph build failed: {e}"}
 
-    registry = _load_registry(cfg)
-    previous_paths = list((registry.get(graph_name) or {}).get("vault_paths") or [])
-    registry[graph_name] = {
+    # Read and write under the registry lock, and again after filing: filing takes minutes, and
+    # saving the copy read before it erased what another build registered meanwhile (2026-12-13).
+    entrada = {
         "source_path": str(root),
         "built_at": datetime.now().isoformat(),
         "node_count": G.number_of_nodes(),
         "edge_count": G.number_of_edges(),
         "community_count": len(communities),
         "out_dir": str(out_dir),
-        "vault_paths": previous_paths,
     }
-    _save_registry(cfg, registry)
+    previous_paths: list[str] = []
+
+    def _registrar(registro: dict) -> None:
+        previous_paths[:] = list((registro.get(graph_name) or {}).get("vault_paths") or [])
+        registro[graph_name] = {**entrada, "vault_paths": list(previous_paths)}
+
+    try:
+        atualizar_registro(cfg, _registrar)
+    except Exception as e:  # lock not acquired in time, disk: the graph is in out_dir, the registry is not
+        logger.error("Graph %s built but not registered: %s", graph_name, e)
+        return {"error": f"Graph built in {out_dir} but the registry could not be updated: {e}. "
+                         "Run the build again with force=true."}
 
     result = {
         "status": "ok",
@@ -680,19 +690,36 @@ async def build_graph(cfg, vault_manager, source_path: str,
         filed = _write_artifacts_to_vault(vault_manager, graph_name, report_md,
                                           wiki_dir, previous_paths,
                                           manifest_dir=out_dir)
-        # Record what landed in the vault so the next rebuild can clean up after
-        # this one — community numbering is not stable across runs.
-        registry[graph_name]["vault_paths"] = filed.get("written_paths", [])
-        _save_registry(cfg, registry)
-        # The full path list belongs in the registry, not in the tool response:
-        # it is one line per article, so a mid-sized repo returned hundreds of
-        # near-identical strings straight into the calling agent's context.
-        filed.pop("written_paths", None)
-        result["filed_to_vault"] = filed
     except Exception as e:
         logger.warning("Filing artifacts to vault failed for %s: %s", graph_name, e)
         result["filed_to_vault"] = {"error": str(e)}
+        return result
 
+    # Record what landed in the vault so the next rebuild can clean up after
+    # this one — community numbering is not stable across runs.
+    # The full path list belongs in the registry, not in the tool response:
+    # it is one line per article, so a mid-sized repo returned hundreds of
+    # near-identical strings straight into the calling agent's context.
+    arquivados = filed.pop("written_paths", [])
+
+    def _guardar_caminhos(registro: dict) -> None:
+        atual = registro.setdefault(graph_name, {**entrada})
+        # Another build of the SAME name may have saved its paths after our read: its notes are in the
+        # vault, and without them in the list no rebuild would clean them up. Keep the ones we did not
+        # read (the ones we read, this build already deleted or rewrote). In a lone build the current
+        # list is the one read, and nothing is kept (review of fork PR 309).
+        vistos = set(previous_paths) | set(arquivados)
+        alheios = [c for c in atual.get("vault_paths", []) if c not in vistos]
+        atual["vault_paths"] = list(arquivados) + alheios
+
+    # Outside the filing try: the notes are already in the vault, and a failure here is not "filing failed".
+    try:
+        atualizar_registro(cfg, _guardar_caminhos)
+    except Exception as e:
+        logger.error("Filed notes of %s not recorded in the registry: %s", graph_name, e)
+        filed["registry_error"] = (f"{len(arquivados)} notes were filed but are not in the registry ({e}); "
+                                   "the next rebuild will not clean them up")
+    result["filed_to_vault"] = filed
     return result
 
 

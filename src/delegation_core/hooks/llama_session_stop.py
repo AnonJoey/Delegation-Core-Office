@@ -144,6 +144,11 @@ def find_pid(binary: str, port: int) -> int | None:
     if not proc.is_dir():
         return None
     name = Path(binary).name
+    if not name:
+        # Path("").name is "", which is in every name: with llama_binary empty in config.json any
+        # process with the port in its argv matched, and main() stops what this returns. Measured on
+        # 2026-12-13: an unrelated `python -c ... <port>` came back.
+        return None
     for entry in proc.iterdir():
         if not entry.name.isdigit():
             continue

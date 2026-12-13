@@ -29,13 +29,30 @@ class VaultAusente(FileNotFoundError):
     """A raiz do vault nao existe; quem grava fundo dentro de uma chamada levanta isto."""
 
 
+def _vazio(vault) -> bool:
+    """vault_path vazio chega aqui como `Path("")`, que e `Path(".")`: a pasta atual, que existe.
+    Um config.json ilegivel cai nos padroes, e o padrao de vault_path e vazio. Medido em 13/12/2026
+    com um config truncado: `create_note` gravou `fixes/<data>-<titulo>.md` na pasta atual do processo
+    e respondeu ok (num servico de usuario do systemd, a pasta atual padrao e a home).
+
+    "." escrito no config cai aqui tambem, de proposito: aqui ja e `Path` e nao se distingue do
+    vazio, e um vault na pasta atual do processo e o mesmo risco (o doctor recusa os dois)."""
+    return str(vault).strip() in ("", ".")
+
+
 def presente(vault) -> bool:
+    if _vazio(vault):
+        return False
     return Path(vault).expanduser().is_dir()
 
 
 def mensagem(vault) -> str:
     from .config import CONFIG_FILE
 
+    if _vazio(vault):
+        return (f"vault_path is empty or '.' in {CONFIG_FILE} (the file is unreadable, setup never ran, "
+                "or it names the current folder), so nothing was written: that path would be the "
+                "process's current folder. Fix the file or run `delegation-core setup`.")
     return (f"the vault folder {vault} does not exist (renamed, moved, or its disk or cloud folder "
             "is not mounted). delegation-core does not recreate it, so nothing was written there. "
             f"Bring the folder back, or point vault_path in {CONFIG_FILE} at where it is now. "

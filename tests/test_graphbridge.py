@@ -769,3 +769,144 @@ def test_os_tres_artefatos_opcionais_tem_o_mesmo_contrato():
                             ("wiki_dir", "wiki_dir = None"),
                             ("html_path", "html_path = None")):
         assert sentinela in fonte, f"{nome} nao zera o caminho na falha"
+
+
+def test_dois_builds_juntos_ficam_os_dois_no_registro(cfg, tmp_path, monkeypatch):
+    """O build lia o registro, arquivava as notas (minutos num vault grande) e gravava a copia lida:
+    medido em 13/12/2026, com dois builds de repositorios diferentes ao mesmo tempo o registro
+    terminava so com um, os dois respondendo ok. Aqui o arquivamento do A espera, por evento, o B
+    terminar inteiro; sem a trava do registro o save do A apaga a entrada do B."""
+    import asyncio
+    import threading
+
+    pytest.importorskip("networkx")
+    pytest.importorskip("tree_sitter_python")
+    from delegation_core import graphbridge
+
+    Path(cfg.vault_path).mkdir(parents=True, exist_ok=True)
+    for nome in ("repo_a", "repo_b"):
+        d = tmp_path / nome
+        d.mkdir()
+        for i in range(3):
+            (d / f"m{i}.py").write_text(f"def f{i}(x):\n    return g{i}(x)\n\ndef g{i}(y):\n    return y\n",
+                                        encoding="utf-8")
+
+    a_arquivando, b_terminou = threading.Event(), threading.Event()
+    original = graphbridge._write_artifacts_to_vault
+
+    def arquivar(vault_manager, graph_name, *a, **k):
+        if graph_name == "repo_a":
+            a_arquivando.set()
+            assert b_terminou.wait(120), "o build B nao terminou"
+        return original(vault_manager, graph_name, *a, **k)
+
+    monkeypatch.setattr(graphbridge, "_write_artifacts_to_vault", arquivar)
+    vm = FakeVaultManager(cfg)
+    resultados = {}
+
+    def rodar(nome):
+        resultados[nome] = asyncio.run(graphbridge.build_graph(cfg, vm, str(tmp_path / nome), name=nome, force=True))
+
+    fio_a = threading.Thread(target=rodar, args=("repo_a",))
+    fio_a.start()
+    assert a_arquivando.wait(120), "o build A nao chegou ao arquivamento"
+    rodar("repo_b")
+    b_terminou.set()
+    fio_a.join(120)
+
+    assert {r.get("status") for r in resultados.values()} == {"ok"}, resultados
+    registro = graphbridge._load_registry(cfg)
+    assert sorted(registro) == ["repo_a", "repo_b"]
+    assert "vault_paths" in registro["repo_a"] and "vault_paths" in registro["repo_b"]
+
+
+def _repo_minimo(tmp_path):
+    d = tmp_path / "repo_x"
+    d.mkdir()
+    (d / "m.py").write_text("def f(x):\n    return g(x)\n\ndef g(y):\n    return y\n", encoding="utf-8")
+    return d
+
+
+@pytest.mark.parametrize("qual", [1, 2])
+def test_falha_no_registro_nao_vira_excecao_nem_falha_de_arquivamento(cfg, tmp_path, monkeypatch, qual):
+    """Revisao do PR 309: a trava que nao vem no prazo (ou o disco) no registro levantava depois do build
+    inteiro (1a gravacao) ou dizia "filing failed" com as notas ja no vault, perdendo os caminhos (2a)."""
+    import asyncio
+
+    pytest.importorskip("networkx")
+    pytest.importorskip("tree_sitter_python")
+    from delegation_core import graphbridge, locking
+
+    Path(cfg.vault_path).mkdir(parents=True, exist_ok=True)
+    chamadas = []
+    original = graphbridge.atualizar_registro
+
+    def atualizar(c, modificar):
+        chamadas.append(1)
+        if len(chamadas) == qual:
+            raise locking.TravaIndisponivel("graphs_registry.json")
+        return original(c, modificar)
+
+    monkeypatch.setattr(graphbridge, "atualizar_registro", atualizar)
+    r = asyncio.run(graphbridge.build_graph(cfg, FakeVaultManager(cfg), str(_repo_minimo(tmp_path)),
+                                            name="repo_x", force=True))
+    if qual == 1:
+        assert r.get("status") != "ok" and "registry could not be updated" in str(r), r
+    else:
+        assert r["status"] == "ok"
+        assert "error" not in r["filed_to_vault"], r["filed_to_vault"]
+        assert "not in the registry" in r["filed_to_vault"]["registry_error"]
+
+
+@pytest.mark.parametrize("ultimo", ["a", "b"])
+def test_dois_builds_do_mesmo_nome_nao_deixam_nota_fora_do_registro(cfg, tmp_path, monkeypatch, ultimo):
+    """Revisao do PR 309: com dois builds do mesmo nome, o segundo save gravava so os seus caminhos, e as
+    notas que so o outro escreveu ficavam no vault sem ninguem para limpa-las. O arquivamento e falso
+    aqui (cada build devolve os seus caminhos); a ordem e por evento, sem relogio."""
+    import asyncio
+    import threading
+
+    pytest.importorskip("networkx")
+    pytest.importorskip("tree_sitter_python")
+    from delegation_core import graphbridge
+
+    Path(cfg.vault_path).mkdir(parents=True, exist_ok=True)
+    repo = _repo_minimo(tmp_path)
+    a_arquivando, b_registrou, a_terminou = threading.Event(), threading.Event(), threading.Event()
+    caminhos = {"a": ["Reference/a1.md", "Reference/comum.md"], "b": ["Reference/b1.md", "Reference/comum.md"]}
+
+    def arquivar(vault_manager, graph_name, *a, **k):
+        quem = threading.current_thread().name
+        if quem == "a":
+            a_arquivando.set()  # o A ja registrou a sua entrada
+            assert b_registrou.wait(120), "o build B nao registrou"
+        elif ultimo == "b":
+            b_registrou.set()
+            assert a_terminou.wait(120), "o build A nao terminou"
+        else:
+            b_registrou.set()
+        return {"written_paths": list(caminhos[quem])}
+
+    monkeypatch.setattr(graphbridge, "_write_artifacts_to_vault", arquivar)
+    vm = FakeVaultManager(cfg)
+
+    def rodar():
+        asyncio.run(graphbridge.build_graph(cfg, vm, str(repo), name="repo_x", force=True))
+
+    fio_a = threading.Thread(target=rodar, name="a")
+    fio_b = threading.Thread(target=rodar, name="b")
+    fio_a.start()
+    if ultimo == "a":
+        assert a_arquivando.wait(120), "o build A nao chegou ao arquivamento"
+        fio_b.start()  # o B arquiva e grava inteiro enquanto o A espera
+        fio_b.join(120)
+        b_registrou.set()
+        fio_a.join(120)
+    else:
+        fio_b.start()
+        fio_a.join(120)
+        a_terminou.set()
+        fio_b.join(120)
+    assert not fio_a.is_alive() and not fio_b.is_alive()
+    registro = graphbridge._load_registry(cfg)
+    assert sorted(registro["repo_x"]["vault_paths"]) == ["Reference/a1.md", "Reference/b1.md", "Reference/comum.md"]

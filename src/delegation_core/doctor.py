@@ -26,6 +26,7 @@ error plus a one-line fix.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -92,6 +93,15 @@ def check_hooks(settings_path: Path | None = None) -> dict:
 
 def check_vault_folders(cfg) -> dict:
     """Configured folders must exist, and no case-variant sibling may shadow one."""
+    # Vazio, `Path("")` e a pasta atual, que existe: a conferencia rodava nela. Um config.json
+    # ilegivel cai nos padroes, e o padrao de vault_path e vazio (medido em 13/12/2026: o
+    # doctor dizia "configured but absent" das pastas do padrao, procuradas no cwd).
+    # "." (ou "./") tambem: e a pasta atual do processo, e a escrita no vault ja o recusa
+    # (raiz_vault._vazio); o doctor dizia ok e cada escrita respondia erro.
+    if str(Path(str(cfg.vault_path or "").strip())) == ".":
+        return {"check": "vault_folders", "status": "error",
+                "detail": "vault_path is empty or '.' in config.json",
+                "fix": "delegation-core setup"}
     vault = cfg.vault
     if not vault.is_dir():
         return {"check": "vault_folders", "status": "error",
@@ -215,13 +225,18 @@ def check_engine_mode(cfg) -> dict:
         return {"check": "engine_mode", "status": "ok",
                 "detail": "agent: no local model is loaded; generation is delegated"}
     missing = []
-    if not Path(cfg.llama_binary).exists():
-        missing.append(f"llama_binary {cfg.llama_binary}")
-    modelo_ok = Path(cfg.llama_model).expanduser().exists() or (
+    # Campo vazio conta como ausente: `Path("")` e a pasta atual e existe. Um config.json
+    # ilegivel cai nos padroes (engine_mode "local", binario e modelo vazios), e o doctor
+    # dizia "binary and model present" (medido em 13/12/2026).
+    binario = str(cfg.llama_binary or "").strip()
+    if not binario or not Path(binario).expanduser().exists():
+        missing.append(f"llama_binary {binario or '(empty)'}")
+    modelo = str(cfg.llama_model or "").strip()
+    modelo_ok = bool(modelo) and (Path(modelo).expanduser().exists() or (
         # mlx_lm aceita um id do Hugging Face e baixa na primeira subida.
-        cfg.motor_e_mlx and cfg.llama_model.strip().count("/") == 1)
+        cfg.motor_e_mlx and modelo.count("/") == 1))
     if not modelo_ok:
-        missing.append(f"llama_model {cfg.llama_model}")
+        missing.append(f"llama_model {modelo or '(empty)'}")
     if missing:
         return {"check": "engine_mode", "status": "error",
                 "detail": f"engine_mode={cfg.engine_mode} but missing: {', '.join(missing)}",
@@ -429,7 +444,7 @@ def sondar_indice(cfg, timeout: int = 120) -> dict:
         completed = subprocess.run(
             [sys.executable, "-c", _PROBE_SOURCE, str(cfg.chroma_path),
              cfg.collection_name, json.dumps(list(_SCOPE_FILTERS))],
-            capture_output=True, text=True, timeout=timeout, **sem_janela(),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=timeout, **sem_janela(),
         )
     except subprocess.TimeoutExpired:
         return {"timeout": True, "sinal": None}
@@ -1030,7 +1045,7 @@ def check_grafo_desatualizado(cfg) -> dict:
         try:
             r = subprocess.run(
                 ["git", "-C", str(fonte), "log", "-1", "--format=%cd", "--date=short"],
-                capture_output=True, text=True, timeout=10, **sem_janela())
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, **sem_janela())
             ultimo = r.stdout.strip()
         except Exception:
             continue

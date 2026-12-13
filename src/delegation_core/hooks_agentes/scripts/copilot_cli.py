@@ -16,12 +16,19 @@ SEM_JANELA = 0x08000000 if os.name == "nt" else 0
 
 HOST = "copilot-cli"
 
+# O host manda e le JSON em UTF-8. No Windows o pipe usaria a pagina ANSI (cp1252), e um "A" com
+# acento agudo no comando (byte 0x81, indefinido nela) derrubava o hook antes de ler o payload.
+for _f in (sys.stdin, sys.stdout):
+    if hasattr(_f, "reconfigure"):
+        _f.reconfigure(encoding="utf-8")
+
 try:
     from delegation_core.hooks_agentes.nucleo import responder
 except ImportError:
     entrada = sys.stdin.read()
     try:
-        r = subprocess.run(["delegation-core", "hook", HOST], input=entrada, capture_output=True, text=True, timeout=5,
+        r = subprocess.run(["delegation-core", "hook", HOST], input=entrada, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8"), timeout=5,
                            creationflags=SEM_JANELA)
         sys.stdout.write(r.stdout)
     except (OSError, subprocess.SubprocessError):

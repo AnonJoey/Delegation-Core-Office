@@ -158,3 +158,98 @@ def test_sob_locale_ascii_a_diferenca_e_real(tmp_path):
 
     assert iguais == "DIFERENTES", "sem encoding o nome da classe muda"
     assert sujeira == "FFFD", "e muda para caractere de substituicao, sem erro"
+
+
+# ── subprocess em modo texto ─────────────────────────────────────────────────
+#
+# `text=True` sem `encoding=` decodifica a saida do filho pela pagina de codigo
+# do locale. O caso que importa e o Windows: a pagina ANSI (pela doc do
+# `subprocess`, que usa o padrao do `io.TextIOWrapper`). No Linux o Python 3.7+
+# liga o modo UTF-8 sozinho no locale C (medido: LC_ALL=C da utf8_mode=1), entao
+# o defeito so aparece la num locale que nao e UTF-8 nem C. Git, gh, tailscale,
+# tesseract e o resto escrevem UTF-8 em qualquer sistema. Medido em 13/12/2026
+# com LC_ALL=C e PYTHONUTF8=0, como o teste acima, para ter um locale que nao e
+# UTF-8: `git_local._git` num commit "Ação “citada”" estourava
+# UnicodeDecodeError; os mesmos bytes em cp1252 estouram no 0x9D das aspas.
+# Filho que e Python precisa tambem de PYTHONIOENCODING=utf-8 no `env`, senao
+# no Windows ele escreve cp1252 e o pai, lendo UTF-8, troca o acento por U+FFFD.
+
+def _modo_texto(no: ast.Call) -> bool:
+    return any(k.arg in ("text", "universal_newlines") and isinstance(k.value, ast.Constant)
+               and k.value.value is True for k in no.keywords)
+
+
+def _subprocessos_de_texto_sem_encoding(arvore: ast.AST) -> list[int]:
+    """Qualquer chamada com `text=True` e sem `encoding`, nao so `subprocess.run`:
+    o `text=True` tambem chega pelo `sem_janela(...)`, que monta os kwargs, e pelo
+    `asyncio.to_thread(subprocess.run, ...)`. Uma lista de nomes de funcao deixava
+    os dois de fora (13/12/2026: aqui o `engine` e o `service`, 6 no fork)."""
+    return [no.lineno for no in ast.walk(arvore)
+            if isinstance(no, ast.Call) and _modo_texto(no)
+            and not any(k.arg == "encoding" for k in no.keywords)]
+
+
+def test_nenhum_subprocesso_em_modo_texto_sem_encoding():
+    faltando = []
+    for p in sorted(list((RAIZ / "src").rglob("*.py")) + list((RAIZ / "hooks").rglob("*.py"))):
+        try:
+            arvore = ast.parse(p.read_bytes())
+        except SyntaxError:
+            continue
+        faltando += [f"{p.relative_to(RAIZ)}:{n}" for n in _subprocessos_de_texto_sem_encoding(arvore)]
+    assert not faltando, ("subprocess com text=True e sem encoding, que decodifica pelo locale:\n  "
+                          + "\n  ".join(faltando))
+
+
+@pytest.mark.parametrize("chamada, pega", [
+    ("subprocess.run(c, capture_output=True, text=True)", True),
+    ("subprocess.check_output(c, universal_newlines=True)", True),
+    ("sp.Popen(c, stdout=PIPE, text=True)", True),
+    ("run(c, text=True, timeout=5)", True),
+    ("subprocess.run(c, **sem_janela(capture_output=True, text=True, timeout=30))", True),
+    ("asyncio.to_thread(subprocess.run, c, capture_output=True, text=True)", True),
+    ('subprocess.run(c, text=True, encoding="utf-8", errors="replace")', False),
+    ("subprocess.run(c, capture_output=True)", False),
+])
+def test_a_varredura_de_subprocesso_pega_o_modo_texto_e_so_ele(chamada, pega):
+    assert bool(_subprocessos_de_texto_sem_encoding(ast.parse(chamada))) is pega
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "setsid"), reason="depende de locale POSIX")
+def test_git_local_le_commit_com_acento_sob_locale_ascii(tmp_path):
+    """O comportamento, nao so a forma: um interpretador num locale que nao e
+    UTF-8 (LC_ALL=C com PYTHONUTF8=0) le pelo `git_local._git` a mensagem de um
+    commit com acento e aspas curvas."""
+    import os
+    import shutil
+    import subprocess
+    import sys
+
+    if shutil.which("git") is None:
+        pytest.skip("sem git")
+    mensagem = "Ação “citada”"
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t",
+           "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, timeout=30)
+    (tmp_path / "a.txt").write_text("x\n", encoding="utf-8")
+    subprocess.run([*git, "add", "a.txt"], check=True, timeout=30)
+    subprocess.run([*git, "commit", "-q", "-m", mensagem], check=True, timeout=30)
+
+    programa = (
+        "import locale, sys\n"
+        "from pathlib import Path\n"
+        "from delegation_core import git_local\n"
+        "rc, saida = git_local._git(Path(sys.argv[1]), 'log', '-1', '--format=%s')\n"
+        "print(locale.getpreferredencoding(False))\n"
+        "print(ascii(saida))\n"
+    )
+    amb = {"LC_ALL": "C", "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+           "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0",
+           "PYTHONPATH": str(RAIZ / "src"), "HOME": str(tmp_path)}
+    r = subprocess.run([sys.executable, "-P", "-c", programa, str(tmp_path)], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", env=amb, timeout=60)
+    assert r.returncode == 0, r.stderr[-800:]
+    codificacao, lido = r.stdout.splitlines()
+    if "UTF-8" in codificacao.upper():
+        pytest.skip(f"este interpretador ignora o locale ({codificacao})")
+    assert lido == ascii(mensagem)

@@ -107,12 +107,12 @@ def _run_gws_export(file_id: str, mime_type: str, output: Path, resource_key: st
     _ = resource_key
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    timeout = int(os.environ.get("GRAPHIFY_GOOGLE_WORKSPACE_TIMEOUT", "120"))
+    timeout = int(os.environ.get("GRAPHIFY_GOOGLE_WORKSPACE_TIMEOUT") or "120")  # empty means the default
     result = subprocess.run(
         [exe, "drive", "files", "export", "--params", json.dumps(params), "-o", output.name],
         capture_output=True,
         cwd=output.parent,
-        text=True,
+        text=True, encoding="utf-8", errors="replace",
         timeout=timeout, **sem_janela(),
     )
     if result.returncode != 0:

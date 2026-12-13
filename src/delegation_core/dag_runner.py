@@ -20,7 +20,7 @@ import yaml
 
 from .procs import sem_janela
 
-DB_PATH = Path(os.environ.get("DELEGATION_CORE_HOME", Path.home() / ".delegation_core")) / "dag_executions.db"
+DB_PATH = Path(os.environ.get("DELEGATION_CORE_HOME") or Path.home() / ".delegation_core") / "dag_executions.db"
 
 
 @dataclass
@@ -204,7 +204,7 @@ class DAGRunner:
                     step.command,
                     shell=True,
                     capture_output=True,
-                    text=True,
+                    text=True, encoding="utf-8", errors="replace",
                     timeout=step.timeout,
                     cwd=resolved_cwd,
                     **sem_janela(),

@@ -171,6 +171,65 @@ def test_local_mode_with_a_missing_model_is_an_error(cfg):
     assert result["status"] == "error" and "llama_model" in result["detail"]
 
 
+
+@pytest.mark.parametrize("modo", ["local", "hybrid"])
+def test_binario_e_modelo_vazios_nao_sao_presentes(cfg, monkeypatch, tmp_path, modo):
+    """Um config.json ilegivel cai nos padroes: engine_mode "local", binario e modelo vazios.
+    `Path("")` e a pasta atual, entao o doctor dizia "binary and model present" (13/12/2026)."""
+    monkeypatch.chdir(tmp_path)
+    cfg.engine_mode = modo
+    cfg.llama_binary = ""
+    cfg.llama_model = "  "
+
+    result = doctor.check_engine_mode(cfg)
+
+    assert result["status"] == "error", result
+    assert "llama_binary (empty)" in result["detail"] and "llama_model (empty)" in result["detail"]
+
+
+def test_vault_path_vazio_nao_confere_as_pastas_no_cwd(cfg, monkeypatch, tmp_path):
+    """Com vault_path vazio as pastas eram procuradas na pasta atual: com elas la, "ok"."""
+    monkeypatch.chdir(tmp_path)
+    for f in cfg.vault_folders:
+        (tmp_path / f).mkdir()
+    cfg.vault_path = ""
+
+    result = doctor.check_vault_folders(cfg)
+
+    assert result["status"] == "error" and "vault_path is empty" in result["detail"], result
+
+
+@pytest.mark.parametrize("valor", [".", "./", "  "])
+def test_vault_path_ponto_e_recusado_como_o_vazio(cfg, monkeypatch, tmp_path, valor):
+    """"." e a pasta atual do processo: a escrita no vault ja o recusava e o doctor dizia ok."""
+    monkeypatch.chdir(tmp_path)
+    for f in cfg.vault_folders:
+        (tmp_path / f).mkdir()
+    cfg.vault_path = valor
+
+    result = doctor.check_vault_folders(cfg)
+
+    assert result["status"] == "error" and "vault_path is empty or '.'" in result["detail"], result
+
+
+def test_config_ilegivel_leva_o_doctor_a_dizer_o_que_falta(tmp_path, monkeypatch):
+    """O caminho inteiro: config.json truncado, Config.load() nos padroes, e as duas
+    conferencias que dependem dele dizem erro em vez de "ok" e "configured but absent"."""
+    import delegation_core.config as config_mod
+    pasta = tmp_path / "cfgdir"
+    pasta.mkdir()
+    (pasta / "config.json").write_text('{"vault_path": "/x", "engine_', encoding="utf-8")
+    monkeypatch.setattr(config_mod, "CONFIG_DIR", pasta)
+    monkeypatch.setattr(config_mod, "CONFIG_FILE", pasta / "config.json", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    c = Config.load()
+
+    assert c.engine_mode == "local" and not c.llama_binary  # o padrao que leva ao defeito
+    assert doctor.check_engine_mode(c)["status"] == "error"
+    assert doctor.check_vault_folders(c)["status"] == "error"
+
+
 # ── index integrity ──────────────────────────────────────────────────────────
 
 def _fake_probe(monkeypatch, cfg, *, stdout="", returncode=0, stderr=""):

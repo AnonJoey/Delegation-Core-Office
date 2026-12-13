@@ -1427,13 +1427,13 @@
  ],
  "modulos": [
   {
-   "arquivos": 134,
+   "arquivos": 135,
    "caminho": "",
-   "linhas": 34470,
+   "linhas": 34680,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 34470
+    "autoral": 34680
    }
   },
   {
@@ -1469,11 +1469,11 @@
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1412,
+   "linhas": 1417,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1412
+    "autoral": 1417
    }
   },
   {
@@ -1499,11 +1499,11 @@
   {
    "arquivos": 15,
    "caminho": "hooks_agentes/",
-   "linhas": 519,
+   "linhas": 586,
    "nome": "hooks_agentes",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 519
+    "autoral": 586
    }
   },
   {
@@ -1580,11 +1580,11 @@
   {
    "arquivos": 2,
    "caminho": "consulta_grafo/",
-   "linhas": 339,
+   "linhas": 340,
    "nome": "consulta_grafo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 339
+    "autoral": 340
    }
   },
   {
@@ -1776,19 +1776,19 @@
   }
  ],
  "totais": {
-  "arquivos": 362,
+  "arquivos": 363,
   "ferramentas": 128,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 88033,
-  "linhas_autorais": 42042,
+  "linhas": 88316,
+  "linhas_autorais": 42325,
   "modulos": 26,
   "testes": {
-   "arquivos": 375,
-   "funcoes": 3660
+   "arquivos": 380,
+   "funcoes": 3707
   }
  },
  "versao": "0.17.0"
