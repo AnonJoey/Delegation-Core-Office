@@ -24,7 +24,8 @@ def _reescrever(command):
     except ImportError:
         if shutil.which("delegation-core") is None:
             return None
-        r = subprocess.run(["delegation-core", "rewrite", command], capture_output=True, text=True, timeout=2,
+        r = subprocess.run(["delegation-core", "rewrite", command], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8"), timeout=2,
                            creationflags=SEM_JANELA)
         return r.stdout.strip() if r.returncode == 3 else None
 

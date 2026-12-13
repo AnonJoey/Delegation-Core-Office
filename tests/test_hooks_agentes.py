@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from delegation_core.hooks_agentes import HOSTS, decidir, responder
 from delegation_core.hooks_agentes.cli import cmd_rewrite
 
@@ -90,3 +92,59 @@ def test_plugin_hermes():
     args = {"command": "helm list"}
     registrados["pre_tool_call"](tool_name="terminal", args=args)
     assert args["command"] == "delegation-core shell 'helm list'"
+
+
+# ── UTF-8 nos dois lados do pipe ─────────────────────────────────────────────
+#
+# Todo host manda e le o JSON em UTF-8. No Windows o Python abre um pipe na
+# pagina ANSI (doc de `sys.stdin`), com erro estrito; PYTHONIOENCODING=cp1252
+# reproduz isso aqui. Medido em 13/12/2026: "Á" no comando (0x81 em UTF-8,
+# indefinido em cp1252) saia com rc=1 e UnicodeDecodeError, sem resposta;
+# "ação" passava so porque ler e escrever em cp1252 se desfazem.
+
+_COMANDO_COM_ACENTO = "helm list --namespace Ávila “x”"
+
+
+def _rodar_script(script, payload, env_extra, *args):
+    import os
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PYTHONIOENCODING": "cp1252", **env_extra}
+    if os.name == "nt":
+        env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", r"C:\Windows")
+    return subprocess.run([sys.executable, *args, str(script)], input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                          capture_output=True, env=env, timeout=30)
+
+
+@pytest.mark.parametrize("script", sorted(SCRIPTS.glob("*.py")), ids=lambda p: p.stem)
+def test_cada_script_le_e_escreve_utf8_mesmo_com_o_pipe_em_cp1252(script):
+    payload = {"tool_name": "Bash", "tool_input": {"command": _COMANDO_COM_ACENTO, "description": "lista"}}
+    p = _rodar_script(script, payload, {"PYTHONPATH": str(SCRIPTS.parents[2])}, "-P")
+    assert p.returncode == 0, p.stderr.decode("utf-8", "replace")[-600:]
+    p.stdout.decode("utf-8")  # a saida, se houver, e UTF-8 valido
+
+
+def test_o_script_do_claude_devolve_o_comando_com_acento_intacto():
+    payload = {"tool_name": "Bash", "tool_input": {"command": _COMANDO_COM_ACENTO, "description": "lista"}}
+    p = _rodar_script(SCRIPTS / "claude.py", payload, {"PYTHONPATH": str(SCRIPTS.parents[2])}, "-P")
+    novo = json.loads(p.stdout.decode("utf-8"))["hookSpecificOutput"]["updatedInput"]["command"]
+    assert novo == f"delegation-core shell '{_COMANDO_COM_ACENTO}'"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="o duble do comando e um script com shebang")
+def test_sem_o_pacote_o_script_repassa_ao_comando_em_utf8(tmp_path):
+    """Sem `delegation_core` importavel, o script chama `delegation-core hook`.
+    O filho e Python: sem PYTHONIOENCODING=utf-8 ele herdaria o cp1252 e o pai,
+    lendo UTF-8, trocaria o acento por U+FFFD; com o locale ASCII (LC_ALL=C), o
+    pai sem `encoding=` estouraria UnicodeDecodeError."""
+    duble = tmp_path / "delegation-core"
+    duble.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "cmd = json.loads(sys.stdin.read())['tool_input']['command']\n"
+        "print(json.dumps({'eco': cmd, 'arg': sys.argv[1:]}, ensure_ascii=False))\n",
+        encoding="utf-8")
+    duble.chmod(0o755)
+    payload = {"tool_name": "Bash", "tool_input": {"command": _COMANDO_COM_ACENTO}}
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    p = _rodar_script(SCRIPTS / "claude.py", payload, env, "-S")
+    assert p.returncode == 0, p.stderr.decode("utf-8", "replace")[-600:]
+    assert json.loads(p.stdout.decode("utf-8")) == {"eco": _COMANDO_COM_ACENTO, "arg": ["hook", "claude"]}
