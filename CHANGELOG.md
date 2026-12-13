@@ -63,7 +63,9 @@ This changelog is derived directly from the canonical versioning recorded across
   `graphs_registry.json`, filed the notes into the vault (minutes on a large vault) and saved the copy it had read:
   measured on 2026-12-13 in the fork, two builds of different repositories at once ended with one entry, both
   answering ok. The registry's read-modify-write now runs under `locking.ler_modificar_escrever`
-  (`registro_grafos.atualizar_registro`), and the save goes through `arquivos_json.gravar_json`.
+  (`registro_grafos.atualizar_registro`). A registry failure (lock not acquired in time, disk) is an error in the
+  answer, and one in the second save no longer passes for a filing failure: the notes are in the vault, and the
+  answer says their paths are not in the registry.
 - **Text between processes is UTF-8: agent hooks and text-mode subprocess calls.** The case that matters is
   Windows, where a pipe uses the ANSI code page (cp1252) with strict errors (per the `sys.stdin` and `subprocess`
   documentation). The 11 hook scripts read and wrote the host's JSON in that code page, and a command containing
