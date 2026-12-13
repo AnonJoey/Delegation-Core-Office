@@ -19,7 +19,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from .linker import inject_backlinks, wikilinks
+from .linker import add_related_links, existing_targets, inject_backlinks, wikilinks
 from .vault import (
     compose_note,
     resolve_in_vault,
@@ -59,9 +59,15 @@ def post_write_links(vault, note_path: Path, rel_path: str, folder: str, stem: s
             # of a second to seconds, and whatever entered the note meanwhile (another vault_update_note,
             # which FastMCP runs in a pool thread, Obsidian, the sync) was written over (measured 13/12/2026).
             atual = note_path.read_text(encoding="utf-8")
-            updated = atual.rstrip() + f"\n\n## Related\n{links}\n"
-            note_path.write_text(updated, encoding="utf-8")
-            vault.index_note(updated, {"title": stem, "path": rel_path, "folder": folder})
+            # Only the links the note does not have yet, inside the `## Related` it already has: each
+            # vault_update_note added a new section with the same links, and with the re-read above two
+            # updates at once came to leave two (review of fork PR 311).
+            ja = existing_targets(atual)
+            novos = [lk for lk in links.splitlines() if lk.strip() and not (existing_targets(lk) & ja)]
+            updated = add_related_links(atual, novos)
+            if updated != atual:
+                note_path.write_text(updated, encoding="utf-8")
+                vault.index_note(updated, {"title": stem, "path": rel_path, "folder": folder})
             inject_backlinks(vault, stem,
                              [h["path"] for h in hits
                               if h.get("similarity", 0) >= vault.cfg.merge_threshold])

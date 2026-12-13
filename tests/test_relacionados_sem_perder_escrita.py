@@ -109,3 +109,27 @@ def test_relink_folder_nao_repete_o_link_que_a_nota_ganhou_durante_a_busca(cfg, 
     assert escrito, "a busca da nota A nao rodou"
     final = (cfg.vault / a["path"]).read_text(encoding="utf-8")
     assert final.count(pathlib.Path(b["path"]).stem) == 1, final
+
+
+def test_post_write_links_nao_repete_secao_nem_link(cfg, monkeypatch):
+    """Revisao do PR 311: cada chamada acrescentava um `## Related` novo com os mesmos links, em sequencia
+    (dois vault_update_note) e, com a releitura, tambem com dois juntos. Agora o link que a nota ja tem nao
+    volta, e o novo entra na secao que ela ja tiver."""
+    from delegation_core.notewriter import create_note, post_write_links
+
+    v = VaultFalso(cfg)
+    vizinha = create_note(v, "Reference", "Vizinha", "corpo da vizinha")
+    outra = create_note(v, "Reference", "Outra", "corpo da outra")
+    alvo = create_note(v, "Reference", "Alvo", "corpo do alvo")
+    f = cfg.vault / alvo["path"]
+    hits = [{"path": vizinha["path"], "title": "Vizinha", "similarity": 0.95}]
+    monkeypatch.setattr(v, "search", lambda text, limit=5, scope=None: list(hits))
+    post_write_links(v, f, alvo["path"], "Reference", f.stem)
+    f.write_text(f.read_text(encoding="utf-8") + "\n\nmais texto\n", encoding="utf-8")  # um update depois
+    post_write_links(v, f, alvo["path"], "Reference", f.stem)
+    hits.append({"path": outra["path"], "title": "Outra", "similarity": 0.95})
+    post_write_links(v, f, alvo["path"], "Reference", f.stem)
+    final = f.read_text(encoding="utf-8")
+    assert final.count("## Related") == 1, final
+    assert final.count(pathlib.Path(vizinha["path"]).stem) == 1, final
+    assert final.count(pathlib.Path(outra["path"]).stem) == 1, final

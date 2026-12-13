@@ -55,7 +55,8 @@ This changelog is derived directly from the canonical versioning recorded across
   13/12/2026: an append made during the search was gone, and the note kept only the `## Related`. FastMCP runs a sync
   tool in a pool thread by default, so two `vault_update_note` on the same note run together; Obsidian and the sync
   write too. The note is now read again right before the write, and `relink_folder` does not repeat a link the note
-  gained meanwhile.
+  gained meanwhile. And `post_write_links` adds only the links the note does not have yet, inside the `## Related` it
+  already has: each `vault_update_note` left a new section with the same links.
 - **An environment variable that is set but empty does not become the current folder.**
   `os.environ.get("DELEGATION_CORE_HOME", default)` returns "" when the variable is set and empty, and `Path("")` is
   the current folder: `dag_runner` put `dag_executions.db` there (measured in the fork on 2026-12-13, where 8 more
