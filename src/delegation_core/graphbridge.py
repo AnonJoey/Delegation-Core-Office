@@ -659,7 +659,12 @@ async def build_graph(cfg, vault_manager, source_path: str,
         previous_paths[:] = list((registro.get(graph_name) or {}).get("vault_paths") or [])
         registro[graph_name] = {**entrada, "vault_paths": list(previous_paths)}
 
-    atualizar_registro(cfg, _registrar)
+    try:
+        atualizar_registro(cfg, _registrar)
+    except Exception as e:  # lock not acquired in time, disk: the graph is in out_dir, the registry is not
+        logger.error("Graph %s built but not registered: %s", graph_name, e)
+        return {"error": f"Graph built in {out_dir} but the registry could not be updated: {e}. "
+                         "Run the build again with force=true."}
 
     result = {
         "status": "ok",
@@ -685,23 +690,29 @@ async def build_graph(cfg, vault_manager, source_path: str,
         filed = _write_artifacts_to_vault(vault_manager, graph_name, report_md,
                                           wiki_dir, previous_paths,
                                           manifest_dir=out_dir)
-        # Record what landed in the vault so the next rebuild can clean up after
-        # this one — community numbering is not stable across runs.
-        arquivados = filed.get("written_paths", [])
-
-        def _guardar_caminhos(registro: dict) -> None:
-            registro.setdefault(graph_name, {**entrada})["vault_paths"] = arquivados
-
-        atualizar_registro(cfg, _guardar_caminhos)
-        # The full path list belongs in the registry, not in the tool response:
-        # it is one line per article, so a mid-sized repo returned hundreds of
-        # near-identical strings straight into the calling agent's context.
-        filed.pop("written_paths", None)
-        result["filed_to_vault"] = filed
     except Exception as e:
         logger.warning("Filing artifacts to vault failed for %s: %s", graph_name, e)
         result["filed_to_vault"] = {"error": str(e)}
+        return result
 
+    # Record what landed in the vault so the next rebuild can clean up after
+    # this one — community numbering is not stable across runs.
+    # The full path list belongs in the registry, not in the tool response:
+    # it is one line per article, so a mid-sized repo returned hundreds of
+    # near-identical strings straight into the calling agent's context.
+    arquivados = filed.pop("written_paths", [])
+
+    def _guardar_caminhos(registro: dict) -> None:
+        registro.setdefault(graph_name, {**entrada})["vault_paths"] = arquivados
+
+    # Outside the filing try: the notes are already in the vault, and a failure here is not "filing failed".
+    try:
+        atualizar_registro(cfg, _guardar_caminhos)
+    except Exception as e:
+        logger.error("Filed notes of %s not recorded in the registry: %s", graph_name, e)
+        filed["registry_error"] = (f"{len(arquivados)} notes were filed but are not in the registry ({e}); "
+                                   "the next rebuild will not clean them up")
+    result["filed_to_vault"] = filed
     return result
 
 

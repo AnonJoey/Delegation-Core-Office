@@ -818,3 +818,41 @@ def test_dois_builds_juntos_ficam_os_dois_no_registro(cfg, tmp_path, monkeypatch
     registro = graphbridge._load_registry(cfg)
     assert sorted(registro) == ["repo_a", "repo_b"]
     assert "vault_paths" in registro["repo_a"] and "vault_paths" in registro["repo_b"]
+
+
+def _repo_minimo(tmp_path):
+    d = tmp_path / "repo_x"
+    d.mkdir()
+    (d / "m.py").write_text("def f(x):\n    return g(x)\n\ndef g(y):\n    return y\n", encoding="utf-8")
+    return d
+
+
+@pytest.mark.parametrize("qual", [1, 2])
+def test_falha_no_registro_nao_vira_excecao_nem_falha_de_arquivamento(cfg, tmp_path, monkeypatch, qual):
+    """Revisao do PR 309: a trava que nao vem no prazo (ou o disco) no registro levantava depois do build
+    inteiro (1a gravacao) ou dizia "filing failed" com as notas ja no vault, perdendo os caminhos (2a)."""
+    import asyncio
+
+    pytest.importorskip("networkx")
+    pytest.importorskip("tree_sitter_python")
+    from delegation_core import graphbridge, locking
+
+    Path(cfg.vault_path).mkdir(parents=True, exist_ok=True)
+    chamadas = []
+    original = graphbridge.atualizar_registro
+
+    def atualizar(c, modificar):
+        chamadas.append(1)
+        if len(chamadas) == qual:
+            raise locking.TravaIndisponivel("graphs_registry.json")
+        return original(c, modificar)
+
+    monkeypatch.setattr(graphbridge, "atualizar_registro", atualizar)
+    r = asyncio.run(graphbridge.build_graph(cfg, FakeVaultManager(cfg), str(_repo_minimo(tmp_path)),
+                                            name="repo_x", force=True))
+    if qual == 1:
+        assert r.get("status") != "ok" and "registry could not be updated" in str(r), r
+    else:
+        assert r["status"] == "ok"
+        assert "error" not in r["filed_to_vault"], r["filed_to_vault"]
+        assert "not in the registry" in r["filed_to_vault"]["registry_error"]

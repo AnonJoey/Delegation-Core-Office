@@ -6,7 +6,6 @@ import json
 import logging
 
 from . import locking
-from .arquivos_json import gravar_json
 
 logger = logging.getLogger("graphbridge")
 
@@ -21,10 +20,12 @@ def _load_registry(cfg) -> dict:
 
 
 def _save_registry(cfg, registry: dict) -> None:
-    """By temporary file and os.replace (`arquivos_json.gravar_json`): a process that dies midway does
-    not leave a half registry, which `_load_registry` would read as {} and the next save would overwrite."""
+    """Written in place, without a temporary file and os.replace, on purpose: the registry's readers
+    (vigia, atencao, codigo_vault, doctor) do not take the lock, and on Windows os.replace is refused
+    while a reader has the file open (review of fork PR 309). Writers already go through the lock in
+    `atualizar_registro`."""
     cfg.graphs_dir.mkdir(parents=True, exist_ok=True)
-    gravar_json(cfg.graphs_registry_path, registry)
+    cfg.graphs_registry_path.write_text(json.dumps(registry, indent=2), encoding="utf-8")
 
 
 def atualizar_registro(cfg, modificar) -> dict:
