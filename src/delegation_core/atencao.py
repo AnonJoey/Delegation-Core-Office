@@ -22,6 +22,7 @@ secao some e o resto sai. Quem le nao precisa saber de onde veio.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import math
@@ -203,7 +204,12 @@ def gravar(cfg, config_dir: Path, abertos: list[dict] | None = None) -> dict:
     destino = Path(config_dir) / ARQUIVO
     tmp = destino.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-    substituir(tmp, destino)
+    try:
+        substituir(tmp, destino)
+    except OSError:
+        with contextlib.suppress(OSError):  # the next round (10 min) writes again; the .tmp does not stay
+            tmp.unlink(missing_ok=True)
+        raise
     return {"itens": len(d["itens"]), "erros": list(d["erros"])}
 
 
@@ -237,7 +243,15 @@ def para_cliente(config_dir: Path, cliente: str, limite: int = 8, agora: float |
     if mostrar:
         vistas[cliente] = (list(vistas.get(cliente) or []) + [i["chave"] for i in mostrar])[-500:]
         tmp = base / (VISTAS + ".tmp")
-        tmp.write_text(json.dumps(vistas, ensure_ascii=False), encoding="utf-8")
-        substituir(tmp, base / VISTAS)
+        try:
+            tmp.write_text(json.dumps(vistas, ensure_ascii=False), encoding="utf-8")
+            substituir(tmp, base / VISTAS)
+        except OSError as e:
+            # Replace denied (on Windows, with the destination open; on the server loop there is one attempt): the
+            # exception went up, the heartbeat returned an empty attention and the .tmp stayed. Better to show
+            # again in the next session than not to show in this one.
+            logger.warning("atencao: seen list of %s not written (%s); the items come back next time", cliente, e)
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
     return {"new": [{"kind": i.get("tipo"), "what": i.get("texto"), "look_with": i.get("dica")} for i in mostrar],
             "not_shown_yet": len(novos) - len(mostrar), "total": len(itens)}
