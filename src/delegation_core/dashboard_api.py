@@ -139,6 +139,12 @@ def _find_llama_process():
     import psutil
 
     binary_name = Path(_cfg.llama_binary).name
+    if not binary_name:
+        # Path("").name is "", which is in every argv[0]: with no binary configured (agent mode
+        # without one, or an unreadable config.json falling back to defaults) any process with the
+        # port in its argv matched, and the stop button terminates what this returns. Measured on
+        # 2026-12-13: an unrelated `python -c ... <port>` came back.
+        return None
     port_str = str(_cfg.llama_port)
     for proc in psutil.process_iter(["cmdline"]):
         try:

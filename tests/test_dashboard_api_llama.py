@@ -209,6 +209,18 @@ def test_find_llama_process_skips_wrong_binary(llama_cfg, monkeypatch):
     assert dashboard_api._find_llama_process() is None
 
 
+@pytest.mark.parametrize("binario", ["", ".", "/"])
+def test_find_llama_process_with_no_binary_name_selects_nothing(monkeypatch, binario):
+    """Path("").name is "", and "" is in every argv[0]: with llama_binary empty the wrong-binary
+    guard above let through any process with the port in its argv. Measured on 2026-12-13 against
+    the real process table: an unrelated `python -c ... <port>` came back, and the stop button
+    terminates what this returns."""
+    monkeypatch.setattr(dashboard_api, "_cfg", Config(llama_binary=binario, llama_port=8181))
+    wrong = FakeIterProc(["/usr/bin/python3", "some_script.py", "--port", "8181"])
+    _patch_process_iter(monkeypatch, [wrong])
+    assert dashboard_api._find_llama_process() is None
+
+
 def test_find_llama_process_skips_right_binary_wrong_port(llama_cfg, monkeypatch):
     # Same binary serving a different port (e.g. someone's second model) must
     # not be stopped by this dashboard's button.
