@@ -13,7 +13,7 @@ down with a real test given it's a security property, not just behavior.
 
 import http.client
 import threading
-from http.server import ThreadingHTTPServer
+from delegation_core.servidor_http import ServidorHTTP
 
 import pytest
 
@@ -26,7 +26,7 @@ from delegation_core.tracker import ProcessTracker
 @pytest.fixture
 def server(monkeypatch, tmp_path):
     monkeypatch.setattr(dashboard_api, "_tracker", ProcessTracker(tmp_path / "processes.json"))
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), dashboard_api._Handler)
+    srv = ServidorHTTP(("127.0.0.1", 0), dashboard_api._Handler)
     port = srv.server_address[1]
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()

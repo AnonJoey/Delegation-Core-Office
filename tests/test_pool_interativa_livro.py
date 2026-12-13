@@ -295,7 +295,7 @@ def test_middleware_do_livro_registra_a_espera_da_ferramenta(tmp_path, monkeypat
 @pytest.mark.parametrize("ligado", [False, True])
 def test_shell_kompress_liga_e_desliga_o_kompress_do_daemon(ligado, monkeypatch):
     import http.client
-    from http.server import ThreadingHTTPServer
+    from delegation_core.servidor_http import ServidorHTTP
     from delegation_core import dashboard_api
     from delegation_core.filtros_saida import execucao, servico
     from tests._dashboard_auth import AUTH, TOKEN
@@ -305,7 +305,7 @@ def test_shell_kompress_liga_e_desliga_o_kompress_do_daemon(ligado, monkeypatch)
     monkeypatch.setattr(dashboard_api, "_cfg", SimpleNamespace(shell_kompress=ligado))
     monkeypatch.setattr(dashboard_api, "_token", TOKEN)
     monkeypatch.setattr(execucao, "_ESCRITOR", True)
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), dashboard_api._Handler)
+    srv = ServidorHTTP(("127.0.0.1", 0), dashboard_api._Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         con = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)

@@ -125,10 +125,15 @@ This changelog is derived directly from the canonical versioning recorded across
   `socket.SOMAXCONN`. The thin client gives the daemon 0.25 s to accept and runs the command locally when it does
   not. Measured on a Linux PC on 2026-12-13, 12 concurrent clients with a 0.25 s connect timeout against a server
   that holds the GIL on each request: 14 of 360 connections failed with a queue of 5, 0 of 360 with 128 (48
-  clients: 105 of 240 against 0). This was the likely cause of the 24-client thin client test failing once on the
-  Windows CI of PR 108 (23 of 24 outputs stored). `servidor_http.ServidorHTTP` is used by both dashboard API
-  servers, and a test checks that `listen()` receives `SOMAXCONN` and that no server is built straight from
-  `ThreadingHTTPServer`. Windows was not measured.
+  clients: 105 of 240 against 0). On this repository's Windows CI (run 49134644250), 4 processes running 30 rounds
+  each of the 24-client thin client test: with a queue of 5, 61 of 120 rounds lost outputs, which went to the
+  client's own HOME after its connect to `/guardar` also timed out; with `ServidorHTTP`, 0 of 120. That is the
+  failure of the Windows CI of PR 108 (23 of 24 outputs stored). The same run showed that this Windows runner does
+  not refuse a connect when the queue is full: it waits until the timeout, like Linux and macOS.
+  `servidor_http.ServidorHTTP` is used by both dashboard API servers and by the ten test files that serve
+  `dashboard_api._Handler`, whose fixture had kept the queue of 5. Tests check that `listen()` receives
+  `SOMAXCONN`, that no server in the package is built straight from `ThreadingHTTPServer`, and that no test
+  builds the local API that way.
 - **Tests no longer put a wall-clock ceiling on "did not wait".** The master CI went red on Windows after the merge
   of PR 108: the search sync test measured 1.29 s against its 1 s ceiling with correct code. Ten tests now prove
   it without the clock: by event (`tests/_espera.py`: the slow work is held until the test releases it, and the

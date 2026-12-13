@@ -15,7 +15,7 @@ real psutil.Process object is ever created, terminated, or waited on.
 import http.client
 import json
 import threading
-from http.server import ThreadingHTTPServer
+from delegation_core.servidor_http import ServidorHTTP
 
 import psutil
 import pytest
@@ -28,7 +28,7 @@ from delegation_core.config import Config
 
 @pytest.fixture
 def server():
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), dashboard_api._Handler)
+    srv = ServidorHTTP(("127.0.0.1", 0), dashboard_api._Handler)
     port = srv.server_address[1]
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()

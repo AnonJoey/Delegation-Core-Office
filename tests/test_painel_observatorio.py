@@ -18,7 +18,7 @@ import importlib.util
 import json
 import re
 import threading
-from http.server import ThreadingHTTPServer
+from delegation_core.servidor_http import ServidorHTTP
 from pathlib import Path
 
 import pytest
@@ -231,7 +231,7 @@ def test_todo_texto_tem_as_duas_linguas():
 
 @pytest.fixture
 def porta():
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), dashboard_api._Handler)
+    srv = ServidorHTTP(("127.0.0.1", 0), dashboard_api._Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv.server_address[1]
     srv.shutdown()
