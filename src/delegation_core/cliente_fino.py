@@ -72,8 +72,10 @@ def chamar(rota: str, corpo: dict, tempo: float = TEMPO_RESPOSTA) -> dict | None
     pedido = (f"POST {rota} HTTP/1.1\r\nHost: 127.0.0.1:{porta}\r\nAuthorization: Bearer {token}\r\n"
               f"Content-Type: application/json\r\nContent-Length: {len(dados)}\r\nConnection: close\r\n\r\n"
               ).encode("ascii") + dados
+    fase = "conexao"
     try:
         with socket.create_connection(("127.0.0.1", porta), timeout=TEMPO_CONEXAO) as s:
+            fase = "resposta"
             s.settimeout(tempo)
             s.sendall(pedido)
             partes = []
@@ -82,7 +84,10 @@ def chamar(rota: str, corpo: dict, tempo: float = TEMPO_RESPOSTA) -> dict | None
                 if not bloco:
                     break
                 partes.append(bloco)
-    except OSError:
+    except OSError as e:
+        if os.environ.get("MEDIR_CLIENTE"):
+            sys.stderr.write(f"MEDIR {rota} fase={fase} {type(e).__name__} "
+                             f"win={getattr(e, 'winerror', None)} errno={e.errno}\n")
         return None
     resposta = b"".join(partes)
     cabeca, sep, resto = resposta.partition(b"\r\n\r\n")

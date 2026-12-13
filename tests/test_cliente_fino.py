@@ -68,7 +68,9 @@ def daemon(monkeypatch):
     """A API local de verdade, numa porta livre, com este processo como escritor unico."""
     monkeypatch.setattr(execucao, "_ESCRITOR", True)
     monkeypatch.setattr(dashboard_api, "_token", TOKEN)
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), dashboard_api._Handler)
+    from delegation_core.servidor_http import ServidorHTTP
+    classe = ServidorHTTP if os.environ.get("MEDIR_FILA") == "sistema" else ThreadingHTTPServer
+    srv = classe(("127.0.0.1", 0), dashboard_api._Handler)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield srv.server_address[1]
@@ -179,7 +181,8 @@ def test_modo_local_volta_para_o_caminho_local_sem_rodar_nada(monkeypatch):
     assert rodou == []
 
 
-def test_muitos_clientes_ao_mesmo_tempo_nao_perdem_saida(daemon, tmp_path):
+@pytest.mark.parametrize("rodada", range(int(os.environ.get("MEDIR_RODADAS", "1"))))
+def test_muitos_clientes_ao_mesmo_tempo_nao_perdem_saida(daemon, tmp_path, rodada):
     from delegation_core import config
     bindir = tmp_path / "bin"
     bindir.mkdir()
@@ -198,6 +201,17 @@ def test_muitos_clientes_ao_mesmo_tempo_nao_perdem_saida(daemon, tmp_path):
 
     with ThreadPoolExecutor(max_workers=12) as ex:
         res = list(ex.map(um, range(24)))
+    if os.environ.get("MEDIR_SAIDA"):
+        arq_home = home / ".delegation_core" / "saidas.sqlite3"
+        linha = {"fila": os.environ.get("MEDIR_FILA", "cinco"), "rodada": rodada,
+                 "worker": os.environ.get("PYTEST_XDIST_WORKER", "solo"),
+                 "daemon": _linhas_guardadas(Path(config.CONFIG_DIR)),
+                 "home": _linhas_guardadas(home / ".delegation_core") if arq_home.exists() else 0,
+                 "rc": [r.returncode for r in res if r.returncode != 0],
+                 "medir": [l for r in res for l in r.stderr.splitlines() if l.startswith("MEDIR ")]}
+        destino = Path(os.environ["MEDIR_SAIDA"] + "." + linha["worker"])
+        with destino.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(linha, sort_keys=True) + "\n")
     assert all(r.returncode == 0 for r in res)
     assert not any("locked" in r.stderr.lower() or "Traceback" in r.stderr for r in res)
     assert all("recall" in r.stdout for r in res)

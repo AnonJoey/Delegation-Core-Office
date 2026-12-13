@@ -1,0 +1,55 @@
+name: Medir cliente fino
+
+# Ramo de medicao (medir/...), nao vai para o master: o que o connect() faz com a fila cheia
+# em cada sistema, e o teste dos 24 clientes repetido no Windows com a fila de 5 e a do sistema.
+on:
+  push:
+    branches: ['medir/**']
+
+permissions:
+  contents: read
+
+jobs:
+  sonda:
+    name: sonda (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python medir/sonda_fila.py
+
+  rodadas:
+    name: rodadas (${{ matrix.fila }}, ${{ matrix.processos }} processos)
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        fila: [cinco, sistema]
+        processos: [1, 4]
+    env:
+      MEDIR_FILA: ${{ matrix.fila }}
+      N: ${{ matrix.processos }}
+      R: "30"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Dependencias
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev,graph]"
+      - name: Rodadas
+        shell: bash
+        run: bash medir/rodadas.sh
