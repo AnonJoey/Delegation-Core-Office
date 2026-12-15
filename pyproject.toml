@@ -117,5 +117,9 @@ where = ["src"]
 # Dados que nao sao .py e que o codigo le em tempo de execucao: os filtros TOML
 # do RTK, o registro anotado dos modulos Rust dele, e os hooks de agente que nao
 # sao Python (calcos TypeScript, manifesto do Hermes, instrucao em texto).
+# O versoes_entregues_docs.json nao e lido do pacote (o instalador le o da raiz), mas o `update --check`
+# compara o instalado com a fonte arquivo a arquivo: fora daqui, ele acusava a falta para sempre.
+# tests/test_pacote_leva_os_dados.py cobra todo arquivo de dados.
+"delegation_core" = ["versoes_entregues_docs.json"]
 "delegation_core.filtros_saida" = ["rtk/*.toml", "rtk_modulos.json"]
 "delegation_core.hooks_agentes" = ["scripts/*.ts", "scripts/*.md", "scripts/hermes/*.yaml"]
