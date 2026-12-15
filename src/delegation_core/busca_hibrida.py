@@ -394,14 +394,32 @@ PROFUNDIDADE_CPU = 10
 CARACTERES_CPU = 1000
 
 
+#: Depois de duas buscas lentas seguidas no perfil reduzido, quanto tempo a busca fica densa antes de o
+#: reordenador tentar de novo. Dobra a cada pausa sem uma busca no prazo desde a anterior, ate o teto.
+#: Antes ele ficava desligado ate o daemon reiniciar: num Mac de 12 a 15/12/2026, so funcionou nas
+#: horas seguintes a cada reinicio.
+PAUSA_S = 900
+PAUSA_MAX_S = 4 * 3600
+
+#: Na CPU, uma pontuacao por vez. O modelo ja usa varios nucleos; duas buscas juntas dividiam os mesmos, cada
+#: uma media o tempo das duas, e as duas contavam como "duas lentas seguidas".
+_vez_na_cpu = threading.Lock()
+
+
 class _Cronometrado:
-    """Repassa ao reordenador e soma o tempo gasto em `pontuar`."""
+    """Repassa ao reordenador e soma o tempo gasto em `pontuar`, sem a espera pela vez na CPU."""
 
     def __init__(self, reord):
         self._reord = reord
         self.gasto = 0.0
 
     def pontuar(self, consulta, textos):
+        if getattr(self._reord, "dispositivo", None) != "cpu":
+            return self._pontuar(consulta, textos)
+        with _vez_na_cpu:
+            return self._pontuar(consulta, textos)
+
+    def _pontuar(self, consulta, textos):
         t0 = time.monotonic()
         try:
             return self._reord.pontuar(consulta, textos)
@@ -412,6 +430,10 @@ class _Cronometrado:
         return getattr(self._reord, nome)
 
 
+def _em_pausa() -> bool:
+    return bool(_estado.get("reordenador_desligado")) and time.monotonic() < _estado.get("reordenador_volta_em", 0.0)
+
+
 def reordenador(cfg):
     """O reordenador, carregado uma vez, ou None com o motivo em `_estado`."""
     from .ranqueamento import CrossEncoderReordenador
@@ -420,9 +442,12 @@ def reordenador(cfg):
     with _trava:
         if _estado["reordenador"] is not None:
             return _estado["reordenador"]
-        if _estado.get("reordenador_desligado"):
+        if _em_pausa():
             _estado["motivo_sem_reordenador"] = _estado["reordenador_desligado"]
             return None
+        if _estado.get("reordenador_desligado"):
+            logger.info("a pausa do reordenador acabou; tentando de novo")
+            _estado["reordenador_desligado"] = _estado["motivo_sem_reordenador"] = ""
     if not getattr(cfg, "busca_reordenar", True):
         _estado["motivo_sem_reordenador"] = "busca_reordenar=false"
         return None
@@ -463,10 +488,12 @@ def reordenador(cfg):
 
 def situacao(cfg) -> dict:
     """Para o doctor e o heartbeat: o que esta ligado e, se nao, por que."""
+    # Com a pausa vencida, o motivo guardado so sairia na proxima busca.
+    vencida = bool(_estado.get("reordenador_desligado")) and not _em_pausa()
     return {
         "ligada": ligado(cfg),
         "reordenador_carregado": _estado["reordenador"] is not None,
-        "motivo_sem_reordenador": _estado["motivo_sem_reordenador"],
+        "motivo_sem_reordenador": "" if vencida else _estado["motivo_sem_reordenador"],
         "notas_no_indice_lexico": len(_estado["indice"]) if _estado["indice"] is not None else None,
     }
 
@@ -548,17 +575,22 @@ def buscar(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars:
     lenta = na_cpu_carregado and reduzido and prazo > 0 and gasto > prazo
     with _trava:
         _estado["buscas_lentas_seguidas"] = (_estado.get("buscas_lentas_seguidas", 0) + 1) if lenta else 0
-        seguidas = _estado["buscas_lentas_seguidas"]
-    if lenta and seguidas >= 2:
-        # Esta busca ja saiu reordenada; as proximas voltam a densa ate o processo
-        # reiniciar, em vez de cada uma levar o mesmo tempo.
-        motivo = (f"na CPU duas buscas seguidas passaram do limite, a ultima com {gasto:.1f} s "
-                  f"(busca_reordenador_prazo_s = {prazo:g} s); busca densa ate o daemon reiniciar")
-        logger.warning("reordenador desligado: %s", motivo)
-        with _trava:
-            _estado["reordenador"] = None
-            _estado["reordenador_desligado"] = motivo
-            _estado["motivo_sem_reordenador"] = motivo
+        if na_cpu_carregado and reduzido and not lenta:
+            _estado["reordenador_pausa_s"] = 0
+        # ja em pausa: esta busca tinha comecado antes dela, e nao a estica
+        pausar = _estado["buscas_lentas_seguidas"] >= 2 and not _estado.get("reordenador_desligado")
+        if pausar:
+            # Esta busca ja saiu reordenada; as proximas ficam densas durante a pausa, em vez de cada uma
+            # levar o mesmo tempo. O modelo sai da memoria e e carregado de novo na volta.
+            pausa = min(_estado.get("reordenador_pausa_s", 0) * 2 or PAUSA_S, PAUSA_MAX_S)
+            motivo = (f"na CPU duas buscas seguidas passaram do limite, a ultima com {gasto:.1f} s "
+                      f"(busca_reordenador_prazo_s = {prazo:g} s); busca densa por {pausa // 60} min, "
+                      "depois tenta de novo")
+            _estado.update(reordenador=None, reordenador_desligado=motivo, motivo_sem_reordenador=motivo,
+                           reordenador_pausa_s=pausa, reordenador_volta_em=time.monotonic() + pausa,
+                           buscas_lentas_seguidas=0)
+    if pausar:
+        logger.warning("reordenador em pausa: %s", motivo)
 
     saida = []
     for rel in ordem:
