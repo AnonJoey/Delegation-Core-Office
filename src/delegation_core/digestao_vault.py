@@ -15,6 +15,7 @@ de reduzir precisa de ~1.200, e nao dos 400 do sonho.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -28,6 +29,7 @@ _DATA_NO_CABECALHO = re.compile(r"^date:\s*[\"']?(\d{4}-\d{2}-\d{2})", re.M)
 _DIGERE = re.compile(r"^digere:\s*[\"']?(.+?)[\"']?\s*$", re.M)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
 _PARTE = re.compile(r"^(.+)-parte-\d+$")
+_HORA_DO_EXPORT = re.compile(r"^\*Exported automatically at [^\n]*$", re.M)
 
 logger = logging.getLogger("digestao")
 
@@ -46,13 +48,37 @@ def _arquivo_de_vazias(cfg) -> Path:
     return Path(cfg.vault) / ".digestao" / "vazias.json"
 
 
+def _hash_do_corpo(texto: str) -> str:
+    """O que a digestao le, sem o que muda a cada export: o frontmatter (`exported_at`) e a linha do corpo em
+    que o gancho `session_export` repete a hora."""
+    from .digestao.resumo import corpo
+    return hashlib.sha256(_HORA_DO_EXPORT.sub("", corpo(texto), count=1).encode("utf-8")).hexdigest()
+
+
 def _assinatura(p: Path) -> str:
+    """tamanho:mtime:hash do corpo.
+
+    Era so tamanho:mtime. Num Mac de 15/12/2026 a rotina diaria regravou 79 de 1.634 transcricoes, e duas
+    que estavam fora da fila por falhar sempre voltaram para ela, com o mesmo tamanho e outro mtime."""
     st = p.stat()
-    return f"{st.st_size}:{st.st_mtime_ns}"
+    return f"{st.st_size}:{st.st_mtime_ns}:{_hash_do_corpo(p.read_text(encoding='utf-8', errors='ignore'))}"
+
+
+def _mesmo_corpo(guardada, p: Path) -> bool:
+    """Se `p` ainda e o arquivo da assinatura guardada. So le o corpo quando tamanho ou mtime mudaram.
+
+    Assinatura gravada antes do hash (`tamanho:mtime`) vale enquanto o arquivo nao for regravado."""
+    if not isinstance(guardada, str):
+        return False
+    tamanho_mtime, hash_guardado = guardada.split(":")[:2], guardada.split(":")[2:]
+    st = p.stat()
+    if tamanho_mtime == [str(st.st_size), str(st.st_mtime_ns)]:
+        return True
+    return bool(hash_guardado) and hash_guardado[0] == _assinatura(p).split(":")[2]
 
 
 def _vazias_conhecidas(cfg) -> dict:
-    """Notas em que o modelo nao achou o que resumir: {nome: tamanho:mtime}. Mudou o arquivo, volta a ser tentada."""
+    """Notas em que o modelo nao achou o que resumir: {nome: assinatura}. Mudou o corpo, volta a ser tentada."""
     try:
         dados = json.loads(_arquivo_de_vazias(cfg).read_text(encoding="utf-8"))
         return dados if isinstance(dados, dict) else {}
@@ -74,8 +100,25 @@ def _lembrar_vazias(cfg, vazias: dict) -> None:
 # Falha que se repete: a mesma transcricao derruba o modelo local toda vez. Medido em 06/12/2026:
 # 9 transcricoes falhavam em todo lote (llama.cpp respondia com tool_calls e mensagem vazia),
 # voltavam a frente da fila e ocupavam 9 das 20 vagas de cada lote. Depois de LIMITE_FALHAS
-# falhas com o arquivo igual, a transcricao sai da fila; se o arquivo mudar, volta.
+# falhas com o corpo igual, a transcricao sai da fila; se o corpo mudar, volta.
 LIMITE_FALHAS = 3
+
+# Pedido de prova, feito so quando a execucao inteira falhou: um pedaco pequeno e conhecido, com o mesmo
+# prompt do map. Respondeu, o modelo esta no ar e as falhas sao das transcricoes. O texto nao cita arquivo
+# nem comando de proposito: no Mac de 15/12/2026, 3 das 4 transcricoes falhavam porque o modelo respondia
+# com uma chamada de ferramenta, e uma prova que parecesse uma tarefa poderia falhar do mesmo jeito.
+_PROVA = ("### You\n\nWhich color did we pick for the kitchen wall?\n\n"
+          "### Claude\n\nWe decided on blue, because the room gets little sun.\n")
+
+
+def _modelo_responde(pergunta) -> bool:
+    from .digestao.resumo import MAPA
+    try:
+        return bool((pergunta(MAPA, _PROVA) or "").strip())
+    except Exception as e:  # noqa: BLE001 - qualquer erro aqui quer dizer que nao respondeu
+        logger.info("digestao: o modelo tambem nao respondeu ao pedido de prova (%s); as falhas nao contam",
+                    str(e)[:200])
+        return False
 
 
 def _arquivo_de_falhas(cfg) -> Path:
@@ -83,7 +126,7 @@ def _arquivo_de_falhas(cfg) -> Path:
 
 
 def _falhas_conhecidas(cfg) -> dict:
-    """{nome: {"assinatura": tamanho:mtime, "n": falhas seguidas, "erro": ultimo erro}}."""
+    """{nome: {"assinatura": a de `_assinatura`, "n": falhas seguidas, "erro": ultimo erro}}."""
     try:
         dados = json.loads(_arquivo_de_falhas(cfg).read_text(encoding="utf-8"))
         return dados if isinstance(dados, dict) else {}
@@ -104,11 +147,11 @@ def _lembrar_falhas(cfg, falhas: dict) -> None:
 
 def _travada(falhas: dict, p: Path) -> bool:
     f = falhas.get(p.name)
-    return bool(f) and f.get("n", 0) >= LIMITE_FALHAS and f.get("assinatura") == _assinatura(p)
+    return bool(f) and f.get("n", 0) >= LIMITE_FALHAS and _mesmo_corpo(f.get("assinatura"), p)
 
 
 def travadas(cfg) -> list[str]:
-    """Transcricoes fora da fila por falhar LIMITE_FALHAS vezes seguidas, com o arquivo igual."""
+    """Transcricoes fora da fila por falhar LIMITE_FALHAS vezes seguidas, com o corpo igual."""
     return sorted(n for n, f in _falhas_conhecidas(cfg).items() if f.get("n", 0) >= LIMITE_FALHAS)
 
 
@@ -130,8 +173,8 @@ def _apagar_progresso(p: Path) -> None:
         pass
 
 
-def _progresso(p: Path, assinatura: str) -> dict[int, str]:
-    """Respostas do map guardadas por uma execucao anterior, se o arquivo e o corte ainda sao os mesmos."""
+def _progresso(p: Path) -> dict[int, str]:
+    """Respostas do map guardadas por uma execucao anterior, se o corpo e o corte ainda sao os mesmos."""
     arq = _arquivo_de_progresso(p)
     try:
         linhas = arq.read_text(encoding="utf-8").splitlines()
@@ -141,7 +184,7 @@ def _progresso(p: Path, assinatura: str) -> dict[int, str]:
         cab = json.loads(linhas[0]) if linhas else {}
     except ValueError:
         cab = {}
-    if not isinstance(cab, dict) or cab.get("assinatura") != assinatura or cab.get("alvo") != ALVO:
+    if not isinstance(cab, dict) or cab.get("alvo") != ALVO or not _mesmo_corpo(cab.get("assinatura"), p):
         _apagar_progresso(p)  # a transcricao mudou: os pedacos de antes nao sao os de agora
         return {}
     feitas = {}
@@ -226,7 +269,7 @@ def pendentes(cfg) -> list[Path]:
         if p.stem in ja_digeridas or p.stem in indices:
             continue
         try:
-            if vazias.get(p.name) == _assinatura(p) or _travada(falhas, p):
+            if _mesmo_corpo(vazias.get(p.name), p) or _travada(falhas, p):
                 continue
         except OSError:
             continue
@@ -385,7 +428,7 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
         try:
             texto = p.read_text(encoding="utf-8", errors="ignore")
             assinatura = _assinatura(p)
-            feitas = _progresso(p, assinatura)
+            feitas = _progresso(p)
             partes, antes = len(pedacos(texto, ALVO)), len(feitas)
             logger.info("digestao: comeca %s (%d KB, %d pedacos%s)", p.name, len(texto) // 1024, partes,
                         f", {antes} ja feitos numa execucao anterior" if antes else "")
@@ -401,7 +444,9 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
             logger.warning("digestao: %s falhou: %s", p.name, str(e)[:200])
             falhas.append({"transcricao": p.name, "erro": str(e)[:200]})
             try:
-                novas_falhas[p.name] = (_assinatura(p), str(e)[:200])
+                ant = falhas_antes.get(p.name) or {}
+                n = ant.get("n", 0) + 1 if _mesmo_corpo(ant.get("assinatura"), p) else 1
+                novas_falhas[p.name] = {"assinatura": _assinatura(p), "n": n, "erro": str(e)[:200]}
             except OSError:
                 pass
             continue
@@ -441,14 +486,14 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
         logger.info("digestao: %s resumida (%d pedacos) em %s", p.name, r["partes"], feito["resumo"])
     if vazias:
         _lembrar_vazias(cfg, conhecidas)
-    # A falha so conta contra a transcricao se outra deu certo na mesma execucao: com o modelo
-    # local fora do ar, todas falham, e nenhuma deve sair da fila por isso.
-    if feitos:
-        for nome, (sig, erro) in novas_falhas.items():
-            ant = falhas_antes.get(nome) or {}
-            n = ant.get("n", 0) + 1 if ant.get("assinatura") == sig else 1
-            falhas_antes[nome] = {"assinatura": sig, "n": n, "erro": erro}
-            falhas_mudaram = True
+    # A falha so conta contra a transcricao se o modelo esta no ar: com ele fora, todas falham, e
+    # nenhuma deve sair da fila por isso. Outra que deu certo prova isso; sem nenhuma, pergunta. So com
+    # a primeira prova, uma fila feita apenas das que falham nunca se esvaziava: 4 transcricoes de um Mac
+    # foram tentadas de hora em hora em 15/12/2026, das 09h29 as 13h27, sem o falhas.json mudar desde as
+    # 09h36. Servidor travado nao recebe a prova: ela esperaria o mesmo prazo.
+    if novas_falhas and (feitos or (not travado and _modelo_responde(pergunta))):
+        falhas_antes.update(novas_falhas)
+        falhas_mudaram = True
     if falhas_mudaram:
         _lembrar_falhas(cfg, falhas_antes)
     saida = {"pendentes_antes": len(fila), "feitos": feitos, "falhas": falhas, "vazias": vazias,

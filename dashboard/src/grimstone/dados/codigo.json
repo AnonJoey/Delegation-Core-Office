@@ -1429,11 +1429,11 @@
   {
    "arquivos": 135,
    "caminho": "",
-   "linhas": 34822,
+   "linhas": 34885,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 34822
+    "autoral": 34885
    }
   },
   {
@@ -1783,12 +1783,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 88457,
-  "linhas_autorais": 42466,
+  "linhas": 88520,
+  "linhas_autorais": 42529,
   "modulos": 26,
   "testes": {
-   "arquivos": 381,
-   "funcoes": 3726
+   "arquivos": 384,
+   "funcoes": 3750
   }
  },
  "versao": "0.17.0"
