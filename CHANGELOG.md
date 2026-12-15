@@ -55,8 +55,8 @@ This changelog is derived directly from the canonical versioning recorded across
   13:27 and failed each time, with the failure count on disk unchanged since 09:36. A failure only counted when another transcript succeeded in
   the same run, so a queue made only of failing ones never emptied. When a whole run fails, the digest now sends the
   model one small known piece: if it answers, the failures count; if it does not, or the server is stuck, they do not.
-  The second cause was the signature, `size:mtime`: a daily routine re-exported 79 of 1,634 transcripts with the same
-  content, and two already out of the queue came back. The signature now carries a hash of the body without the
+  The second cause was the signature, `size:mtime`: a daily routine rewrote 79 of 1,634 transcripts, and two already
+  out of the queue came back, with the same size and a new mtime. The signature now carries a hash of the body without the
   frontmatter and without the `Exported automatically at` line that the session hook writes in the body. It also
   covers the transcripts with nothing to summarize and the saved progress of a long one. State in the old format
   stays valid until the file is rewritten.
@@ -67,8 +67,9 @@ This changelog is derived directly from the canonical versioning recorded across
 - **On Apple silicon the search reranker pauses and comes back, instead of staying off until the daemon restarts.**
   After two slow searches in a row (over `busca_reordenador_prazo_s`) search is dense for 15 minutes, then the reranker
   tries again; each new pause with no search within the limit since the last one doubles, up to 4 hours. On the CPU,
-  searches now score one at a time: simultaneous ones shared the same cores, each measured the time of both, and
-  together they counted as "two in a row". Waiting for the turn does not count.
+  searches now score one at a time: simultaneous ones shared the same cores. On a Ryzen 7 7700X with the reduced
+  load, one search takes 3.0 s and two at once took 5.7 to 5.9 s each, enough to pass the 5 s limit twice; one at a
+  time, they finish in 6.0 s. Waiting for the turn does not count.
 - **On Windows, `gravar_json` retries an `os.replace` that was denied.** It is denied (PermissionError, WinError 5)
   while the destination is open, whatever the sharing mode of whoever opened it (bpo-46003), and there is a reader
   without the lock: `perguntas.listar` reads the file without it, and the cards lock is a thread lock another process

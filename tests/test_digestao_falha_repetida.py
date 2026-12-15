@@ -4,8 +4,8 @@ Relatorio de um Mac de 15/12/2026: 4 transcricoes foram tentadas de hora em hora
 falharam todas as vezes (21 falhas). Dois motivos somados:
 
 1. a falha so contava quando outra transcricao dava certo na mesma execucao, e a fila so tinha as 4;
-2. a rotina diaria regravou 79 de 1.634 transcricoes com o mesmo conteudo e outro mtime. A assinatura
-   era tamanho:mtime, e duas que ja estavam fora da fila voltaram.
+2. a rotina diaria regravou 79 de 1.634 transcricoes, e essas 4 ficaram com o mesmo tamanho e outro mtime. A
+   assinatura era tamanho:mtime, e duas que ja estavam fora da fila voltaram.
 """
 
 import json
@@ -154,6 +154,15 @@ def test_a_contagem_continua_depois_de_regravada(vault):
     assert digestao_vault._falhas_conhecidas(vault.cfg)[NOME]["n"] == 2
 
 
+def test_a_contagem_recomeca_quando_o_corpo_muda(vault):
+    _nota(vault)
+    for _ in range(digestao_vault.LIMITE_FALHAS - 1):
+        digestao_vault.digerir(vault, perguntar=_modelo())
+    _nota(vault, marca="QUEBRA e cresceu")
+    digestao_vault.digerir(vault, perguntar=_modelo())
+    assert digestao_vault._falhas_conhecidas(vault.cfg)[NOME]["n"] == 1
+
+
 def test_vazia_regravada_com_o_mesmo_corpo_nao_volta(vault):
     p = _nota(vault, marca="")
     r = digestao_vault.digerir(vault, perguntar=lambda s, t: "NOTHING")
@@ -202,6 +211,16 @@ def test_estado_antigo_vale_enquanto_o_arquivo_nao_for_regravado(vault):
     digestao_vault.digerir(vault, perguntar=_modelo())
     gravada = json.loads((vault.cfg.vault / ".digestao" / "falhas.json").read_text(encoding="utf-8"))[NOME]
     assert gravada["n"] == 2 and gravada["assinatura"].startswith(antiga + ":"), gravada
+
+
+def test_estado_antigo_deixa_de_valer_quando_o_arquivo_e_regravado(vault):
+    """Sem hash guardado nao da para saber se o corpo mudou: a transcricao volta e e contada de novo."""
+    p = _nota(vault)
+    st = p.stat()
+    digestao_vault._lembrar_falhas(vault.cfg, {NOME: {"assinatura": f"{st.st_size}:{st.st_mtime_ns}", "n": 3,
+                                                       "erro": "x"}})
+    _adiantar_mtime(p)
+    assert p in digestao_vault.pendentes(vault.cfg)
 
 
 def test_arquivo_intocado_nao_e_relido_para_conferir(vault, monkeypatch):

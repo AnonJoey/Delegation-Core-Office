@@ -2,8 +2,8 @@
 
 Relatorio de um Mac de 15/12/2026: depois de duas buscas lentas (6,9 s em 12/12; 9,0 e 9,1 s em 14/12, com o
 limite em 5 s) o reordenador ficava desligado ate o daemon reiniciar, e so funcionava nas horas seguintes a cada
-reinicio. As duas de 14/12 sairam no mesmo minuto: buscas simultaneas dividiam a CPU, cada uma media o tempo das
-duas, e juntas contavam como "duas lentas seguidas".
+reinicio. As duas de 14/12 sairam no mesmo minuto, o que sugere buscas simultaneas, mas isso nao foi confirmado no
+Mac. Num Ryzen 7 7700X, duas juntas levam 5,7 a 5,9 s cada, contra 3,0 s de uma sozinha: bastam para desligar.
 """
 
 import threading
@@ -72,6 +72,19 @@ def test_uma_busca_no_prazo_devolve_a_pausa_curta(cfg, monkeypatch, relogio):  #
     _buscar_com(cfg, monkeypatch, _rapido())
     _pausar(cfg, monkeypatch)
     assert busca_hibrida._estado["reordenador_volta_em"] - relogio.agora == busca_hibrida.PAUSA_S
+
+
+@pytest.mark.parametrize("outra", [{"carregado": False, "profundidade_max": 10}, {"profundidade_max": None}])
+def test_busca_que_nao_prova_nada_nao_devolve_a_pausa_curta(cfg, monkeypatch, relogio, outra):  # noqa: F811
+    """A primeira busca depois da pausa carrega o modelo de novo, e nunca conta como lenta. Se ela valesse como
+    busca no prazo, a pausa nunca dobraria. O mesmo vale para uma busca fora do perfil reduzido."""
+    cfg.busca_reordenador_dispositivo = "mps"
+    _pausar(cfg, monkeypatch)
+    relogio.avancar(busca_hibrida.PAUSA_S + 1)
+    REORDENADOR_REAL(cfg)
+    _buscar_com(cfg, monkeypatch, _DubleNaCpu(espera=9.0, **outra))
+    _pausar(cfg, monkeypatch)
+    assert busca_hibrida._estado["reordenador_volta_em"] - relogio.agora == 2 * busca_hibrida.PAUSA_S
 
 
 def test_busca_que_ja_corria_quando_a_pausa_comecou_nao_a_estica(cfg, monkeypatch, relogio):  # noqa: F811

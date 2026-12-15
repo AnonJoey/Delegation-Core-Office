@@ -58,8 +58,8 @@ def _hash_do_corpo(texto: str) -> str:
 def _assinatura(p: Path) -> str:
     """tamanho:mtime:hash do corpo.
 
-    Era so tamanho:mtime. Num Mac de 15/12/2026 a rotina diaria regravou 79 de 1.634 transcricoes com o
-    mesmo conteudo, e as que estavam fora da fila por falhar sempre voltaram para ela."""
+    Era so tamanho:mtime. Num Mac de 15/12/2026 a rotina diaria regravou 79 de 1.634 transcricoes, e duas
+    que estavam fora da fila por falhar sempre voltaram para ela, com o mesmo tamanho e outro mtime."""
     st = p.stat()
     return f"{st.st_size}:{st.st_mtime_ns}:{_hash_do_corpo(p.read_text(encoding='utf-8', errors='ignore'))}"
 
@@ -104,9 +104,11 @@ def _lembrar_vazias(cfg, vazias: dict) -> None:
 LIMITE_FALHAS = 3
 
 # Pedido de prova, feito so quando a execucao inteira falhou: um pedaco pequeno e conhecido, com o mesmo
-# prompt do map. Respondeu, o modelo esta no ar e as falhas sao das transcricoes.
-_PROVA = ("### You\n\nrename the file notes.txt to ideas.txt\n\n"
-          "### Claude\n\nDone: notes.txt is now called ideas.txt.\n")
+# prompt do map. Respondeu, o modelo esta no ar e as falhas sao das transcricoes. O texto nao cita arquivo
+# nem comando de proposito: no Mac de 15/12/2026, 3 das 4 transcricoes falhavam porque o modelo respondia
+# com uma chamada de ferramenta, e uma prova que parecesse uma tarefa poderia falhar do mesmo jeito.
+_PROVA = ("### You\n\nWhich color did we pick for the kitchen wall?\n\n"
+          "### Claude\n\nWe decided on blue, because the room gets little sun.\n")
 
 
 def _modelo_responde(pergunta) -> bool:

@@ -401,8 +401,9 @@ CARACTERES_CPU = 1000
 PAUSA_S = 900
 PAUSA_MAX_S = 4 * 3600
 
-#: Na CPU, uma pontuacao por vez. O modelo ja usa varios nucleos; duas buscas juntas dividiam os mesmos, cada
-#: uma media o tempo das duas, e as duas contavam como "duas lentas seguidas".
+#: Na CPU, uma pontuacao por vez. O modelo ja usa varios nucleos, e duas buscas juntas dividiam os mesmos.
+#: Medido num Ryzen 7 7700X em 15/12/2026, perfil reduzido: 3,0 s sozinha, 5,7 a 5,9 s cada uma de duas
+#: juntas. As duas passavam do limite de 5 s e contavam como "duas lentas seguidas".
 _vez_na_cpu = threading.Lock()
 
 
