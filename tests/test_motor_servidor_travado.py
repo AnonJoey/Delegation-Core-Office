@@ -156,7 +156,7 @@ def test_digestao_segue_quando_a_falha_e_da_transcricao(vault):
     chamadas = []
     r = digestao_vault.digerir(vault, maximo=3,
                                perguntar=_modelo("T", RuntimeError("resposta ruim"), chamadas))
-    assert len(chamadas) == 3
+    assert len([c for c in chamadas if "T" in c]) == 3  # fora o pedido de prova, que nao e transcricao
     assert len(r["falhas"]) == 3 and "servidor_travado" not in r
 
 
