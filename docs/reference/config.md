@@ -3,7 +3,7 @@
 
 # Configuration keys (`config.json`)
 
-`~/.delegation_core/config.json` accepts **127 keys**. A key that is absent takes the
+`~/.delegation_core/config.json` accepts **128 keys**. A key that is absent takes the
 default below; a key the program does not know is ignored, and `delegation-core doctor`
 reports it. Paths may start with `~`.
 
@@ -130,6 +130,7 @@ reports it. Paths may start with `~`.
 | [`server_path`](#server_path) | `str` | `"/mcp"` |
 | [`server_token`](#server_token) | `str` | `""` |
 | [`dashboard_port`](#dashboard_port) | `int` | `8788` |
+| [`dashboard_behind_mcp`](#dashboard_behind_mcp) | `bool` | `false` |
 | [`local_idle_shutdown_sec`](#local_idle_shutdown_sec) | `int` | `300` |
 | [`local_em_modo_agent`](#local_em_modo_agent) | `bool` | `false` |
 | [`llama_queue_concurrency`](#llama_queue_concurrency) | `int` | `1` |
@@ -886,6 +887,12 @@ Master bearer token every client presents. Generated on first start; empty means
 **Type:** `int` · **Default:** `8788`
 
 Loopback port of the dashboard's HTTP API, served by the daemon. `0` turns it off.
+
+## dashboard_behind_mcp
+
+**Type:** `bool` · **Default:** `false`
+
+When `true`, forward dashboard static files, `/grimstone/` Observatory assets, and `/api/*` requests received on the MCP HTTP port (`server_port`) to the loopback dashboard server (`dashboard_port`), preserving the caller's `Authorization` header.
 
 ## local_idle_shutdown_sec
 

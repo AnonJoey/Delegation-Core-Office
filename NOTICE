@@ -19,6 +19,10 @@ This product includes software developed by third parties:
   Copyright (c) 2026 Fabio Akita
   MIT License.
 
+  humanizer (https://github.com/blader/humanizer)
+  Copyright (c) 2025 Siqi Chen
+  MIT License.
+
 THIRD_PARTY_LICENSES/README.md states what was taken from each project and how
 (vendored, copied or ported). THIRD_PARTY_LICENSES/ reproduces their license
 texts and the NOTICE files they ship (Graphify-NOTICE, Headroom-NOTICE).

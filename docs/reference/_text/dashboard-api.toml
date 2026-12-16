@@ -1,8 +1,26 @@
 # English descriptions of the dashboard HTTP routes, keyed by "METHOD path", rendered into
 # docs/reference/dashboard-api.md. Each one was written from the route's code in dashboard_api.py.
 
+["GET /api/first-run"]
+description = "Whether this machine has a configured vault yet, plus the suggested default folder (`~/Documents/Delegation Core`). Used by the first-open screen before any other route responds."
+
 ["GET /api/status"]
-description = "Vault, index, local model and feature checks, the same ones `delegation-core status` runs."
+description = "Vault, index, local model, embedding model (`bge_model`), and feature checks, the same ones `delegation-core status` runs."
+
+["GET /api/instancia"]
+description = "Running instance metadata: mode (`daemon` or `so_painel`), owner (`app`, `servico`, `externo`), systemd unit, PID, version, Python, uptime, MCP URL, and an MCP client snippet with `<server_token>` placeholder (never the token itself)."
+
+["GET /api/logs"]
+description = "Tail one of this instance's log files with secrets redacted (including the active server token). Query: `source` (default `server`), `lines` (default 200), `level`, `grep`, `noise` (`1` includes per-request HTTP lines)."
+
+["GET /api/vault/activity"]
+description = "Daily vault note versions over the last N weeks, split between agents and other hands, excluding the initial scan and pre-edit snapshots. Query: `weeks` (default 26, clamped 1 to 53). Returns HTTP 200 with `error_type: \"disabled\"` when note history is off."
+
+["GET /api/calls"]
+description = "Recent MCP tool calls as timed spans from the usage ledger, newest last, for the Vigia waterfall. Query: `minutes` (default 30), `limit` (default 80). Returns HTTP 200 with `error_type: \"disabled\"` when the usage ledger is off."
+
+["GET /api/approvals"]
+description = "Read-only list of tool approval requests from `approvals.json`. Query: `status` (default `pending`). Approvals can only be decided from the CLI, never via the dashboard API."
 
 ["GET /api/clients"]
 description = "MCP clients currently connected to the daemon."
@@ -17,7 +35,7 @@ description = "The vault's directories (no notes); list each directory's notes w
 description = "Notes in one directory, newest first. Query: `dir` (required), `offset`, `limit` (at most 500)."
 
 ["GET /api/vault/note"]
-description = "Raw text of one note. Query: `path` (vault-relative). A path that leaves the vault is refused."
+description = "Raw text and resolved frontmatter/heading title of one note. Query: `path` (vault-relative). A path that leaves the vault is refused."
 
 ["GET /api/vault/backlinks"]
 description = "Notes that link to this one and notes this one links to. Query: `path`."
@@ -26,7 +44,7 @@ description = "Notes that link to this one and notes this one links to. Query: `
 description = "Literal title or path match, not semantic search. Query: `q`, `limit` (at most 100)."
 
 ["GET /api/vault/search"]
-description = "Semantic search. Query: `q`, `limit` (default 5), `scope` (default `notes`)."
+description = "Semantic search. Query: `q`, `limit` (default 5, clamped 1 to 100), `scope` (default `notes`)."
 
 ["GET /api/vault/graph"]
 description = "Nodes and links of the vault's wikilink graph, at most 1,500 nodes. Query: `generated=1` includes generated code-graph articles."
@@ -59,19 +77,25 @@ description = "The configuration with secrets redacted, and the GGUF models foun
 description = "Facts extracted from notes. Query: `q`, `divergent=1` for only the groups where notes disagree."
 
 ["GET /api/vigia"]
-description = "What the Vigia tab shows: open alerts, the schedule, search-recall statistics and tool usage of the last 7 days."
+description = "What the Vigia tab shows: open alerts, items needing attention, the schedule, search-recall statistics, and tool usage (by tool and by MCP client) over the last 7 days."
 
 ["GET /api/cores/status"]
 description = "What the bundled cores have on this machine (the same as `cores_unified_status`)."
 
 ["GET /api/cores/skills"]
-description = "Search the local skills catalog. Query: `q`, `limit` (at most 100)."
+description = "Search or browse the local skills catalog (empty query lists entries alphabetically). Query: `q`, `limit` (at most 100)."
 
 ["GET /api/cores/skill"]
-description = "One skill from the catalog. Query: `id`."
+description = "One skill from the catalog with its full content. Query: `id`."
 
 ["GET /api/cores/hardware"]
-description = "Host name, disk use of the home folder and system load (`null` on Windows, which has no load average)."
+description = "Host name, disk use of the home folder, cross-platform system RAM usage (`memory_ram`), and system load (`null` on Windows, which has no load average)."
+
+["GET /api/cores/selfhosted"]
+description = "Static self-hosted open-source service reference catalog bundled in Office (`count`, `domains`, `services`). Query: `category` (optional domain filter)."
+
+["POST /api/first-run"]
+description = "Create or bind the initial vault folder on an unconfigured computer, write `config.json` in `agent` mode keeping the existing server token, and refuse if a vault is already configured or `config.json` is unreadable. Body: `vault_path`."
 
 ["POST /api/vault/note/create"]
 description = "Create a note through the same code path as `write_note`. Body: `folder`, `title`, `content`."
@@ -113,11 +137,11 @@ description = "Answer a question from the vault with the local model (`ask_vault
 description = "Run one scheduled task now. Body: `name`."
 
 ["POST /api/cores/sanitize"]
-description = "Audit and clean a text of filler phrases and obvious comments (`cores_sanitize_prompt`). Body: `text`."
+description = "Audit and clean a text of AI cliches, MIT-licensed humanizer patterns, bloat comments, and secrets (`cores_sanitize_prompt`). Body: `text`."
 
 ["POST /api/cores/prune"]
 description = "Prune a text for fewer tokens (`cores_prune_context`). Body: `text`."
 
 ["POST /api/cores/multimodal/convert"]
-description = "Convert a document on this machine to Markdown (`cores_multimodal_ingest`); a file it cannot read is an error with the reason. Body: `file_path`."
+description = "Convert a document on this machine to Markdown (`cores_multimodal_ingest`); scanned PDFs without text report `NO_TEXT_EXTRACTED` and optionally run the `ocrmypdf` CLI when installed on PATH. Body: `file_path`."
 

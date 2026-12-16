@@ -1657,7 +1657,8 @@ With no tool, lists every tool whose policy is not allow.
 
 What each tool cost and delivered: calls, errors, latency, characters in and out.
 
-Also `tokens_apontados_teto`: the size of the notes the answers pointed to,
+Also `por_cliente` (calls, characters, and estimated delivered tokens per MCP client) and
+`tokens_apontados_teto`: the size of the notes the answers pointed to,
 an upper bound on what the caller would have read without the tool (not a
 saving). Token figures are estimates at 4 characters per token.
 

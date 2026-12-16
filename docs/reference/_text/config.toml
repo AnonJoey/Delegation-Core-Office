@@ -253,6 +253,10 @@ description = "Additional tokens, one per client: `{name: {\"token\": ..., \"sco
 [dashboard_port]
 description = "Loopback port of the dashboard's HTTP API, served by the daemon. `0` turns it off."
 
+# server.py, painel_na_porta_do_mcp.py
+[dashboard_behind_mcp]
+description = "When `true`, forward dashboard static files, `/grimstone/` Observatory assets, and `/api/*` requests received on the MCP HTTP port (`server_port`) to the loopback dashboard server (`dashboard_port`), preserving the caller's `Authorization` header."
+
 # server.py
 [loop_watchdog_sec]
 description = "Seconds the daemon's event loop may stay stuck before the process writes every thread's stack to a file and exits, so the service manager starts a fresh one. `0` turns it off."

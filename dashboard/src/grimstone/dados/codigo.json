@@ -33,7 +33,7 @@
      "nome": "hallmark"
     },
     {
-     "aqui": false,
+     "aqui": true,
      "nome": "humanizer"
     },
     {
@@ -1427,13 +1427,13 @@
  ],
  "modulos": [
   {
-   "arquivos": 135,
+   "arquivos": 140,
    "caminho": "",
-   "linhas": 34885,
+   "linhas": 35286,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 34885
+    "autoral": 35286
    }
   },
   {
@@ -1467,6 +1467,17 @@
    }
   },
   {
+   "arquivos": 28,
+   "caminho": "cores/",
+   "linhas": 1702,
+   "nome": "cores",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 1199,
+    "humanizer": 503
+   }
+  },
+  {
    "arquivos": 6,
    "caminho": "hooks/",
    "linhas": 1417,
@@ -1487,16 +1498,6 @@
    }
   },
   {
-   "arquivos": 26,
-   "caminho": "cores/",
-   "linhas": 916,
-   "nome": "cores",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 916
-   }
-  },
-  {
    "arquivos": 15,
    "caminho": "hooks_agentes/",
    "linhas": 586,
@@ -1509,11 +1510,11 @@
   {
    "arquivos": 3,
    "caminho": "historico/",
-   "linhas": 480,
+   "linhas": 490,
    "nome": "historico",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 480
+    "autoral": 490
    }
   },
   {
@@ -1639,6 +1640,16 @@
   },
   {
    "arquivos": 2,
+   "caminho": "livro/",
+   "linhas": 131,
+   "nome": "livro",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 131
+   }
+  },
+  {
+   "arquivos": 2,
    "caminho": "referencias/",
    "linhas": 122,
    "nome": "referencias",
@@ -1655,16 +1666,6 @@
    "origem": "autoral",
    "por_origem": {
     "autoral": 115
-   }
-  },
-  {
-   "arquivos": 2,
-   "caminho": "livro/",
-   "linhas": 114,
-   "nome": "livro",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 114
    }
   },
   {
@@ -1773,22 +1774,41 @@
    "nome": "ai-memory",
    "paridade": "",
    "upstream": "https://github.com/akitaonrails/ai-memory"
+  },
+  {
+   "caminhos": [
+    "cores/agent_harness/sanitizer/humanizer.py"
+   ],
+   "id": "humanizer",
+   "licencas": [
+    "MIT"
+   ],
+   "linhas": 503,
+   "modo": [
+    "copiado"
+   ],
+   "modulos": [
+    "cores"
+   ],
+   "nome": "humanizer",
+   "paridade": "",
+   "upstream": "https://github.com/blader/humanizer"
   }
  ],
  "totais": {
-  "arquivos": 363,
+  "arquivos": 370,
   "ferramentas": 128,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 88520,
-  "linhas_autorais": 42529,
+  "linhas": 89734,
+  "linhas_autorais": 43240,
   "modulos": 26,
   "testes": {
-   "arquivos": 384,
-   "funcoes": 3750
+   "arquivos": 399,
+   "funcoes": 3848
   }
  },
  "versao": "0.17.0"
