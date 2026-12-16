@@ -52,6 +52,7 @@ class TokenPruningEngine:
             "tokens_saved_estimate": tokens_saved,
             "reduction_ratio": f"{round((1 - (t_final / max(1, t_orig))) * 100, 1)}%",
             "pruned_text": pruned,
+            "reduced_text": pruned,
             "ccr_hash": ccr_hash,
             "retrievable": ccr_hash is not None,
         }

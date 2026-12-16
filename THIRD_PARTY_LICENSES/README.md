@@ -132,3 +132,22 @@ the installed package. `texto_alfabetico.py` is generated from the oracle's `cha
 **Not taken:** the SQLite/FTS5 retrieval stack, the Rust MCP server, workstreams, the auto-improve
 loop, cold-cluster DBSCAN dedup, observation and ledger pruning, the cross-project profile and
 the hook installers. See `docs/ai-memory.md`.
+
+## humanizer (`src/delegation_core/cores/agent_harness/sanitizer/humanizer.py`)
+
+MIT License, Copyright (c) 2025 Siqi Chen (`humanizer-LICENSE-MIT`, copied verbatim from upstream).
+Upstream: https://github.com/blader/humanizer, commit `225a6f3` (`225a6f39ac85`, 2026-09-27),
+`SKILL.md` version 3.1.0. What was taken is structured pattern data from `SKILL.md`, not scripts:
+
+| Here | Origin (`SKILL.md`) |
+|---|---|
+| `Padrao.observar` | the "Watch for:" line of each of the 18 sections that have one, byte for byte |
+| `Padrao.titulo`, `Padrao.fraco_sozinho` | the section heading, and whether the section text says "weak alone" |
+| `Padrao.sinais` | the characters named by section 8 (em dash, en dash, ` -- `) and section 21 (curly quotes), written as escapes |
+
+Own code: splitting each line into items, choosing literal phrases per item (`literais`) or marking
+descriptive items as out-of-scope (`fora`), `marcar`, and how `PromptSanitizer.audit` scores marks.
+
+**Not taken:** the prose, before/after examples, method instructions, and the `agents/` and
+`scripts/` folders.
+
