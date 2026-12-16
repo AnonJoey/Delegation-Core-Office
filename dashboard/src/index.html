@@ -2,30 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="grimstone/fontes/fontes.css" />
     <link rel="stylesheet" href="styles.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Delegation Core — Agnostic Orchestrator Hub</title>
+    <title>Delegation Core · Office</title>
     <script type="module" src="/main.js" defer></script>
   </head>
 
   <body>
     <div class="app">
-      <!-- Top Orchestration, Server Controls & Window Header -->
+      <!-- Top Telemetry & Window Header -->
       <header class="topbar" data-tauri-drag-region>
         <div class="topbar-brand" data-tauri-drag-region>
           <div class="brand-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-              <polyline points="2 17 12 22 22 17"></polyline>
-              <polyline points="2 12 12 17 22 12"></polyline>
-            </svg>
+            <img src="grimstone/lapide-preta-contorno-estrela.svg" alt="" width="34" height="30" draggable="false" />
           </div>
           <div class="brand-text" data-tauri-drag-region>
             <span class="brand-name">Delegation Core</span>
-            <span class="brand-badge" id="brand-badge">Orchestrator</span>
+            <span class="brand-badge" id="brand-badge">Office</span>
           </div>
         </div>
 
@@ -50,7 +44,7 @@
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
           </button>
           <button class="win-btn win-max" id="win-maximize-btn" title="Maximize / Restore">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18"></rect></svg>
           </button>
           <button class="win-btn win-close" id="win-close-btn" title="Close Application">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
@@ -60,38 +54,47 @@
 
       <!-- Main Application Layout -->
       <div class="layout">
-        <!-- Left Panel: Graph Visualizer (Vault & Code Graphs) -->
         <!-- Left ribbon: section switcher, Obsidian-style -->
         <nav class="ribbon" id="ribbon" aria-label="Sections">
           <button class="ribbon-btn active" data-tab="notes" title="Knowledge Vault  (Ctrl+1)" aria-label="Knowledge Vault">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
           </button>
-          <button class="ribbon-btn" data-tab="tasks" title="Orchestrator Processes  (Ctrl+2)" aria-label="Orchestrator Processes">
+          <button class="ribbon-btn" data-tab="tasks" title="Tracked Processes  (Ctrl+2)" aria-label="Tracked Processes">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><path d="m9 16 2 2 4-4"></path></svg>
           </button>
           <button class="ribbon-btn" data-tab="search" title="Semantic Search  (Ctrl+3)" aria-label="Semantic Search">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
           </button>
-          <button class="ribbon-btn" data-tab="fleet" title="Fleet Inspector  (Ctrl+4)" aria-label="Fleet Inspector">
+          <button class="ribbon-btn" data-tab="fleet" title="MCP Connections  (Ctrl+4)" aria-label="MCP Connections">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>
           </button>
-          <button class="ribbon-btn" data-tab="skills" title="Agent Skills & Prompt Sanitizer Studio" aria-label="Skills & Sanitizer">
+          <button class="ribbon-btn" data-tab="skills" title="Skills & Prompt Sanitizer Studio" aria-label="Skills & Sanitizer">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
           </button>
-          <button class="ribbon-btn" data-tab="multimodal" title="Document conversion to Markdown" aria-label="Documents">
+          <button class="ribbon-btn" data-tab="multimodal" title="Documents: Markdown conversion and optional PDF OCR" aria-label="Documents">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
           </button>
-          <button class="ribbon-btn" data-tab="telemetry" title="Host metrics and context pruning" aria-label="Host">
+          <button class="ribbon-btn" data-tab="telemetry" title="Host metrics, context pruning, and self-hosted catalog" aria-label="Host Telemetry">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
           </button>
-          <button class="ribbon-btn" data-tab="vigia" title="Vigia: alerts, schedule, recall, usage  (Ctrl+5)" aria-label="Vigia">
+          <button class="ribbon-btn" data-tab="vigia" title="Vigia: alerts, approvals, schedule, recall, usage  (Ctrl+5)" aria-label="Vigia">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          </button>
+          <button class="ribbon-btn" data-tab="logs" title="Logs: this instance's own log files, filtered, secrets covered" aria-label="Logs">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 8 11 4 15"></polyline><line x1="11" y1="15" x2="20" y2="15"></line><line x1="11" y1="19" x2="20" y2="19"></line><line x1="11" y1="11" x2="20" y2="11"></line></svg>
+          </button>
+          <button class="ribbon-btn" data-tab="instancia" title="Instance: who runs this Delegation Core, MCP connection, vault activity" aria-label="Instance">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="7"></rect><rect x="3" y="14" width="18" height="7"></rect><line x1="7" y1="6.5" x2="7.01" y2="6.5"></line><line x1="7" y1="17.5" x2="7.01" y2="17.5"></line><line x1="11" y1="6.5" x2="17" y2="6.5"></line></svg>
           </button>
           <span class="ribbon-indicator" id="tab-indicator" aria-hidden="true"></span>
           <div class="ribbon-spacer"></div>
           <a class="ribbon-btn" href="grimstone/index.html" title="Observatory: the vault as a sky, the code by source repository" aria-label="Observatory">
             <svg width="18" height="18" viewBox="0 0 32 32" fill="currentColor" stroke="none"><path d="M17.2 13.9 16.4 1.2c0-.5-.8-.5-.8 0l-.8 12.7c0 .2-.2.3-.3.4L1.4 15.6c-.5 0-.5.7 0 .8l13.1 1.2c.2 0 .3.2.3.4l.8 12.8c0 .5.8.5.8 0l.8-12.8c0-.2.2-.3.4-.4l13-1.2c.5 0 .5-.7 0-.8l-13-1.3c-.2 0-.4-.2-.4-.4z"></path></svg>
           </a>
+          <button id="btn-toggle-theme" class="ribbon-btn ribbon-action" type="button" title="Toggle dark / light theme (Grimstone v3)" aria-label="Toggle theme" aria-pressed="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+            <span class="btn-text">Theme</span>
+          </button>
           <div class="ribbon-select-wrap" title="Engine mode">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"></rect><rect x="9" y="9" width="6" height="6"></rect><line x1="9" y1="1" x2="9" y2="4"></line><line x1="15" y1="1" x2="15" y2="4"></line><line x1="9" y1="20" x2="9" y2="23"></line><line x1="15" y1="20" x2="15" y2="23"></line><line x1="20" y1="9" x2="23" y2="9"></line><line x1="20" y1="14" x2="23" y2="14"></line><line x1="1" y1="9" x2="4" y2="9"></line><line x1="1" y1="14" x2="4" y2="14"></line></svg>
             <select id="engine-mode-select" aria-label="Engine mode">
@@ -100,7 +103,7 @@
               <option value="agent">agent</option>
             </select>
           </div>
-          <button id="server-power-btn" class="ribbon-btn ribbon-action ribbon-power is-on" type="button" title="Server on / off">
+          <button id="server-power-btn" class="ribbon-btn ribbon-action ribbon-power is-on" type="button" title="Server polling on / off">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
             <span class="btn-text">Server ON</span>
           </button>
@@ -108,7 +111,7 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
             <span class="btn-text">Initializing…</span>
           </button>
-          <button id="server-restart-btn" class="ribbon-btn ribbon-action" type="button" title="Restart server and refresh telemetry">
+          <button id="server-restart-btn" class="ribbon-btn ribbon-action" type="button" title="Restart local model and refresh telemetry">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"></path></svg>
             <span class="btn-text">Restart</span>
           </button>
@@ -116,18 +119,18 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
             <span class="btn-text">Settings</span>
           </button>
-          <button class="ribbon-btn ribbon-toggle" id="btn-toggle-graph-pane" title="Toggle graph pane  (Ctrl+\\)" aria-label="Toggle graph pane">
+          <button class="ribbon-btn ribbon-toggle" id="btn-toggle-graph-pane" title="Toggle graph pane  (Ctrl+\)" aria-label="Toggle graph pane">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
           </button>
         </nav>
-        <!-- Left dock: the vault directory, always present, as in Obsidian -->
+
+        <!-- Left dock: section navigator -->
         <aside class="left-dock" id="left-dock">
           <div class="dock-header">
             <span class="dock-title" id="dock-title">Vault</span>
           </div>
-          <!-- The whole vault directory lives here: filter, folders, notes. The
-               reader gets the main column to itself, and the ribbon decides which
-               navigator is docked beside it. -->
+
+          <!-- Dock: Notes -->
           <div class="dock-panel active" id="dock-notes">
             <div class="notes-toolbar">
               <div class="search-box">
@@ -149,54 +152,61 @@
               </div>
             </div>
           </div>
+
+          <!-- Dock: Tasks -->
           <div class="dock-panel" id="dock-tasks">
-                  <div class="task-list-pane">
-                    <div class="tasks-toolbar">
-                      <select id="tasks-status-filter" aria-label="Filter processes by status">
-                        <option value="active" selected>Active</option>
-                        <option value="all">All</option>
-                        <option value="paused">Paused</option>
-                        <option value="done">Done</option>
-                        <option value="cancelled">Cancelled</option>
-                      </select>
-                      <button id="tasks-new-btn" class="btn-primary-sm" type="button">+ New</button>
-                    </div>
-                    <div class="task-list" id="task-list"></div>
-                  </div>
+            <div class="task-list-pane">
+              <div class="tasks-toolbar">
+                <select id="tasks-status-filter" aria-label="Filter processes by status">
+                  <option value="active" selected>Active</option>
+                  <option value="all">All</option>
+                  <option value="paused">Paused</option>
+                  <option value="done">Done</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+                <button id="tasks-new-btn" class="btn-primary-sm" type="button">+ New</button>
+              </div>
+              <div class="task-list" id="task-list"></div>
+            </div>
           </div>
+
+          <!-- Dock: Semantic Search -->
           <div class="dock-panel" id="dock-search">
-                  <div class="search-studio-hero">
-                    <h2>Semantic Knowledge Search</h2>
-                    <p class="search-subtext">BGE vector search across all Obsidian vault notes.</p>
-                    <div class="search-input-group">
-                      <input type="search" id="vector-search-input" placeholder="Search concepts, topics, or queries..." autocomplete="off" />
-                      <button id="vector-search-btn" class="btn-primary">Search</button>
-                      <button id="vector-ask-btn" class="btn-secondary-sm" title="Answer from the vault with the local model; only claims whose quotes check out are shown">Ask</button>
-                    </div>
-                  </div>
-                  <div class="search-results-pane" id="vector-search-results">
-                    <div class="pane-state">
-                      <div class="pane-state-title">Ready for Queries</div>
-                      <div class="pane-state-hint">Enter a search query above.</div>
-                    </div>
-                  </div>
+            <div class="search-studio-hero">
+              <h2>Semantic Knowledge Search</h2>
+              <p class="search-subtext">BGE vector search across vault notes.</p>
+              <div class="search-input-group">
+                <input type="search" id="vector-search-input" placeholder="Search concepts, topics, or queries..." autocomplete="off" />
+                <button id="vector-search-btn" class="btn-primary">Search</button>
+                <button id="vector-ask-btn" class="btn-secondary-sm" title="Answer from the vault with the local model; only claims whose quotes check out are shown">Ask</button>
+              </div>
+            </div>
+            <div class="search-results-pane" id="vector-search-results">
+              <div class="pane-state">
+                <div class="pane-state-title">Ready for Queries</div>
+                <div class="pane-state-hint">Enter a search query above.</div>
+              </div>
+            </div>
           </div>
+
+          <!-- Dock: Fleet / MCP Connections -->
           <div class="dock-panel" id="dock-fleet">
             <div class="mcp-conn-list" id="mcp-conn-list">
               <div class="pane-state"><div class="pane-state-title">Scanning connections…</div></div>
             </div>
           </div>
+
           <!-- Dock: Skills -->
           <div class="dock-panel" id="dock-skills">
             <div class="dock-panel-inner">
               <div class="notes-toolbar">
                 <div class="search-box">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                  <input type="search" id="skills-filter" placeholder="Search 3,162 skills..." autocomplete="off" spellcheck="false" />
+                  <input type="search" id="skills-filter" placeholder="Search skills..." autocomplete="off" spellcheck="false" />
                 </div>
               </div>
               <div class="dock-meta-bar">
-                <span class="badge-accent" id="skills-count-badge">3,162 Skills</span>
+                <span class="badge-accent" id="skills-count-badge">-- Skills</span>
                 <span class="text-subtle">FTS5 Engine</span>
               </div>
               <div class="dock-item-list" id="skills-list">
@@ -204,40 +214,61 @@
               </div>
             </div>
           </div>
-          <!-- Dock: Multimodal -->
+
+          <!-- Dock: Documents / Multimodal -->
           <div class="dock-panel" id="dock-multimodal">
             <div class="dock-panel-inner">
               <div class="dock-header-sub">
                 <span class="dock-section-title">Documents</span>
               </div>
               <div class="quick-nav-list">
-                <button class="quick-nav-btn active" data-mm-panel="converter">Convert to Markdown</button>
+                <button class="quick-nav-btn active" data-mm-panel="converter">Markdown Conversion & PDF OCR</button>
+              </div>
+              <div class="telemetry-glance">
+                <div class="glance-metric">
+                  <span class="glance-label">Converter</span>
+                  <span class="glance-val">MarkItDown (local)</span>
+                </div>
+                <div class="glance-metric">
+                  <span class="glance-label">Scanned PDFs</span>
+                  <span class="glance-val">ocrmypdf CLI (optional)</span>
+                </div>
               </div>
             </div>
           </div>
-          <!-- Dock: Homelab Telemetry -->
+
+          <!-- Dock: Host Telemetry -->
           <div class="dock-panel" id="dock-telemetry">
             <div class="dock-panel-inner">
               <div class="dock-header-sub">
-                <span class="dock-section-title">Host</span>
+                <span class="dock-section-title">Host & Platform</span>
                 <button id="btn-refresh-telemetry" class="btn-icon-only" title="Refresh metrics">↻</button>
               </div>
               <div class="telemetry-glance" id="telemetry-glance-view">
                 <div class="glance-metric">
-                  <span class="glance-label">Home folder disk</span>
+                  <span class="glance-label">Home disk</span>
                   <span class="glance-val" id="glance-nvme">Checking…</span>
+                </div>
+                <div class="glance-metric">
+                  <span class="glance-label">System RAM</span>
+                  <span class="glance-val" id="glance-ram">-- / -- GB</span>
                 </div>
                 <div class="glance-metric">
                   <span class="glance-label">CPU Load (1m / 5m)</span>
                   <span class="glance-val" id="glance-load">-- / --</span>
                 </div>
+                <div class="glance-metric">
+                  <span class="glance-label">Self-hosted catalog</span>
+                  <span class="glance-val" id="glance-selfhosted">-- services</span>
+                </div>
               </div>
             </div>
           </div>
         </aside>
-        <div class="resizer" id="left-resizer"></div>
-        <main class="main">
 
+        <div class="resizer" id="left-resizer"></div>
+
+        <main class="main">
           <!-- Tab 1: Notes Browser & Reader -->
           <section class="tab-content active" id="tab-notes">
             <div class="notes-browser">
@@ -279,10 +310,9 @@
             </div>
           </section>
 
-          <!-- Tab 2: Process Orchestrator / Tasks -->
+          <!-- Tab 2: Tracked Processes / Tasks -->
           <section class="tab-content" id="tab-tasks">
             <div class="tasks-browser">
-
               <div class="task-detail" id="task-detail">
                 <div class="pane-state">
                   <div class="pane-state-title">No process selected</div>
@@ -292,8 +322,7 @@
             </div>
           </section>
 
-
-          <!-- Tab 4: Fleet Inspector -->
+          <!-- Tab 4: Fleet Inspector / MCP Connections -->
           <section class="tab-content" id="tab-fleet">
             <div class="fleet-inspector">
               <div class="fleet-header">
@@ -301,7 +330,7 @@
                   <h2>Connected Clients</h2>
                   <p class="muted">Active MCP client connections to delegation-core.</p>
                 </div>
-                <div style="display: flex; gap: 8px;">
+                <div class="linha-acoes">
                   <button id="purge-orphans-btn" class="btn-secondary-sm" title="Purge dead sessions & orphaned processes">Purge Orphans</button>
                   <button id="fleet-refresh-btn" class="btn-secondary-sm">Refresh Fleet</button>
                 </div>
@@ -315,21 +344,77 @@
             </div>
           </section>
 
-          <!-- Tab 5: Vigia (alertas, agenda, recordacao, uso) -->
+          <!-- Tab: Logs -->
+          <section class="tab-content" id="tab-logs">
+            <div class="fleet-inspector logs">
+              <div class="fleet-header">
+                <div>
+                  <h2>Logs</h2>
+                  <p class="muted" id="logs-sub">This instance's own log files, newest line last, with secrets covered.</p>
+                </div>
+                <button id="logs-refresh-btn" class="btn-secondary-sm">Refresh</button>
+              </div>
+              <div class="logs-filtros">
+                <select id="logs-fonte" aria-label="Log file">
+                  <option value="server">server</option><option value="llama">llama</option><option value="reindex">reindex</option>
+                  <option value="alertas">alertas</option><option value="maintenance">maintenance</option><option value="llama_stop">llama_stop</option>
+                </select>
+                <select id="logs-nivel" aria-label="Minimum level">
+                  <option value="">every level</option><option value="warning">warning and up</option><option value="error">errors only</option>
+                </select>
+                <input type="search" id="logs-grep" placeholder="filter (regular expression)" autocomplete="off" spellcheck="false" />
+                <select id="logs-linhas" aria-label="Lines">
+                  <option value="200">200 lines</option><option value="500">500 lines</option><option value="1000">1000 lines</option>
+                </select>
+                <label class="logs-opcao"><input type="checkbox" id="logs-seguir" /> follow (every 5 s)</label>
+                <label class="logs-opcao"><input type="checkbox" id="logs-ruido" /> per-request HTTP lines</label>
+              </div>
+              <p class="muted" id="logs-meta"></p>
+              <pre class="logs-saida" id="logs-saida" data-conteudo-livre></pre>
+            </div>
+          </section>
+
+          <!-- Tab: Instance -->
+          <section class="tab-content" id="tab-instancia">
+            <div class="fleet-inspector instancia">
+              <div class="fleet-header">
+                <div>
+                  <h2>Instance</h2>
+                  <p class="muted" id="instancia-sub">This Delegation Core Office instance: who started it, where clients connect, and vault activity.</p>
+                </div>
+                <button id="instancia-refresh-btn" class="btn-secondary-sm">Refresh</button>
+              </div>
+              <div class="vigia-grid">
+                <div class="vigia-card"><h3>Process</h3><dl class="instancia-campos" id="instancia-processo"></dl></div>
+                <div class="vigia-card"><h3>Connect a client</h3><dl class="instancia-campos" id="instancia-conexao"></dl>
+                  <pre class="instancia-entrada" id="instancia-entrada"></pre>
+                  <div class="instancia-acoes">
+                    <button id="instancia-copiar-mcp" class="btn-secondary-sm" disabled>Copy MCP entry for Claude Code</button>
+                    <span class="muted" id="instancia-copiado"></span>
+                  </div>
+                </div>
+                <div class="vigia-card"><h3>Vault and model</h3><dl class="instancia-campos" id="instancia-vault"></dl></div>
+                <div class="vigia-card"><h3>Vault activity</h3><div id="instancia-atividade"></div></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Tab: Vigia -->
           <section class="tab-content" id="tab-vigia">
             <div class="fleet-inspector vigia">
               <div class="fleet-header">
                 <div>
                   <h2>Vigia</h2>
-                  <p class="muted" id="vigia-sub">Alerts, scheduled tasks, what search recalls, and what each tool costs.</p>
+                  <p class="muted" id="vigia-sub">Alerts, pending approvals, scheduled tasks, what search recalls, and what each tool costs.</p>
                 </div>
                 <button id="vigia-refresh-btn" class="btn-secondary-sm">Refresh</button>
               </div>
               <div class="vigia-grid">
                 <div class="vigia-card"><h3>Needs attention</h3><div id="vigia-atencao"></div></div>
+                <div class="vigia-card"><h3>Approvals waiting</h3><div id="vigia-aprovacoes"></div></div>
                 <div class="vigia-card"><h3>Facts</h3>
-                  <div style="display:flex; gap:6px; margin-bottom:8px;">
-                    <input type="search" id="fatos-q" placeholder="subject, attribute or value (e.g. llama port)" autocomplete="off" style="flex:1" />
+                  <div class="fatos-busca">
+                    <input type="search" id="fatos-q" placeholder="subject, attribute or value (e.g. llama port)" autocomplete="off" />
                     <button id="fatos-buscar" class="btn-secondary-sm">Find</button>
                     <button id="fatos-divergentes" class="btn-secondary-sm" title="Where notes disagree">Disagreements</button>
                   </div>
@@ -338,6 +423,7 @@
                 <div class="vigia-card"><h3>Schedule</h3><div id="vigia-agenda"></div></div>
                 <div class="vigia-card"><h3>Recall</h3><div id="vigia-recordacao"></div></div>
                 <div class="vigia-card"><h3>Tool usage</h3><div id="vigia-uso"></div></div>
+                <div class="vigia-card"><h3>Last tool calls</h3><div id="vigia-chamadas"></div></div>
               </div>
             </div>
           </section>
@@ -348,16 +434,15 @@
               <div class="studio-header">
                 <div>
                   <h2>Agent Skills & Prompt Sanitizer Studio</h2>
-                  <p class="muted">SQLite FTS5 Registry (3,162 skills) + Anti-Slop / Anti-Hallucination Purifier.</p>
+                  <p class="muted">SQLite FTS5 local skill registry + Anti-Slop, Humanizer, and Secret Purifier.</p>
                 </div>
                 <div class="badge-group">
                   <span class="badge-status online">FTS5 Active</span>
-                  <span class="badge-accent" id="skills-studio-count">3,162 Indexed</span>
+                  <span class="badge-accent" id="skills-studio-count">-- Listed</span>
                 </div>
               </div>
 
               <div class="skills-split-layout">
-                <!-- Left: Skill Inspector -->
                 <div class="skill-inspector-panel">
                   <div class="panel-card" id="skill-inspector-card">
                     <div class="pane-state">
@@ -367,15 +452,14 @@
                   </div>
                 </div>
 
-                <!-- Right: Prompt Sanitizer Sandbox -->
                 <div class="sanitizer-panel">
                   <div class="panel-card">
                     <div class="panel-header-row">
                       <h3>Anti-Slop Prompt Sanitizer</h3>
                       <span class="badge-subtle" id="sanitizer-score-badge">Score: --</span>
                     </div>
-                    <p class="subtle-text">Audit prompts for buzzwords, hyperbole, and vagueness, generating factual purified variants.</p>
-                    
+                    <p class="subtle-text">Audit prompts for AI cliches, humanizer patterns, bloat comments, and secrets, generating factual purified variants.</p>
+
                     <div class="sanitizer-input-wrap">
                       <textarea id="sanitizer-input" placeholder="Paste prompt or agent output to audit and purify..." rows="4"></textarea>
                       <button id="btn-sanitize-prompt" class="btn-primary">Audit & Purify</button>
@@ -383,8 +467,12 @@
 
                     <div class="sanitizer-audit-results" id="sanitizer-results-box" hidden>
                       <div class="audit-cliches-row">
-                        <span class="cliches-label">Detected Patterns:</span>
+                        <span class="cliches-label">Detected Cliches:</span>
                         <div id="sanitizer-cliches-chips" class="cliches-chips"></div>
+                      </div>
+                      <div class="audit-cliches-row">
+                        <span class="cliches-label">Humanizer Patterns:</span>
+                        <div id="sanitizer-humanizer-chips" class="cliches-chips"></div>
                       </div>
                       <div class="purified-output-block">
                         <div class="block-header">
@@ -400,100 +488,148 @@
             </div>
           </section>
 
-          <!-- Tab: Multimodal Media Lab -->
+          <!-- Tab: Documents (Markdown conversion + optional ocrmypdf CLI) -->
           <section class="tab-content" id="tab-multimodal">
             <div class="multimodal-studio">
               <div class="studio-header">
                 <div>
-                  <h2>Document conversion</h2>
-                  <p class="muted">Converts a document on this machine to Markdown. No OCR: a scanned PDF yields only the text it already carries.</p>
+                  <h2>Document Conversion</h2>
+                  <p class="muted">Convert local files to Markdown with MarkItDown and optional ocrmypdf CLI fallback for scanned PDFs.</p>
+                </div>
+                <div class="badge-group">
+                  <span class="badge-accent">MarkItDown</span>
+                  <span class="badge-accent">ocrmypdf CLI</span>
                 </div>
               </div>
 
-              <div class="multimodal-grid">
-                <!-- Panel 1: Document & File Ingestion -->
+              <div class="multimodal-grid single-col">
                 <div class="panel-card">
-                  <h3>Convert a file</h3>
-                  <p class="subtle-text">PDF (text layer), DOCX, XLSX, PPTX, HTML, CSV and plain-text formats.</p>
+                  <h3>Convert a File to Markdown</h3>
+                  <p class="subtle-text">Extract clean Markdown from PDF, DOCX, XLSX, PPTX, HTML, or plain text files. Scanned PDFs without text report NO_TEXT_EXTRACTED unless ocrmypdf is installed on PATH.</p>
                   <div class="form-row-action">
                     <input type="text" id="mm-file-input" placeholder="Absolute or relative file path (e.g. README.md)..." />
-                    <button id="btn-mm-convert" class="btn-primary">Convert</button>
+                    <button id="btn-mm-convert" class="btn-primary">Convert to Markdown</button>
                   </div>
                   <div class="markdown-preview-box" id="mm-convert-preview">
-                    <div class="pane-state"><div class="pane-state-title">Ready for File Ingestion</div><div class="pane-state-hint">Specify a path above to extract clean Markdown.</div></div>
+                    <div class="pane-state"><div class="pane-state-title">Ready for Conversion</div><div class="pane-state-hint">Specify a local file path above to extract Markdown.</div></div>
                   </div>
                 </div>
-
               </div>
             </div>
           </section>
 
-          <!-- Tab: Host metrics and context pruning -->
+          <!-- Tab: Host Telemetry, Context Pruning & Self-Hosted Catalog -->
           <section class="tab-content" id="tab-telemetry">
             <div class="telemetry-studio">
               <div class="studio-header">
                 <div>
-                  <h2>Host</h2>
-                  <p class="muted">Disk use of the home folder, system load, and a playground for context pruning.</p>
+                  <h2>Host Telemetry & Platform</h2>
+                  <p class="muted">Home disk, system RAM, host load, registry lock, context pruning, and self-hosted catalog.</p>
                 </div>
                 <button id="btn-telemetry-full-refresh" class="btn-secondary-sm">↻ Refresh Metrics</button>
               </div>
 
               <div class="telemetry-cards-grid">
-                <!-- Card 1: disk of the home folder -->
+                <!-- Card 1: Home disk -->
                 <div class="panel-card telemetry-card">
                   <div class="panel-header-row">
-                    <h3>Home folder disk</h3>
+                    <h3>Home disk</h3>
                   </div>
                   <div class="gauge-container">
                     <div class="gauge-bar-wrapper">
-                      <div class="gauge-bar-fill" id="hw-disk-fill" style="width: 25%;"></div>
+                      <div class="gauge-bar-fill gauge-inicial" id="hw-btrfs-fill"></div>
                     </div>
                     <div class="gauge-labels-row">
-                      <span id="hw-disk-used-pct">--% used</span>
-                      <span id="hw-disk-free-gb">-- GB free of -- GB</span>
+                      <span id="hw-btrfs-used-pct">--% used</span>
+                      <span id="hw-btrfs-free-gb">-- GB free of -- GB</span>
                     </div>
                   </div>
-                  <div class="card-detail-subtext" id="hw-disk-path">--</div>
+                  <div class="card-detail-subtext">Path: <span id="hw-disk-path">--</span></div>
                 </div>
 
-                <!-- Card 2: Host CPU Load -->
+                <!-- Card 2: System Memory (RAM) -->
                 <div class="panel-card telemetry-card">
                   <div class="panel-header-row">
-                    <h3>System load</h3>
+                    <h3>System Memory (RAM)</h3>
+                  </div>
+                  <div class="gauge-container">
+                    <div class="gauge-bar-wrapper">
+                      <div class="gauge-bar-fill gauge-inicial" id="hw-ram-fill"></div>
+                    </div>
+                    <div class="gauge-labels-row">
+                      <span id="hw-ram-used-pct">--% used</span>
+                      <span id="hw-ram-free-gb">-- GB available of -- GB</span>
+                    </div>
+                  </div>
+                  <div class="card-detail-subtext">Used: <span id="hw-ram-used-gb">-- GB</span></div>
+                </div>
+
+                <!-- Card 3: Host System Load -->
+                <div class="panel-card telemetry-card">
+                  <div class="panel-header-row">
+                    <h3>Host System Load</h3>
                   </div>
                   <div class="load-metrics-row">
                     <div class="load-metric-box">
-                      <span class="metric-num" id="hw-load-1m">0.00</span>
+                      <span class="metric-num" id="hw-load-1m">--</span>
                       <span class="metric-tag">1 min avg</span>
                     </div>
                     <div class="load-metric-box">
-                      <span class="metric-num" id="hw-load-5m">0.00</span>
+                      <span class="metric-num" id="hw-load-5m">--</span>
                       <span class="metric-tag">5 min avg</span>
                     </div>
                   </div>
-                  <div class="card-detail-subtext">Not available on Windows.</div>
+                  <div class="card-detail-subtext">Host: <span id="hw-host">--</span></div>
                 </div>
 
-                <!-- Card 3: context pruning playground -->
+                <!-- Card 4: Registry lock -->
+                <div class="panel-card telemetry-card">
+                  <div class="panel-header-row">
+                    <h3>Registry lock</h3>
+                  </div>
+                  <div class="card-detail-subtext">The registries in ~/.delegation_core are read, changed, and written under an exclusive lock file (locking.py), so two processes do not overwrite each other.</div>
+                </div>
+
+                <!-- Card 5: Context Pruning Simulator -->
                 <div class="panel-card telemetry-card full-width">
                   <div class="panel-header-row">
-                    <h3>Context pruning</h3>
+                    <h3>Headroom & RTK Context Pruning Simulator</h3>
+                    <span class="badge-accent">Regex pruning with CCR recall</span>
                   </div>
-                  <p class="subtle-text">Collapses repeated spaces and blank lines and drops obvious code comments; URLs and Markdown headings stay.</p>
+                  <p class="subtle-text">Preview what the pruner removes from a source file or long prompt before sending it to a model. The original text is stored under its CCR hash and remains retrievable.</p>
                   <div class="pruner-playground">
-                    <textarea id="prune-test-input" rows="3" placeholder="Paste a text or source code to prune..."></textarea>
+                    <textarea id="prune-test-input" rows="3" placeholder="Paste source code or a long prompt..."></textarea>
                     <div class="prune-action-bar">
-                      <button id="btn-test-prune" class="btn-primary-sm">Prune</button>
+                      <button id="btn-test-prune" class="btn-primary-sm">Run Pruning Benchmark</button>
                       <span class="prune-stats-badge" id="prune-stats-result" hidden>Reduction: --% | Saved: -- tokens</span>
                     </div>
+                    <pre class="prune-output-preview" id="prune-output-preview" hidden></pre>
+                  </div>
+                </div>
+
+                <!-- Card 6: Self-Hosted Reference Catalog -->
+                <div class="panel-card telemetry-card full-width">
+                  <div class="panel-header-row">
+                    <h3>Self-Hosted Reference Catalog</h3>
+                    <div class="linha-acoes">
+                      <select id="selfhosted-domain-filter" aria-label="Filter catalog by domain">
+                        <option value="">all domains</option>
+                      </select>
+                      <span class="badge-accent" id="selfhosted-count-badge">-- services</span>
+                    </div>
+                  </div>
+                  <p class="subtle-text">Static reference directory of self-hosted open-source services bundled in Office. No network requests are sent to these ports.</p>
+                  <div class="selfhosted-table-wrap" id="selfhosted-catalog-list">
+                    <p class="muted">Loading catalog…</p>
                   </div>
                 </div>
               </div>
             </div>
           </section>
         </main>
+
         <div class="resizer" id="right-resizer"></div>
+
         <aside class="right-dock" id="graph-pane">
           <div class="pane-header">
             <div class="pane-title-group">
@@ -512,7 +648,7 @@
               <input type="search" id="graph-search-input" placeholder="Find node in graph…" aria-label="Find node" autocomplete="off" spellcheck="false" />
               <div class="graph-controls">
                 <button class="ctrl-btn" id="graph-zoom-in" title="Zoom In">+</button>
-                <button class="ctrl-btn" id="graph-zoom-out" title="Zoom Out">−</button>
+                <button class="ctrl-btn" id="graph-zoom-out" title="Zoom Out">-</button>
                 <button class="ctrl-btn" id="graph-reset" title="Reset View"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 2v6h6"></path><path d="M3.5 13a9 9 0 1 0 2.6-6.4L3 8"></path></svg></button>
               </div>
             </div>
@@ -554,10 +690,6 @@
             </div>
           </div>
         </aside>
-
-        <!-- Resizable Splitter Handle -->
-
-        <!-- Central Workspace -->
       </div>
     </div>
 
@@ -589,13 +721,13 @@
       </div>
     </div>
 
-    <!-- Modal: Settings & Orchestration Configuration (Obsidian Style) -->
+    <!-- Modal: Settings & Configuration -->
     <div class="modal-backdrop" id="settings-modal" hidden>
       <div class="modal-card settings-modal-card">
         <div class="modal-header">
-          <div style="display: flex; align-items: center; gap: 8px;">
+          <div class="modal-titulo">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-            <h3>Settings — Delegation Core Configuration</h3>
+            <h3>Settings · Delegation Core Configuration</h3>
           </div>
           <button class="modal-close" id="settings-close-btn">&times;</button>
         </div>
@@ -636,7 +768,7 @@
                     <span class="mode-title">HYBRID</span>
                     <span class="count">Smart Route</span>
                   </div>
-                  <p class="mode-desc">Light interactive work goes to Claude; heavy/bulk background jobs run on local LLM.</p>
+                  <p class="mode-desc">Light interactive work goes to the calling agent; heavy background jobs run on the local LLM.</p>
                 </div>
               </div>
 
@@ -744,55 +876,77 @@
             <!-- Section 4: Vault & Storage -->
             <div class="settings-sec" id="sec-vault">
               <h4>Vault & Storage Settings</h4>
-              <p class="settings-desc">Obsidian vault path and configured note category folders.</p>
+              <p class="settings-desc">Markdown vault path and configured note category folders.</p>
 
               <div class="form-group">
-                <label for="cfg-vault-path">Obsidian Vault Path</label>
+                <label for="cfg-vault-path">Vault Path</label>
                 <input type="text" id="cfg-vault-path" readonly />
               </div>
 
               <div class="form-group">
                 <label>Configured Vault Folders</label>
-                <div id="cfg-vault-folders-chips" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;"></div>
+                <div id="cfg-vault-folders-chips" class="chips-pastas"></div>
               </div>
             </div>
           </div>
         </div>
 
         <div class="modal-footer">
-          <span id="settings-toast" style="font-size: 12px; color: var(--accent-emerald); margin-right: auto;" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg> Settings saved & applied</span>
+          <span id="settings-toast" class="aviso-salvo" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg> Settings saved & applied</span>
           <button type="button" class="btn-secondary" id="settings-cancel-btn">Cancel</button>
           <button type="button" class="btn-primary" id="settings-save-btn">Save Settings</button>
         </div>
       </div>
     </div>
 
-    <!-- Obsidian Telemetry Status Bar -->
+    <!-- Bottom Telemetry Status Bar -->
     <footer class="statusbar">
       <div class="statusbar-item" id="sb-vault">
         <span class="sb-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg></span>
         <span class="sb-label">Vault:</span>
-        <span class="sb-val" id="sb-vault-val">Claude Vault</span>
+        <span class="sb-val" id="sb-vault-val">--</span>
       </div>
       <div class="statusbar-item" id="sb-notes">
         <span class="sb-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg></span>
-        <span class="sb-val" id="sb-notes-val">159 notes</span>
+        <span class="sb-val" id="sb-notes-val">-- notes</span>
       </div>
       <div class="statusbar-item" id="sb-model">
         <span class="sb-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line></svg></span>
         <span class="sb-label">Model:</span>
-        <span class="sb-val" id="sb-model-val">BAAI/bge-m3</span>
+        <span class="sb-val" id="sb-model-val">--</span>
       </div>
       <div class="statusbar-item" id="sb-engine">
         <span class="sb-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg></span>
         <span class="sb-label">Engine:</span>
-        <span class="sb-val" id="sb-engine-val">agent</span>
+        <span class="sb-val" id="sb-engine-val">--</span>
       </div>
       <div class="statusbar-spacer"></div>
       <div class="statusbar-item" id="sb-status">
-        <span class="sb-indicator online"></span>
+        <span class="sb-indicator online" id="sb-status-dot"></span>
         <span class="sb-val" id="sb-status-val">Online</span>
       </div>
     </footer>
+
+    <!-- First Open Setup Screen (primeira_abertura.py) -->
+    <section class="primeira-abertura" id="primeira-abertura" hidden aria-labelledby="primeira-abertura-titulo">
+      <div class="primeira-abertura-caixa">
+        <div class="primeira-abertura-marca">
+          <img src="grimstone/lapide-preta-contorno-estrela.svg" alt="" width="34" height="30" draggable="false" />
+          <span class="brand-name">Delegation Core</span>
+          <span class="brand-badge">Office</span>
+        </div>
+        <h2 class="pane-section-header" id="primeira-abertura-titulo">First open</h2>
+        <p>This computer has no Delegation Core instance yet. Choose the folder for your notes vault: a folder of
+          markdown notes (an Obsidian vault works). If it does not exist it is created, with the standard folders.</p>
+        <p class="muted">The instance starts in agent mode: the calling agent handles synthesis and nothing large is downloaded
+          now. The search model downloads on the first start. A local model can be chosen later in Settings.</p>
+        <label class="primeira-abertura-rotulo" for="primeira-abertura-pasta">Vault folder</label>
+        <div class="primeira-abertura-linha">
+          <input type="text" id="primeira-abertura-pasta" spellcheck="false" autocomplete="off" />
+          <button type="button" class="btn-primary" id="primeira-abertura-usar">Use this folder</button>
+        </div>
+        <p class="primeira-abertura-saida" id="primeira-abertura-saida" aria-live="polite"></p>
+      </div>
+    </section>
   </body>
 </html>

@@ -629,8 +629,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(get_cores_bridge().get_hardware_metrics())
         elif parsed.path == "/api/cores/selfhosted":
             from .cores.unified_facade import get_cores_bridge
+            bridge = get_cores_bridge()
             cat = (query.get("category") or [None])[0] or None
-            self._send_json(get_cores_bridge().list_homelab_services(domain=cat))
+            items = bridge.list_homelab_services(domain=cat)
+            self._send_json({"count": len(items), "domains": bridge.self_hosted.list_domains(), "services": items})
         else:
             self._send_json({"error": f"not found: {parsed.path}"}, status=404)
 
