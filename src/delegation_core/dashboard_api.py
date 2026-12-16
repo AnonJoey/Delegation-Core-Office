@@ -205,8 +205,9 @@ def _build_vault_graph(cfg, include_generated: bool = False,
     from .vault import VaultManager
 
     vault = cfg.vault
-    notes: dict[str, dict] = {}   # lowercase stem -> {id, title, folder, path}
+    notes: dict[str, dict] = {}   # lowercase stem -> {id, title, folder, path, mtime}
     contents: dict[str, str] = {}  # lowercase stem -> raw content (for link extraction)
+    path_to_key: dict[str, str] = {}  # lowercase relative path (with/without .md) -> stem key
     generated_skipped = 0
 
     for folder in cfg.vault_folders:
@@ -214,43 +215,85 @@ def _build_vault_graph(cfg, include_generated: bool = False,
         if not folder_path.exists():
             continue
         for f in folder_path.rglob("*.md"):
+            rel = f.relative_to(vault).as_posix()
+            if not include_generated and VaultManager.classify_path(rel)[0] == "generated":
+                generated_skipped += 1
+                continue
             try:
                 content = f.read_text(encoding="utf-8")
             except OSError:
                 continue
             title = _titulo_da_nota(content, f.stem)
-            rel = f.relative_to(vault).as_posix()
-            if not include_generated and VaultManager.classify_path(rel)[0] == "generated":
-                generated_skipped += 1
-                continue
             key = f.stem.lower()
             notes[key] = {"id": key, "title": title, "folder": folder, "path": rel,
                           "mtime": f.stat().st_mtime}
             contents[key] = content
+            rel_low = rel.lower()
+            path_to_key[rel_low] = key
+            if rel_low.endswith(".md"):
+                path_to_key[rel_low[:-3]] = key
 
-    total_nodes = len(notes)
-    if total_nodes > max_nodes:
-        # Keep the newest — an over-cap vault is one where recent work matters
-        # more than a note filed months ago. Edges are built after the cut so
-        # no edge can point at a node the client never received.
-        keep = sorted(notes.items(), key=lambda kv: kv[1]["mtime"], reverse=True)[:max_nodes]
-        notes = dict(keep)
-        contents = {k: contents[k] for k in notes}
-    for node in notes.values():
-        node.pop("mtime", None)
+    def _resolve_target(raw_target: str) -> str | None:
+        raw = raw_target.strip().lower()
+        if raw.endswith(".md"):
+            raw = raw[:-3]
+        if raw in notes:
+            return raw
+        if raw in path_to_key:
+            return path_to_key[raw]
+        tail = raw.rsplit("/", 1)[-1]
+        if tail in notes:
+            return tail
+        return None
 
-    edges = []
-    seen_edges = set()
+    all_edges: list[tuple[str, str]] = []
+    seen_edges: set[tuple[str, str]] = set()
+    degree: dict[str, int] = {}
     for key, content in contents.items():
         for target in existing_targets(content):
-            target_key = target.strip().lower()
-            if target_key == key or target_key not in notes:
-                continue  # skip self-links and dangling links (not built this pass)
+            target_key = _resolve_target(target)
+            if not target_key or target_key == key:
+                continue  # skip self-links and dangling links
             edge = (key, target_key)
             if edge in seen_edges:
                 continue
             seen_edges.add(edge)
-            edges.append({"source": key, "target": target_key})
+            all_edges.append(edge)
+            degree[key] = degree.get(key, 0) + 1
+            degree[target_key] = degree.get(target_key, 0) + 1
+
+    total_nodes = len(notes)
+    if total_nodes > max_nodes:
+        # Preserve top-degree hub notes alongside the newest connected notes so
+        # recent notes keep their links to foundational MOCs/decisions instead
+        # of losing most edges to blind mtime-only truncation.
+        hub_quota = min(max_nodes // 4, len(notes))
+        hub_keys = [
+            k for k, _ in sorted(
+                notes.items(),
+                key=lambda kv: (degree.get(kv[0], 0), kv[1]["mtime"]),
+                reverse=True,
+            )[:hub_quota]
+            if degree.get(k, 0) > 0
+        ]
+        kept = set(hub_keys)
+        rest_quota = max_nodes - len(kept)
+        if rest_quota > 0:
+            rest_keys = [
+                k for k, _ in sorted(
+                    ((k, v) for k, v in notes.items() if k not in kept),
+                    key=lambda kv: (degree.get(kv[0], 0) > 0, kv[1]["mtime"]),
+                    reverse=True,
+                )[:rest_quota]
+            ]
+            kept.update(rest_keys)
+        notes = {k: notes[k] for k in kept}
+        all_edges = [e for e in all_edges if e[0] in kept and e[1] in kept]
+
+    for node in notes.values():
+        node.pop("mtime", None)
+
+    edges = [{"source": src, "target": dst} for src, dst in all_edges]
 
     return {
         "nodes": list(notes.values()),

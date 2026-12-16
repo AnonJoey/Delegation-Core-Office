@@ -1513,14 +1513,30 @@ class ForceGraph {
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-width / 2, -height / 2);
 
-    ctx.strokeStyle = cssVar("--linha", "#232323");
+    ctx.strokeStyle = cssVar("--sumido", "#5c5c5c");
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (const e of this.edges) {
+      if (this.hoveredNode && (e.source === this.hoveredNode || e.target === this.hoveredNode)) {
+        continue;
+      }
       ctx.moveTo(e.source.x, e.source.y);
       ctx.lineTo(e.target.x, e.target.y);
     }
     ctx.stroke();
+
+    if (this.hoveredNode) {
+      ctx.strokeStyle = cssVar("--laranja", "#e86828");
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (const e of this.edges) {
+        if (e.source === this.hoveredNode || e.target === this.hoveredNode) {
+          ctx.moveTo(e.source.x, e.source.y);
+          ctx.lineTo(e.target.x, e.target.y);
+        }
+      }
+      ctx.stroke();
+    }
 
     const palette = [
       cssVar("--graph-1", PALETA_DO_GRAFO[0]),
@@ -1531,11 +1547,20 @@ class ForceGraph {
       cssVar("--graph-6", PALETA_DO_GRAFO[5]),
       cssVar("--graph-other", PALETA_DO_GRAFO[6]),
     ];
+    if (!this._deg) {
+      this._deg = new Map();
+      for (const e of this.edges) {
+        this._deg.set(e.source, (this._deg.get(e.source) || 0) + 1);
+        this._deg.set(e.target, (this._deg.get(e.target) || 0) + 1);
+      }
+    }
     for (const n of this.nodes) {
       const slot = this.folderIndex[n.folder] ?? 6;
       ctx.fillStyle = palette[slot % palette.length];
+      const deg = this._deg.get(n) || 0;
+      const baseR = Math.min(7.5, 3.5 + Math.sqrt(deg) * 0.65);
       ctx.beginPath();
-      ctx.arc(n.x, n.y, n === this.hoveredNode ? 7 : 4, 0, Math.PI * 2);
+      ctx.arc(n.x, n.y, n === this.hoveredNode ? Math.max(7, baseR + 2) : baseR, 0, Math.PI * 2);
       ctx.fill();
     }
 
