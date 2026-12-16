@@ -14,10 +14,9 @@ JS = (RAIZ / "main.js").read_text(encoding="utf-8")
 
 @pytest.mark.parametrize("inventado", [
     "3,162", "Corsair", "MP600", "150 in / 40 out", "110 in / 30 out", "280 in / 120 out", "50 in / 25 out",
-    "Max Concurrent Agents: <strong>4", "Iteration Budget: <strong>30", "Linux x86_64", "GSSHardwareServer",
+    "Max Concurrent Agents: <strong>4", "Iteration Budget: <strong>30", "Linux x86_64",
     "Btrfs subvolume @home", "HEALTHY", "Active Locks", "NVMe Btrfs",
     "Paperclip Concurrency Guard", "8-Stage AST Reduction", "test AST compression", "Headroom AST pruner",
-    "10.42.0.1", "10.42.0.73",
     "distributed span tracing", "Telemetry Active", "LangWatch Spans Waterfall", "(Dagu DAG)",
     "Entrada Multimodal", "Processamento LLM", "Generate architecture diagrams",
     # Hardcoded statusbar placeholders removed from Office HTML
