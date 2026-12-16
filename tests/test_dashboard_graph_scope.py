@@ -104,3 +104,47 @@ def test_client_disconnect_is_not_logged_as_a_failure(server, caplog, monkeypatc
 
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert any("client disconnected" in r.message for r in caplog.records)
+
+
+def test_folder_prefixed_wikilinks_resolve(tmp_path):
+    """[[Reference/moc-hub]] and [[Reference/moc-hub.md]] must resolve to moc-hub."""
+    vault = tmp_path / "vault"
+    (vault / "Reference").mkdir(parents=True)
+    (vault / "Projects").mkdir(parents=True)
+    (vault / "Reference" / "moc-hub.md").write_text("# MOC Hub\n", encoding="utf-8")
+    (vault / "Projects" / "proj-a.md").write_text(
+        "# Proj A\nSee [[Reference/moc-hub]] and [[Reference/moc-hub.md]].\n",
+        encoding="utf-8",
+    )
+    cfg = Config(vault_path=str(vault), vault_folders=["Reference", "Projects"])
+    graph = dashboard_api._build_vault_graph(cfg, max_nodes=100)
+    assert len(graph["nodes"]) == 2
+    assert graph["edges"] == [{"source": "proj-a", "target": "moc-hub"}]
+
+
+def test_truncation_preserves_older_hub_over_isolated_newest(tmp_path):
+    """Older hub notes linked by recent notes survive max_nodes truncation."""
+    import os
+
+    vault = tmp_path / "vault"
+    (vault / "Projects").mkdir(parents=True)
+    hub = vault / "Projects" / "hub.md"
+    hub.write_text("# Hub\n", encoding="utf-8")
+    os.utime(hub, (1000, 1000))  # oldest file
+
+    for idx in range(3):
+        p = vault / "Projects" / f"recent-{idx}.md"
+        p.write_text("# Recent\nLinks to [[hub]].\n", encoding="utf-8")
+        os.utime(p, (2000 + idx, 2000 + idx))
+
+    for idx in range(4):
+        p = vault / "Projects" / f"isolated-{idx}.md"
+        p.write_text("# Isolated\nNo links.\n", encoding="utf-8")
+        os.utime(p, (3000 + idx, 3000 + idx))  # newest files, zero links
+
+    cfg = Config(vault_path=str(vault), vault_folders=["Projects"])
+    graph = dashboard_api._build_vault_graph(cfg, max_nodes=4)
+    ids = {n["id"] for n in graph["nodes"]}
+    assert "hub" in ids
+    assert len(graph["edges"]) == 3
+
