@@ -97,7 +97,7 @@ def test_o_reordenador_le_o_trecho_que_casou_e_nao_so_o_comeco(cfg, monkeypatch)
     """Uma transcricao longa: o assunto esta no meio, longe do que o reordenador lia."""
     enchimento = "conversa sem relacao com a pergunta. " * 200
     (cfg.vault / "Fixes" / "longa.md").write_text(
-        f"---\ntitle: Longa\n---\n{enchimento}livros de estratégia, alvo alvo alvo. {enchimento}")
+        f"---\ntitle: Longa\n---\n{enchimento}livros de estratégia, alvo alvo alvo. {enchimento}", encoding="utf-8")
     d = Dublê()
     d.max_caracteres = 1000
     monkeypatch.setattr(busca_hibrida, "reordenador", lambda c: d)
