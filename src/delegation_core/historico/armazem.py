@@ -251,6 +251,17 @@ class Historico:
         return [{"caminho": c, "versoes": n, "ultima": u, "origens": (o or "").split(","), "primeira": p}
                 for c, n, u, o, p in linhas]
 
+    def registros_desde(self, desde: float) -> tuple[float | None, list[tuple[float, str, bool]]]:
+        """Return (first_version_ts, [(ts, origin, is_first_version_of_note)]) since `desde`."""
+        with self._trava:
+            primeiro = self._con.execute("SELECT min(registrado_em) FROM versoes").fetchone()[0]
+            linhas = self._con.execute(
+                "SELECT v.registrado_em, v.origem, "
+                "v.id = (SELECT min(w.id) FROM versoes w WHERE w.caminho = v.caminho) "
+                "FROM versoes v WHERE v.registrado_em >= ? ORDER BY v.id", (float(desde),),
+            ).fetchall()
+        return primeiro, [(q, o or "", bool(e)) for q, o, e in linhas]
+
     # ── manutencao ─────────────────────────────────────────────────────────
 
     def podar(self, manter_por_nota: int = 50) -> dict:

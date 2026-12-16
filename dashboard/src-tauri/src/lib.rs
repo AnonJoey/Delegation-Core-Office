@@ -2,8 +2,19 @@
 //
 // Finds the JSON API the frontend talks to. Since v0.11 the delegation-core
 // daemon serves that API itself (see daemon_dashboard_port below), because it
-// already holds the VaultManager the API needs; this app only spawns its own
-// copy when no daemon answers.
+// already holds the VaultManager the API needs.
+//
+// Since 15/12/2026 the app is the instance when no daemon answers: it starts
+// the whole daemon (`python -m delegation_core run`: MCP, schedule, services
+// and this API in one process) as its child, and stops it when the window
+// closes. The daemon is told who started it (DELEGATION_CORE_DONO=app) and to
+// exit if this process dies without closing the window
+// (DELEGATION_CORE_PAI_PID, watched in instancia.py). A daemon that was
+// already running (a service, a terminal) is only used, never stopped.
+//
+// When the daemon cannot come up (its panel port is off or taken by something
+// else, it exits, or it does not answer in time), the app falls back to the
+// older, smaller process below, which serves only this API.
 //
 // That fallback spawns delegation-core's own dashboard_api.py (a small stdlib
 // http.server JSON API, see src/delegation_core/dashboard_api.py) as a child
@@ -31,6 +42,10 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 struct SidecarState {
     port: u16,
+    /// Who owns the process behind `port`: "external" (a daemon this app found
+    /// running), "app" (the daemon this app started) or "app-panel-only" (the
+    /// API-only fallback this app started). The Instance screen shows it.
+    owner: &'static str,
     /// Bearer token the API demands. Read from config.json, never baked in: the
     /// daemon or the sidecar generates it on first start.
     token: String,
@@ -55,6 +70,12 @@ fn read_server_token() -> String {
 }
 
 fn venv_python() -> Result<PathBuf, SidecarError> {
+    if let Ok(py) = std::env::var("DELEGATION_CORE_PYTHON") {
+        let p = PathBuf::from(py);
+        if p.exists() {
+            return Ok(p);
+        }
+    }
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .map_err(|_| SidecarError::NoHomeDir)?;
@@ -84,15 +105,56 @@ fn venv_python() -> Result<PathBuf, SidecarError> {
 /// point is to identify the service, and something else holding the port would
 /// pass a connect check and then fail every request the dashboard makes.
 fn daemon_dashboard_port() -> Option<u16> {
+    if let Ok(env_port) = std::env::var("DELEGATION_CORE_DASHBOARD_PORT") {
+        if let Ok(p) = env_port.parse::<u16>() {
+            if p > 0 {
+                return Some(p);
+            }
+        }
+    }
+
+    let port = config_dashboard_port()?;
+
+    // The API rejects every request without the bearer token, so a daemon we
+    // hold no token for cannot be used: fall back to the sidecar, which mints
+    // one, instead of treating a 401 as "answering" and showing empty panels.
+    let token = read_server_token();
+    if token.is_empty() {
+        return None;
+    }
+
+    if daemon_answers(port, &token) {
+        Some(port)
+    } else {
+        None
+    }
+}
+
+/// `dashboard_port` from config.json: None when the file is missing or the
+/// panel is off (0).
+fn config_dashboard_port() -> Option<u16> {
+    config_dashboard_port_at(&config_json_path()?).ok()
+}
+
+fn config_json_path() -> Option<PathBuf> {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .ok()?;
     let mut cfg_path = PathBuf::from(home);
     cfg_path.push(".delegation_core");
     cfg_path.push("config.json");
+    Some(cfg_path)
+}
 
-    let raw = std::fs::read_to_string(&cfg_path).ok()?;
-    let cfg: serde_json::Value = serde_json::from_str(&raw).ok()?;
+/// The same reading, from a given file, saying why there is no port: NoConfig
+/// when the file is missing (it used to come out as PanelOff, whose message
+/// blames dashboard_port), PanelOff when the port is 0 or the file is unreadable.
+fn config_dashboard_port_at(cfg_path: &std::path::Path) -> Result<u16, SidecarError> {
+    if !cfg_path.exists() {
+        return Err(SidecarError::NoConfig);
+    }
+    let raw = std::fs::read_to_string(cfg_path).map_err(|_| SidecarError::PanelOff)?;
+    let cfg: serde_json::Value = serde_json::from_str(&raw).map_err(|_| SidecarError::PanelOff)?;
     // Absent means a config written before this existed, which the Python side
     // reads as its own default rather than as "off". 0 is the explicit "off".
     let port = cfg
@@ -100,23 +162,20 @@ fn daemon_dashboard_port() -> Option<u16> {
         .and_then(|v| v.as_u64())
         .unwrap_or(8788);
     if port == 0 || port > u16::MAX as u64 {
-        return None;
+        return Err(SidecarError::PanelOff);
     }
-    let port = port as u16;
+    Ok(port as u16)
+}
 
-    // The API rejects every request without the bearer token, so a daemon we
-    // hold no token for cannot be used: fall back to the sidecar, which mints
-    // one, instead of treating a 401 as "answering" and showing empty panels.
-    let token = cfg.get("server_token").and_then(|v| v.as_str()).unwrap_or("");
-    if token.is_empty() {
-        return None;
-    }
-
-    if daemon_answers(port, token) {
-        Some(port)
-    } else {
-        None
-    }
+/// Something accepts connections on the port (it did not answer as the
+/// daemon, or daemon_dashboard_port would have found it).
+fn port_in_use(port: u16) -> bool {
+    use std::net::{SocketAddr, TcpStream};
+    TcpStream::connect_timeout(
+        &SocketAddr::from(([127, 0, 0, 1], port)),
+        Duration::from_millis(300),
+    )
+    .is_ok()
 }
 
 fn daemon_answers(port: u16, token: &str) -> bool {
@@ -186,6 +245,18 @@ enum SidecarError {
     ReadFailed(std::io::Error),
     PortUnparseable(String),
     StartupTimeout,
+    /// The daemon this app started exited before its panel answered.
+    DaemonExited(Option<i32>),
+    /// dashboard_port is 0: the daemon would serve no panel, so starting it
+    /// would not give this window an API.
+    PanelOff,
+    /// No config.json yet: the first open on this computer. The panel-only
+    /// process serves the first-open screen (primeira_abertura.py).
+    NoConfig,
+    /// DELEGATION_CORE_APP_PANEL_ONLY asked for the panel-only process.
+    PanelOnlyRequested,
+    /// Something that is not the daemon holds the panel port.
+    PortTaken(u16),
 }
 
 impl SidecarError {
@@ -227,6 +298,24 @@ impl SidecarError {
                  delegation-core installer.",
                 SIDECAR_STARTUP_TIMEOUT.as_secs()
             ),
+            SidecarError::DaemonExited(code) => format!(
+                "The delegation-core daemon stopped while starting (exit code {}). \
+                 Its log is in ~/.delegation_core.",
+                code.map_or_else(|| "none".to_string(), |c| c.to_string())
+            ),
+            SidecarError::PanelOff => "dashboard_port is 0 in config.json, so the daemon \
+                 would serve no panel."
+                .to_string(),
+            SidecarError::NoConfig => "There is no config.json yet (first open on this \
+                 computer): the panel opens on the first-open screen."
+                .to_string(),
+            SidecarError::PanelOnlyRequested => "DELEGATION_CORE_APP_PANEL_ONLY is set, so \
+                 this app starts only the panel process."
+                .to_string(),
+            SidecarError::PortTaken(port) => format!(
+                "Port {port} (dashboard_port) is held by a program that is not \
+                 the delegation-core daemon."
+            ),
         }
     }
 
@@ -243,7 +332,14 @@ impl SidecarError {
                 "sidecar error: no port line on stdout within {}s (BGE/ChromaDB init wedged?)",
                 SIDECAR_STARTUP_TIMEOUT.as_secs()
             ),
-            SidecarError::NoHomeDir | SidecarError::VenvMissing(_) | SidecarError::SpawnFailed(_) => {} // already in user_message()
+            SidecarError::NoHomeDir
+            | SidecarError::VenvMissing(_)
+            | SidecarError::SpawnFailed(_)
+            | SidecarError::DaemonExited(_)
+            | SidecarError::PanelOff
+            | SidecarError::NoConfig
+            | SidecarError::PanelOnlyRequested
+            | SidecarError::PortTaken(_) => {} // already in user_message()
         }
     }
 }
@@ -294,6 +390,118 @@ fn spawn_dashboard_api() -> Result<(u16, Child), SidecarError> {
     }
 }
 
+/// Bounds a daemon start that never answers. A test daemon started by
+/// spawn_daemon() on this project's PC answered in about 4 s (15/12/2026:
+/// throwaway HOME from the test-drive, empty vault); a real
+/// vault on a cold disk takes longer, and this only stops a wedged start from
+/// leaving the app with no window forever.
+const DAEMON_STARTUP_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// DELEGATION_CORE_APP_PANEL_ONLY counts when set to something other than
+/// empty, 0, false, no or off: before 15/12/2026 any value counted, 0 included.
+fn panel_only_requested(value: Option<&std::ffi::OsStr>) -> bool {
+    match value.and_then(|v| v.to_str()) {
+        None => value.is_some(),
+        Some(v) => !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "false" | "no" | "off"),
+    }
+}
+
+/// Starts the whole daemon as this app's child and waits for its panel API.
+fn spawn_daemon() -> Result<(u16, Child), SidecarError> {
+    let python = venv_python()?;
+    if !python.exists() {
+        return Err(SidecarError::VenvMissing(python));
+    }
+    let port = config_dashboard_port_at(&config_json_path().ok_or(SidecarError::NoHomeDir)?)?;
+    if port_in_use(port) {
+        return Err(SidecarError::PortTaken(port));
+    }
+    let mut command = Command::new(&python);
+    command
+        .args(["-m", "delegation_core", "run"])
+        .env("DELEGATION_CORE_DONO", "app")
+        .env("DELEGATION_CORE_PAI_PID", std::process::id().to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit());
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let mut child = command.spawn().map_err(SidecarError::SpawnFailed)?;
+    match wait_for_daemon(&mut child, port, DAEMON_STARTUP_TIMEOUT, read_server_token) {
+        Ok(()) => Ok((port, child)),
+        Err(e) => {
+            stop_child(&mut child);
+            Err(e)
+        }
+    }
+}
+
+/// Polls until the daemon's panel answers with the token from config.json
+/// (the daemon writes it on its first start, so it is read on every round).
+/// A child that exits ends the wait at once instead of at the timeout.
+fn wait_for_daemon(
+    child: &mut Child,
+    port: u16,
+    timeout: Duration,
+    read_token: impl Fn() -> String,
+) -> Result<(), SidecarError> {
+    let start = std::time::Instant::now();
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(SidecarError::DaemonExited(status.code()));
+        }
+        let token = read_token();
+        if !token.is_empty() && daemon_answers(port, &token) {
+            return Ok(());
+        }
+        if start.elapsed() >= timeout {
+            return Err(SidecarError::StartupTimeout);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// How long a stopping daemon gets to close its ports and files before SIGKILL.
+#[cfg(unix)]
+const STOP_GRACE: Duration = Duration::from_secs(10);
+
+#[cfg(all(test, unix))]
+thread_local! {
+    // SIGTERMs stop_child sent on this thread (each test runs on its own).
+    static SIGTERMS_SENT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// SIGTERM first on Unix, so the daemon shuts down as under `systemctl stop`;
+/// SIGKILL after STOP_GRACE. Windows has no SIGTERM: TerminateProcess, as before.
+/// Always reaps, or the child stays a zombie for as long as this process lives.
+fn stop_child(child: &mut Child) {
+    // A child try_wait() already reaped (it exited during wait_for_daemon, for
+    // one) gets no signal: its pid may belong to another process by now. Found
+    // by review on 15/12/2026; std's Child::kill() makes the same check.
+    if let Ok(Some(_)) = child.try_wait() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        #[cfg(test)]
+        SIGTERMS_SENT.with(|c| c.set(c.get() + 1));
+        // SAFETY: kill(2) on a pid this process spawned and has not reaped yet
+        // (checked just above), so the pid cannot have been reused.
+        unsafe {
+            libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
+        }
+        let start = std::time::Instant::now();
+        while start.elapsed() < STOP_GRACE {
+            if let Ok(Some(_)) = child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Reads the "dashboard_api listening on http://127.0.0.1:<port>" line, but
 /// bounded: read_line() has no timeout of its own, so a sidecar that wedges
 /// during BGE/ChromaDB init would otherwise hang this (pre-window) startup
@@ -330,6 +538,11 @@ fn get_api_port(state: State<SidecarState>) -> u16 {
 #[tauri::command]
 fn get_api_token(state: State<SidecarState>) -> String {
     state.token.clone()
+}
+
+#[tauri::command]
+fn get_instance_owner(state: State<SidecarState>) -> String {
+    state.owner.to_string()
 }
 
 #[tauri::command]
@@ -377,6 +590,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_api_port,
             get_api_token,
+            get_instance_owner,
             minimize_window,
             toggle_maximize_window,
             close_window
@@ -387,10 +601,34 @@ pub fn run() {
             if let Some(port) = daemon_dashboard_port() {
                 app.manage(SidecarState {
                     port,
+                    owner: "external",
                     token: read_server_token(),
                     child: Mutex::new(None),
                 });
                 return Ok(());
+            }
+            // No daemon: this app becomes the instance. DELEGATION_CORE_APP_PANEL_ONLY
+            // keeps the older behaviour (the API-only process) for a machine that
+            // must not run a second MCP server.
+            let daemon = if panel_only_requested(std::env::var_os("DELEGATION_CORE_APP_PANEL_ONLY").as_deref()) {
+                Err(SidecarError::PanelOnlyRequested)
+            } else {
+                spawn_daemon()
+            };
+            match daemon {
+                Ok((port, child)) => {
+                    app.manage(SidecarState {
+                        port,
+                        owner: "app",
+                        token: read_server_token(),
+                        child: Mutex::new(Some(child)),
+                    });
+                    return Ok(());
+                }
+                Err(e) => {
+                    eprintln!("daemon not started, falling back to the panel-only process: {}", e.user_message());
+                    e.log_details();
+                }
             }
             match spawn_dashboard_api() {
                 Ok((port, child)) => {
@@ -398,6 +636,7 @@ pub fn run() {
                     // on first start, and prints its port only once that is done.
                     app.manage(SidecarState {
                         port,
+                        owner: "app-panel-only",
                         token: read_server_token(),
                         child: Mutex::new(Some(child)),
                     });
@@ -424,12 +663,9 @@ pub fn run() {
                 let state = window.state::<SidecarState>();
                 let taken = state.child.lock().unwrap().take();
                 if let Some(mut child) = taken {
-                    let _ = child.kill();
-                    // Reap, don't just signal — an unreaped child is a zombie
-                    // for as long as this process lives, which matters in dev
-                    // (webview reloads / multi-window churn), and wait() after
-                    // SIGKILL returns promptly.
-                    let _ = child.wait();
+                    // The daemon or the API-only process this app started;
+                    // a daemon found running is never in `child`.
+                    stop_child(&mut child);
                 }
             }
         })
@@ -511,6 +747,193 @@ mod tests {
         });
         assert!(daemon_answers(port, "s3cret"));
         assert!(server.join().unwrap());
+    }
+
+    #[cfg(unix)]
+    fn sleeper() -> Child {
+        Command::new("sleep").arg("30").spawn().unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wait_for_daemon_returns_at_once_when_the_child_exits() {
+        let mut child = Command::new("sh").args(["-c", "exit 3"]).spawn().unwrap();
+        let start = std::time::Instant::now();
+        let r = wait_for_daemon(&mut child, 1, Duration::from_secs(30), || "t".to_string());
+        assert!(matches!(r, Err(SidecarError::DaemonExited(Some(3)))));
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    /// The port stays bound for the whole test: a port released here was taken
+    /// by another test's listener in 3 of 10 parallel runs (15/12/2026), so a
+    /// "free" port is not something a parallel test can count on. A listener
+    /// that never accepts takes the connection into its backlog and never
+    /// answers, which is the wedged start this guards against.
+    #[cfg(unix)]
+    #[test]
+    fn wait_for_daemon_times_out_when_nothing_answers() {
+        let mute = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = mute.local_addr().unwrap().port();
+        let mut child = sleeper();
+        let r = wait_for_daemon(&mut child, port, Duration::from_millis(600), || "t".to_string());
+        assert!(matches!(r, Err(SidecarError::StartupTimeout)));
+        stop_child(&mut child);
+    }
+
+    /// The token appears in config.json only after the daemon's first start:
+    /// the wait keeps reading it, and a panel answering with it ends the wait.
+    #[cfg(unix)]
+    #[test]
+    fn wait_for_daemon_reads_the_token_again_until_the_panel_answers() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut req = [0u8; 1024];
+            let n = conn.read(&mut req).unwrap();
+            let ok = String::from_utf8_lossy(&req[..n]).contains("Authorization: Bearer novo\r\n");
+            conn.write_all(if ok { b"HTTP/1.0 200 OK\r\n\r\n{}" } else { b"HTTP/1.0 401 No\r\n\r\n" }).unwrap();
+        });
+        let calls = std::cell::Cell::new(0);
+        let mut child = sleeper();
+        let r = wait_for_daemon(&mut child, port, Duration::from_secs(10), || {
+            calls.set(calls.get() + 1);
+            if calls.get() < 3 { String::new() } else { "novo".to_string() }
+        });
+        assert!(r.is_ok());
+        assert!(calls.get() >= 3);
+        server.join().unwrap();
+        stop_child(&mut child);
+    }
+
+    /// SIGTERM first: a child that exits on it is reaped well before STOP_GRACE.
+    #[cfg(unix)]
+    #[test]
+    fn stop_child_terminates_and_reaps() {
+        let mut child = sleeper();
+        let start = std::time::Instant::now();
+        stop_child(&mut child);
+        assert!(start.elapsed() < Duration::from_secs(3));
+        assert!(child.try_wait().unwrap().is_some());
+    }
+
+    /// A child already reaped gets no signal: its pid may have been reused.
+    #[cfg(unix)]
+    #[test]
+    fn stop_child_does_not_signal_a_child_already_reaped() {
+        let mut child = Command::new("true").spawn().unwrap();
+        child.wait().unwrap();
+        SIGTERMS_SENT.with(|c| c.set(0));
+        stop_child(&mut child);
+        assert_eq!(SIGTERMS_SENT.with(|c| c.get()), 0);
+        let mut live = sleeper();
+        stop_child(&mut live);
+        assert_eq!(SIGTERMS_SENT.with(|c| c.get()), 1);
+    }
+
+    #[test]
+    fn panel_only_reads_the_value_not_just_its_presence() {
+        use std::ffi::OsStr;
+        assert!(!panel_only_requested(None));
+        for off in ["", "0", "false", "No", " off "] {
+            assert!(!panel_only_requested(Some(OsStr::new(off))), "{off:?}");
+        }
+        for on in ["1", "true", "yes"] {
+            assert!(panel_only_requested(Some(OsStr::new(on))), "{on:?}");
+        }
+    }
+
+    #[test]
+    fn missing_config_is_noconfig_and_port_zero_is_paneloff() {
+        let dir = std::env::temp_dir().join(format!("cfg-port-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = dir.join("config.json");
+        let _ = std::fs::remove_file(&cfg);
+        assert!(matches!(config_dashboard_port_at(&cfg), Err(SidecarError::NoConfig)));
+        std::fs::write(&cfg, r#"{"dashboard_port": 0}"#).unwrap();
+        assert!(matches!(config_dashboard_port_at(&cfg), Err(SidecarError::PanelOff)));
+        std::fs::write(&cfg, r#"{"server_token": "x"}"#).unwrap();
+        assert!(matches!(config_dashboard_port_at(&cfg), Ok(8788)));
+        std::fs::write(&cfg, r#"{"dashboard_port": 9123}"#).unwrap();
+        assert!(matches!(config_dashboard_port_at(&cfg), Ok(9123)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The daemon gets SIGTERM, so its atexit handlers (the services it
+    /// supervises) run: a child that traps it leaves a mark.
+    #[cfg(unix)]
+    #[test]
+    fn stop_child_sends_sigterm_before_any_kill() {
+        let dir = std::env::temp_dir().join(format!("stop-child-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mark = dir.join("term");
+        let _ = std::fs::remove_file(&mark);
+        let script = format!("trap 'echo term > {}; exit 0' TERM; sleep 30 & wait", mark.display());
+        let mut child = Command::new("sh").args(["-c", &script]).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        stop_child(&mut child);
+        assert!(mark.exists(), "the child never saw SIGTERM");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The real path, with a real daemon: spawn_daemon() starts
+    /// `python -m delegation_core run`, waits for its panel, and the daemon says
+    /// through /api/instancia that this process started it. Needs a prepared
+    /// throwaway HOME (delegation_core.test_drive.preparar, dashboard_port set)
+    /// in DC_TEST_APP_HOME and the Python in DELEGATION_CORE_PYTHON, so it is
+    /// ignored by default: `cargo test -- --ignored spawn_daemon_real`.
+    #[test]
+    #[ignore]
+    fn spawn_daemon_real_starts_the_daemon_that_the_app_owns() {
+        let Ok(home) = std::env::var("DC_TEST_APP_HOME") else {
+            panic!("DC_TEST_APP_HOME is not set");
+        };
+        // SAFETY: this ignored test runs alone (it is selected by name), so no
+        // other thread reads the environment while it changes.
+        unsafe {
+            std::env::set_var("HOME", &home);
+            std::env::set_var("USERPROFILE", &home);
+        }
+        assert!(daemon_dashboard_port().is_none(), "a daemon already answers in this HOME");
+        let (port, mut child) = match spawn_daemon() {
+            Ok(v) => v,
+            Err(e) => {
+                e.log_details();
+                panic!("spawn_daemon failed: {}", e.user_message());
+            }
+        };
+        let token = read_server_token();
+        let mut conn = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        conn.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        write!(
+            conn,
+            "GET /api/instancia HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut raw = String::new();
+        conn.read_to_string(&mut raw).unwrap();
+        let body = &raw[raw.find("\r\n\r\n").unwrap() + 4..];
+        let d: serde_json::Value = serde_json::from_str(body).unwrap();
+        eprintln!("instancia: modo={} dono={} ppid={} pid={}", d["modo"], d["dono"], d["ppid"], d["pid"]);
+        assert_eq!(d["modo"], "daemon");
+        assert_eq!(d["dono"], "app");
+        assert_eq!(d["ppid"].as_u64(), Some(std::process::id() as u64));
+        assert_eq!(d["pid"].as_u64(), Some(child.id() as u64));
+        let start = std::time::Instant::now();
+        stop_child(&mut child);
+        eprintln!("stopped in {} ms", start.elapsed().as_millis());
+        assert!(child.try_wait().unwrap().is_some());
+        assert!(!daemon_answers(port, &token), "the panel still answers after the stop");
+    }
+
+    /// Only the positive case: asserting that a just-released port is free
+    /// failed in 3 of 10 parallel runs (another test's bind took it) and in 0
+    /// of 20 runs alone (15/12/2026).
+    #[test]
+    fn port_in_use_sees_a_listener() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(port_in_use(port));
     }
 
     #[test]

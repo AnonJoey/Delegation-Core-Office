@@ -8,6 +8,14 @@ let currentRawMode = false;
 let currentNoteContent = "";
 let isServerActive = true;
 
+// A porta e o token so se sabem depois do main() perguntar ao Tauri (ou ler ?port= e ?token=). Ate 15/12/2026 o
+// setupProcesses() buscava antes disso: o pedido saia para "null/api/processes", voltava 401 e a aba Tasks ficava em
+// "Error loading tasks" com o token certo (medido no painel_e2e contra um daemon do test-drive). Todo pedido espera
+// esta promessa; o main() a resolve com a porta, ou a rejeita quando nao acha a API.
+let _resolverApi, _rejeitarApi;
+const apiPronta = new Promise((resolve, reject) => { _resolverApi = resolve; _rejeitarApi = reject; });
+apiPronta.catch(() => {});
+
 // ── API Helpers ───────────────────────────────────────────────────────────────
 
 // The API rejects every request without the daemon's bearer token.
@@ -15,22 +23,43 @@ function authHeaders(extra = {}) {
   return apiToken ? { ...extra, Authorization: `Bearer ${apiToken}` } : extra;
 }
 
-async function apiGet(path) {
-  const res = await fetch(`${apiBase}${path}`, { headers: authHeaders() });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error || `${path}: HTTP ${res.status}`);
+// Corpo JSON, ou o erro HTTP legivel: um 502 em HTML virava "JSON.parse: unexpected character" na tela.
+async function lerResposta(res, path) {
+  if (res.status === 401) avisarTokenRecusado();
+  let body = null;
+  try { body = await res.json(); } catch { body = null; }
+  if (!res.ok) throw new Error(body?.error || `${path}: HTTP ${res.status}`);
+  if (body === null) throw new Error(`${path}: empty or non-JSON response`);
   return body;
 }
 
+async function apiGet(path) {
+  await apiPronta;
+  const res = await fetch(`${apiBase}${path}`, { headers: authHeaders() });
+  return lerResposta(res, path);
+}
+
 async function apiPost(path, payload) {
+  await apiPronta;
   const res = await fetch(`${apiBase}${path}`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error || `${path}: HTTP ${res.status}`);
-  return body;
+  return lerResposta(res, path);
+}
+
+// Com o token errado todas as abas ficavam vazias sem dizer por que (medido em 15/12/2026 com o painel_e2e e um
+// token trocado: 401 em todo pedido, nenhuma mensagem na tela). Um aviso so, no topo, enquanto durar.
+function avisarTokenRecusado() {
+  if (document.getElementById("aviso-api")) return;
+  const aviso = document.createElement("div");
+  aviso.id = "aviso-api";
+  aviso.className = "aviso-api";
+  aviso.setAttribute("role", "alert");
+  aviso.textContent = "The Delegation Core API refused this window's token (HTTP 401), so the panels stay empty. "
+    + "Restart the app; in a browser, open the panel with ?token=<server_token from config.json>.";
+  document.body.prepend(aviso);
 }
 
 function escapeHtml(value) {
@@ -45,6 +74,17 @@ function paneState(title, hint = "", icon = "") {
     <div class="pane-state-title">${escapeHtml(title)}</div>
     ${hint ? `<div class="pane-state-hint">${escapeHtml(hint)}</div>` : ""}
   </div>`;
+}
+
+// A janela do Tauri aplica style-src 'self' sem 'unsafe-inline' (tauri.conf.json): atributo style no HTML que o
+// innerHTML monta nao vale la. Medida e cor que dependem do dado vao num data-* e esta funcao as aplica pelo CSSOM
+// (el.style.width = ...), que a CSP permite. Chamar logo depois do innerHTML.
+function aplicarEstiloDosDados(raiz) {
+  raiz.querySelectorAll("[data-largura], [data-esquerda], [data-cor]").forEach((el) => {
+    if (el.dataset.largura) el.style.width = el.dataset.largura;
+    if (el.dataset.esquerda) el.style.left = el.dataset.esquerda;
+    if (el.dataset.cor) el.style.background = el.dataset.cor;
+  });
 }
 
 function timeAgo(seconds) {
@@ -95,6 +135,44 @@ function setupWindowControls() {
   }
 }
 
+// ── Grimstone v3 Dark / Light Theme (synced with Observatory) ───────────────────
+
+const THEME_STORAGE_KEY = "dc.observatorio.tema";
+
+function temaAtual() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === "claro" ? "claro" : "escuro";
+  } catch {
+    return "escuro";
+  }
+}
+
+function aplicarTema(tema) {
+  const claro = tema === "claro";
+  if (claro) {
+    document.documentElement.dataset.tema = "claro";
+  } else {
+    delete document.documentElement.dataset.tema;
+  }
+  const btn = document.getElementById("btn-toggle-theme");
+  if (btn) {
+    btn.setAttribute("aria-pressed", claro ? "true" : "false");
+    btn.title = claro ? "Switch to dark theme (Grimstone v3)" : "Switch to light theme (Grimstone v3)";
+  }
+  try { localStorage.setItem(THEME_STORAGE_KEY, claro ? "claro" : "escuro"); } catch { /* ignore */ }
+  const canvas = document.getElementById("graph-canvas");
+  if (canvas?.__graph) canvas.__graph._schedule();
+}
+
+function setupThemeToggle() {
+  aplicarTema(temaAtual());
+  const btn = document.getElementById("btn-toggle-theme");
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    aplicarTema(document.documentElement.dataset.tema === "claro" ? "escuro" : "claro");
+  });
+}
+
 function setupServerControls() {
   const powerBtn = document.getElementById("server-power-btn");
   const restartBtn = document.getElementById("server-restart-btn");
@@ -102,16 +180,22 @@ function setupServerControls() {
   if (powerBtn) {
     powerBtn.addEventListener("click", () => {
       isServerActive = !isServerActive;
+      const sbStatus = document.getElementById("sb-status-val");
+      const sbDot = document.getElementById("sb-status-dot");
       if (isServerActive) {
         powerBtn.classList.add("is-on");
         powerBtn.classList.remove("is-off");
         powerBtn.querySelector(".btn-text").textContent = "Server ON";
+        if (sbStatus) sbStatus.textContent = "Online";
+        if (sbDot) { sbDot.classList.add("online"); sbDot.classList.remove("offline"); }
         refreshStatus();
         refreshClients();
       } else {
         powerBtn.classList.remove("is-on");
         powerBtn.classList.add("is-off");
         powerBtn.querySelector(".btn-text").textContent = "Server OFF";
+        if (sbStatus) sbStatus.textContent = "Paused";
+        if (sbDot) { sbDot.classList.remove("online"); sbDot.classList.add("offline"); }
         document.getElementById("status-fields").innerHTML = `<span class="muted">Server Paused</span>`;
       }
     });
@@ -139,7 +223,7 @@ function setupServerControls() {
   }
 }
 
-// ── System Status & Telemetry (7 Standard Fields) ─────────────────────────────
+// ── System Status & Telemetry ────────────────────────────────────────────────
 
 function dot(ok) {
   return `<span class="dot ${ok ? "ok" : "bad"}"></span>`;
@@ -170,39 +254,49 @@ async function refreshStatus() {
       stat("Binary", `${dot(s.binary_ok)}${s.binary_ok ? "ok" : "missing"}`),
       stat("Model", `${dot(s.model_ok)}${s.model_ok ? "ok" : "missing"}`),
       stat("llama.cpp", `${dot(s.llama_state === "online")}${escapeHtml(s.llama_state)}`),
-      stat("Indexed notes", escapeHtml(s.indexed_notes ?? s.chroma_indexed_notes ?? "—")),
-      stat("Engine mode", escapeHtml(s.engine_mode)),
-      stat("Synthesis", s.synthesis_enabled ? "on" : "off"),
+      stat("Notes", escapeHtml(s.indexed_notes ?? s.chroma_indexed_notes ?? "not reported")),
+      stat("Mode", escapeHtml(s.engine_mode)),
+      stat("Synth", s.synthesis_enabled ? "on" : "off"),
     ].join("");
 
     try {
       const cs = await apiGet("/api/cores/status");
       if (cs && cs.cores_active) {
-        el.innerHTML += stat("Cores", `${dot(true)}${cs.cores_active.length} active`);
+        el.innerHTML += stat("Cores", `${dot(true)}${cs.cores_active.length}`);
         if (cs.skills?.total_indexed) {
           el.innerHTML += stat("Skills", `${cs.skills.total_indexed}`);
         }
       }
     } catch { /* ignore */ }
 
-    // The version the server actually is. This was hardcoded in index.html and
-    // said v0.9.0 while the source tree was at 0.10.0 — kept blank until the
-    // server answers rather than shipping another copy to go stale.
     const badge = document.getElementById("brand-badge");
-    if (badge && s.version) badge.textContent = `Orchestrator v${s.version}`;
+    if (badge && s.version) badge.textContent = `Office v${s.version}`;
 
-    // Sync Obsidian Statusbar
+    // Sync bottom statusbar with real values from /api/status.
+    const sbVault = document.getElementById("sb-vault-val");
+    if (sbVault) {
+      const vaultName = s.vault_path ? s.vault_path.split(/[\\/]/).filter(Boolean).pop() : "--";
+      sbVault.textContent = vaultName || "--";
+    }
     const sbNotes = document.getElementById("sb-notes-val");
     const nIndexed = s.indexed_notes ?? s.chroma_indexed_notes;
-    if (sbNotes && nIndexed !== undefined) sbNotes.textContent = `${nIndexed} notes`;
+    if (sbNotes && nIndexed != null) sbNotes.textContent = `${nIndexed} notes`;
     const sbModel = document.getElementById("sb-model-val");
-    if (sbModel && s.bge_model) sbModel.textContent = s.bge_model.rsplit ? s.bge_model.rsplit('/', 1).pop() : s.bge_model;
+    if (sbModel && s.bge_model) sbModel.textContent = s.bge_model;
     const sbEngine = document.getElementById("sb-engine-val");
     if (sbEngine && s.engine_mode) sbEngine.textContent = s.engine_mode;
+    const sbStatus = document.getElementById("sb-status-val");
+    if (sbStatus) sbStatus.textContent = "Online";
+    const sbDot = document.getElementById("sb-status-dot");
+    if (sbDot) { sbDot.classList.add("online"); sbDot.classList.remove("offline"); }
 
     updateLlamaButton(s.llama_state);
   } catch (e) {
-    el.innerHTML = `<span class="muted">status unavailable — retrying</span>`;
+    el.innerHTML = `<span class="muted">status unavailable, retrying</span>`;
+    const sbStatus = document.getElementById("sb-status-val");
+    if (sbStatus) sbStatus.textContent = "Offline";
+    const sbDot = document.getElementById("sb-status-dot");
+    if (sbDot) { sbDot.classList.remove("online"); sbDot.classList.add("offline"); }
   }
 }
 
@@ -233,7 +327,7 @@ async function refreshClients() {
     if (!clients.length) {
       el.innerHTML = `<span class="muted">no clients connected</span>`;
       if (fleetGrid) {
-        fleetGrid.innerHTML = paneState("No Connected MCP Clients", "No active stdio MCP server instances detected.", "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M12 2a10 10 0 0 1 10 10'></path><path d='M12 8a6 6 0 0 1 6 6'></path><circle cx='6' cy='18' r='3'></circle></svg>");
+        fleetGrid.innerHTML = paneState("No Connected MCP Clients", "No active MCP client sessions detected.", "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M12 2a10 10 0 0 1 10 10'></path><path d='M12 8a6 6 0 0 1 6 6'></path><circle cx='6' cy='18' r='3'></circle></svg>");
       }
       return;
     }
@@ -258,10 +352,10 @@ async function refreshClients() {
             <span class="fleet-client-name">${escapeHtml(c.client_name ?? "Unknown Client")}</span>
             <span class="count">v${escapeHtml(c.client_version ?? "1.0")}</span>
           </div>
-          <div style="font-size: 12px; color: var(--fg-muted); margin-bottom: 8px;">
+          <div class="fleet-card-meta">
             PID: <code>${c.pid}</code> · Active: ${timeAgo(c.seconds_since_active)}
           </div>
-          <div style="font-size: 12px;">
+          <div class="fleet-card-uso">
             <strong>${c.tool_calls}</strong> MCP tool invocations recorded this session.
           </div>
         </div>`
@@ -269,17 +363,11 @@ async function refreshClients() {
         .join("");
     }
   } catch (e) {
-    el.innerHTML = `<span class="muted">clients unavailable — retrying</span>`;
+    el.innerHTML = `<span class="muted">clients unavailable, retrying</span>`;
   }
 }
 
-// ── Tab & Navigation Switching ───────────────────────────────────────────────
-
-// ── Tab navigation, Obsidian-style ───────────────────────────────────────────
-// Three things make Obsidian's tabs feel fluid rather than merely functional:
-// the active tab survives a restart, the keyboard reaches every tab without the
-// mouse, and the indicator travels instead of blinking to its new place. All three
-// are cheap here; none needs a framework.
+// ── Tab Navigation ───────────────────────────────────────────────────────────
 
 const TAB_STORAGE_KEY = "dc.activeTab";
 
@@ -291,15 +379,10 @@ function tabButtons() {
 function moveTabIndicator(btn) {
   const indicator = document.getElementById("tab-indicator");
   if (!indicator || !btn) return;
-  // offsetTop is relative to .ribbon, which is the indicator's positioned parent.
   indicator.style.height = `${btn.offsetHeight}px`;
   indicator.style.transform = `translateY(${btn.offsetTop}px)`;
 }
 
-// Each section owns both columns: a navigator in the left dock and its content in
-// main. Switching sections swaps both. Leaving the vault tree up while looking at,
-// say, the MCP fleet gave the dock nothing to do — the navigator has to belong to
-// the section, which is how Obsidian's ribbon behaves.
 const DOCK_TITLES = {
   notes: "Vault",
   tasks: "Processes",
@@ -307,13 +390,12 @@ const DOCK_TITLES = {
   fleet: "MCP Connections",
   skills: "Skills Studio",
   multimodal: "Documents",
-  telemetry: "Host",
+  telemetry: "Host Telemetry",
   vigia: "Vigia",
+  instancia: "Instance",
+  logs: "Logs",
 };
 
-// Search has no content of its own: picking a result opens a note, and notes are
-// read in the same place they are read from the tree. Mapping it onto the notes
-// panel avoids both an empty column and a second, competing reader.
 const MAIN_FOR = {
   notes: "notes",
   search: "notes",
@@ -323,9 +405,11 @@ const MAIN_FOR = {
   multimodal: "multimodal",
   telemetry: "telemetry",
   vigia: "vigia",
+  instancia: "instancia",
+  logs: "logs",
 };
 
-function activateTab(name, { persist = true } = {}) {
+function activateTab(name, { persist = true, load = true } = {}) {
   const btn = tabButtons().find((b) => b.dataset.tab === name);
   const panel = document.getElementById(`tab-${MAIN_FOR[name] || name}`);
   if (!btn || !panel) return false;
@@ -335,11 +419,15 @@ function activateTab(name, { persist = true } = {}) {
   if (dock) dock.classList.add("active");
   const dockTitle = document.getElementById("dock-title");
   if (dockTitle) dockTitle.textContent = DOCK_TITLES[name] || name;
-  if (name === "fleet") refreshMcpConnections();
-  if (name === "vigia") refreshVigia();
-  if (name === "skills") refreshSkillsStudio();
-  if (name === "multimodal") refreshMultimodalStudio();
-  if (name === "telemetry") refreshTelemetryStudio();
+  if (load) {
+    if (name === "fleet") refreshMcpConnections();
+    if (name === "vigia") { refreshVigia(); carregarAprovacoes(); carregarChamadas(); }
+    if (name === "instancia") refreshInstancia();
+    if (name === "logs") refreshLogs();
+    if (name === "skills") refreshSkillsStudio();
+    if (name === "multimodal") refreshMultimodalStudio();
+    if (name === "telemetry") refreshTelemetryStudio();
+  }
 
   tabButtons().forEach((b) => {
     const on = b === btn;
@@ -431,11 +519,11 @@ function setupNavigation() {
   let restored = false;
   try {
     const saved = localStorage.getItem(TAB_STORAGE_KEY);
-    if (saved) restored = activateTab(saved, { persist: false });
+    if (saved) restored = activateTab(saved, { persist: false, load: false });
   } catch { /* ignore */ }
   if (!restored) {
     const current = tabButtons().find((b) => b.classList.contains("active")) || tabButtons()[0];
-    if (current) activateTab(current.dataset.tab, { persist: false });
+    if (current) activateTab(current.dataset.tab, { persist: false, load: false });
   }
 
   // The indicator is positioned from measured geometry, so it has to be
@@ -479,7 +567,7 @@ function switchGraphMode(mode) {
 
 // ── Knowledge Vault Browser & Markdown Reader ────────────────────────────────
 
-let vaultDirs = null;          // [{path, name, depth, count}] — 25 entries here
+let vaultDirs = null;          // [{path, name, depth, count}], 25 entries here
 let collapsedDirs = new Set();  // dir paths the user folded shut
 let currentListing = null;      // {dir, total, offset, notes, has_more}
 const notesByDir = new Map();   // dir -> listing, filled lazily as folders open
@@ -578,7 +666,7 @@ function explorerRows(nodes, out) {
     if (listing.has_more) {
       const shown = listing.offset + listing.notes.length;
       out.push(`<button class="list-more ${indentClass(n.depth + 1)}" data-more="${escapeHtml(n.path)}"
-        data-shown="${shown}">Load more — ${shown} of ${listing.total}</button>`);
+        data-shown="${shown}">Load more (${shown} of ${listing.total})</button>`);
     }
   }
 }
@@ -749,7 +837,7 @@ async function renderNoteLinks(path) {
   // longer exists would otherwise look well-connected.
   const outbound = data.outbound.map((o) =>
     o.broken
-      ? `<span class="note-link-row broken" title="No note with this name">${escapeHtml(o.target)} — missing</span>`
+      ? `<span class="note-link-row broken" title="No note with this name">${escapeHtml(o.target)} (missing)</span>`
       : `<a class="note-link-row" data-path="${escapeHtml(o.path)}">${escapeHtml(o.target)}</a>`
   );
 
@@ -957,7 +1045,7 @@ async function renameCurrentNote() {
     if (res.error) throw new Error(res.error);
     // The server repoints every [[wikilink]] aimed at the old stem; say how
     // many, since that is the part a user cannot verify by looking.
-    editorStatus(`Renamed — ${res.links_rewritten} note(s) repointed`);
+    editorStatus(`Renamed: ${res.links_rewritten} note(s) repointed`);
     await loadNotes(selectedFolder);
     await selectNote(res.path, null);
   } catch (e) {
@@ -1012,8 +1100,8 @@ function setupVectorSearch() {
               <span class="search-card-title">${escapeHtml(r.title)}</span>
               <span class="similarity-badge">${simPct}% match</span>
             </div>
-            <div style="font-size: 11px; color: var(--fg-dim); margin-bottom: 6px;"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'></path></svg> ${escapeHtml(r.path)}</div>
-            <div style="font-size: 12.5px; color: var(--fg-muted); line-height: 1.4;">${escapeHtml(r.snippet || "Click to view note...")}</div>
+            <div class="search-card-caminho"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'></path></svg> ${escapeHtml(r.path)}</div>
+            <div class="search-card-trecho">${escapeHtml(r.snippet || "Click to view note...")}</div>
           </div>`;
         })
         .join("");
@@ -1057,8 +1145,8 @@ function renderAnswer(r) {
   const claims = (r.claims || []).map((c) => `
     <div class="search-result-card answer-claim" data-path="${escapeHtml(c.source || "")}">
       <div class="search-card-header"><span class="search-card-title">${escapeHtml(c.text || "")}</span></div>
-      <div style="font-size: 12.5px; color: var(--fg-muted); line-height: 1.4;">“${escapeHtml(c.quote || "")}”</div>
-      <div style="font-size: 11px; color: var(--fg-dim); margin-top: 4px;">${escapeHtml(c.source || "")}${
+      <div class="search-card-trecho">“${escapeHtml(c.quote || "")}”</div>
+      <div class="search-card-fonte">${escapeHtml(c.source || "")}${
         c.source_superseded_by ? ` · superseded by ${escapeHtml(c.source_superseded_by.join(", "))}` : ""}</div>
     </div>`).join("");
   const dropped = r.dropped_unverified ? `<p class="muted">${r.dropped_unverified} claim(s) dropped: quote not found in the note.</p>` : "";
@@ -1092,9 +1180,9 @@ async function loadCodeGraphs() {
       try {
         const report = await apiGet(`/api/graphs/get?name=${encodeURIComponent(val)}`);
         details.innerHTML = `
-          <div style="padding: 12px; background: rgba(23,32,54,0.4); border-radius: 8px; margin-bottom: 12px;">
-            <h3 style="margin: 0 0 8px; color: var(--accent-cyan);">${escapeHtml(val)} Code Graph</h3>
-            <pre style="white-space: pre-wrap; font-size: 12px; color: var(--fg-muted); max-height: 350px; overflow-y: auto;">${escapeHtml(report.report)}</pre>
+          <div class="relatorio-grafo">
+            <h3 class="relatorio-grafo-titulo">${escapeHtml(val)} Code Graph</h3>
+            <pre class="relatorio-grafo-texto">${escapeHtml(report.report)}</pre>
           </div>`;
       } catch (err) {
         details.innerHTML = paneState("Could not load report", err.message, "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'></path><line x1='12' y1='9' x2='12' y2='13'></line><line x1='12' y1='17' x2='12.01' y2='17'></line></svg>");
@@ -1136,13 +1224,11 @@ function setupProcesses() {
       modal.hidden = true;
       document.getElementById("new-task-form").reset();
       loadProcessList();
-      selectProcess(proc.process_id);
+      selectProcess(proc.id);
     } catch (err) {
       alert(`Could not create process: ${err.message}`);
     }
   });
-
-  loadProcessList();
 }
 
 async function loadProcessList() {
@@ -1161,21 +1247,22 @@ async function loadProcessList() {
         const total = p.steps ? p.steps.length : 0;
         const done = p.steps ? p.steps.filter((s) => s.done).length : 0;
         const pct = total ? Math.round((done / total) * 100) : 0;
-        const isSel = p.process_id === selectedProcessId;
+        const isSel = p.id === selectedProcessId;
 
         return `
-        <div class="task-card ${isSel ? "active" : ""}" data-id="${escapeHtml(p.process_id)}">
+        <div class="task-card ${isSel ? "active" : ""}" data-id="${escapeHtml(p.id)}">
           <div class="task-card-title">${escapeHtml(p.name)}</div>
-          <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--fg-dim);">
+          <div class="task-card-meta">
             <span class="count">${escapeHtml(p.status)}</span>
             <span>${done}/${total} steps</span>
           </div>
           <div class="task-progress-bar">
-            <div class="task-progress-fill" style="width: ${pct}%;"></div>
+            <div class="task-progress-fill" data-largura="${pct}%"></div>
           </div>
         </div>`;
       })
       .join("");
+    aplicarEstiloDosDados(listEl);
 
     listEl.querySelectorAll(".task-card").forEach((card) => {
       card.addEventListener("click", () => selectProcess(card.dataset.id));
@@ -1197,55 +1284,68 @@ async function selectProcess(id) {
     const doneCount = p.steps ? p.steps.filter((s) => s.done).length : 0;
 
     detailEl.innerHTML = `
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px;">
+      <div class="processo-topo">
         <div>
           <span class="note-folder-badge">${escapeHtml(p.status)}</span>
-          <h2 style="margin: 6px 0 2px; color: var(--fg-main);">${escapeHtml(p.name)}</h2>
-          <span style="font-size: 11px; color: var(--fg-dim);">ID: <code>${escapeHtml(p.process_id)}</code></span>
+          <h2 class="processo-nome">${escapeHtml(p.name)}</h2>
+          <span class="processo-id">ID: <code>${escapeHtml(p.id)}</code></span>
         </div>
-        <div style="display: flex; gap: 6px;">
-          ${p.status === "active" ? `<button class="btn-action-sm" onclick="updateProcessStatus('${p.process_id}', 'paused')">Pause</button>` : ""}
-          ${p.status === "paused" ? `<button class="btn-action-sm" onclick="updateProcessStatus('${p.process_id}', 'active')">Resume</button>` : ""}
-          ${p.status !== "done" ? `<button class="btn-action-sm" onclick="updateProcessStatus('${p.process_id}', 'done')">Complete</button>` : ""}
-          ${p.status !== "cancelled" ? `<button class="btn-action-sm" onclick="updateProcessStatus('${p.process_id}', 'cancelled')">Cancel</button>` : ""}
+        <div class="processo-acoes">
+          ${p.status === "active" ? `<button class="btn-action-sm" data-status="paused">Pause</button>` : ""}
+          ${p.status === "paused" ? `<button class="btn-action-sm" data-status="active">Resume</button>` : ""}
+          ${p.status !== "done" ? `<button class="btn-action-sm" data-status="done">Complete</button>` : ""}
+          ${p.status !== "cancelled" ? `<button class="btn-action-sm" data-status="cancelled">Cancel</button>` : ""}
         </div>
       </div>
 
-      <p style="color: var(--fg-muted); font-size: 13px;">${escapeHtml(p.description || "No description provided.")}</p>
+      <p class="processo-descricao">${escapeHtml(p.description || "No description provided.")}</p>
 
-      <h3 style="font-size: 12px; text-transform: uppercase; color: var(--fg-dim); margin-top: 20px; letter-spacing: 0.05em;">Execution Steps (${doneCount}/${total})</h3>
-      <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px;">
+      <h3 class="processo-passos-titulo">Execution Steps (${doneCount}/${total})</h3>
+      <div class="processo-passos">
         ${(p.steps || []).map((s, idx) => `
-          <label style="display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: rgba(23,32,54,0.4); border: 1px solid var(--border-subtle); border-radius: 6px; cursor: pointer;">
-            <input type="checkbox" ${s.done ? "checked" : ""} onchange="toggleStepDone('${p.process_id}', ${idx})" />
-            <span style="${s.done ? "text-decoration: line-through; color: var(--fg-dim);" : "color: var(--fg-main);"}"">${escapeHtml(s.name)}</span>
+          <label class="processo-passo">
+            <input type="checkbox" ${s.done ? "checked" : ""} data-passo="${idx}" />
+            <span class="processo-passo-nome${s.done ? " feito" : ""}">${escapeHtml(s.description)}</span>
           </label>
         `).join("")}
       </div>`;
+    // O registro do tracker traz `id` e passos com `description` (tracker.create). Ate 15/12/2026 a tela lia
+    // `process_id` e o campo `name` do passo, que nao existem: o cartao saia com data-id vazio e nenhum processo abria.
+    // Manipulador de evento escrito como atributo no HTML nao roda na janela do Tauri: a CSP do app tem
+    // script-src 'self' sem 'unsafe-inline'. O id do processo vai pelo fecho, nao pelo texto do HTML.
+    detailEl.querySelectorAll("button[data-status]").forEach((b) =>
+      b.addEventListener("click", () => updateProcessStatus(p.id, b.dataset.status)));
+    detailEl.querySelectorAll("input[data-passo]").forEach((c) =>
+      c.addEventListener("change", () => toggleStepDone(p.id, Number(c.dataset.passo))));
   } catch (e) {
     detailEl.innerHTML = paneState("Process Error", e.message, "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'></path><line x1='12' y1='9' x2='12' y2='13'></line><line x1='12' y1='17' x2='12.01' y2='17'></line></svg>");
   }
 }
 
-window.updateProcessStatus = async function(id, newStatus) {
+async function updateProcessStatus(id, newStatus) {
   try {
     await apiPost("/api/processes/update", { process_id: id, status: newStatus });
     selectProcess(id);
   } catch (e) {
     alert(`Could not update status: ${e.message}`);
   }
-};
+}
 
-window.toggleStepDone = async function(id, stepIdx) {
+async function toggleStepDone(id, stepIdx) {
   try {
     await apiPost("/api/processes/update", { process_id: id, step_done: stepIdx });
     selectProcess(id);
   } catch (e) {
     alert(`Could not toggle step: ${e.message}`);
   }
-};
+}
 
 // ── Custom Force-Directed Vault Graph Canvas ─────────────────────────────────
+
+// Cores das pastas no grafo do vault, na paleta da identidade v3 (as mesmas --graph-* de styles.css):
+// laranja, branco, laranja brilho, cinza, vermelho apagado, laranja claro. Sete posicoes, como a paleta
+// anterior, e a ultima, cinza escuro, continua sendo a da nota cuja pasta nao tem indice.
+const PALETA_DO_GRAFO = ["#e86828", "#ffffff", "#ff9b5e", "#a3a3a3", "#e58b7a", "#ff7838", "#5c5c5c"];
 
 class ForceGraph {
   constructor(canvas, data, opts = {}) {
@@ -1403,6 +1503,8 @@ class ForceGraph {
 
   _render() {
     const { ctx, width, height, dpr } = this;
+    const cs = getComputedStyle(document.documentElement);
+    const cssVar = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
@@ -1411,7 +1513,7 @@ class ForceGraph {
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-width / 2, -height / 2);
 
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.strokeStyle = cssVar("--linha", "#232323");
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (const e of this.edges) {
@@ -1420,7 +1522,15 @@ class ForceGraph {
     }
     ctx.stroke();
 
-    const palette = ["#38bdf8", "#fb923c", "#2dd4bf", "#c084fc", "#a3e635", "#f472b6", "#64748b"];
+    const palette = [
+      cssVar("--graph-1", PALETA_DO_GRAFO[0]),
+      cssVar("--graph-2", PALETA_DO_GRAFO[1]),
+      cssVar("--graph-3", PALETA_DO_GRAFO[2]),
+      cssVar("--graph-4", PALETA_DO_GRAFO[3]),
+      cssVar("--graph-5", PALETA_DO_GRAFO[4]),
+      cssVar("--graph-6", PALETA_DO_GRAFO[5]),
+      cssVar("--graph-other", PALETA_DO_GRAFO[6]),
+    ];
     for (const n of this.nodes) {
       const slot = this.folderIndex[n.folder] ?? 6;
       ctx.fillStyle = palette[slot % palette.length];
@@ -1430,8 +1540,8 @@ class ForceGraph {
     }
 
     if (this.hoveredNode) {
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "11px Inter, sans-serif";
+      ctx.fillStyle = cssVar("--tinta", "#fafafa");
+      ctx.font = "11px 'IBM Plex Mono', monospace";
       ctx.fillText(this.hoveredNode.title, this.hoveredNode.x + 8, this.hoveredNode.y + 4);
     }
 
@@ -1586,13 +1696,12 @@ async function initVaultGraph() {
     const folderIndex = {};
     folders.forEach((f, idx) => (folderIndex[f] = idx));
 
-    const palette = ["#38bdf8", "#fb923c", "#2dd4bf", "#c084fc", "#a3e635", "#f472b6", "#64748b"];
     legendEl.hidden = false;
     legendEl.innerHTML = folders
       .map(
         (f, idx) => `
       <span class="legend-item">
-        <span class="legend-swatch" style="background: ${palette[idx % palette.length]}"></span>
+        <span class="legend-swatch swatch-${idx % 7}"></span>
         ${escapeHtml(f)}
       </span>`
       )
@@ -1766,7 +1875,7 @@ async function loadSettings() {
     const folderChips = document.getElementById("cfg-vault-folders-chips");
     const folders = cfg.vault_folders || [];
     folderChips.innerHTML = folders
-      .map((f) => `<span class="count" style="font-size: 12px; padding: 3px 10px;"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'></path></svg> ${escapeHtml(f)}</span>`)
+      .map((f) => `<span class="count chip-pasta"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'></path></svg> ${escapeHtml(f)}</span>`)
       .join("");
   } catch (e) {
     console.error("Could not load settings:", e);
@@ -1944,6 +2053,42 @@ async function getApiToken() {
   return "";
 }
 
+function mostrarPrimeiraAbertura(estado) {
+  const tela = document.getElementById("primeira-abertura");
+  const campo = document.getElementById("primeira-abertura-pasta");
+  const botao = document.getElementById("primeira-abertura-usar");
+  const saida = document.getElementById("primeira-abertura-saida");
+  campo.value = estado.vault_path || estado.suggested_vault || "";
+  if (estado.config_unreadable) {
+    saida.className = "primeira-abertura-saida recusado";
+    saida.textContent = "config.json exists but could not be read. Fix or move it, then open the app again.";
+    botao.disabled = true;
+  } else if (estado.restart_required) {
+    campo.disabled = true;
+    botao.disabled = true;
+    saida.className = "primeira-abertura-saida pronto";
+    saida.textContent = `Vault ready at ${estado.vault_path}. Close the app and open it again: it starts the instance with this vault.`;
+  }
+  tela.hidden = false;
+  if (!campo.disabled) campo.focus();
+  botao.addEventListener("click", async () => {
+    botao.disabled = true;
+    saida.className = "primeira-abertura-saida";
+    saida.textContent = "Setting up the vault...";
+    try {
+      const r = await apiPost("/api/first-run", { vault_path: campo.value });
+      campo.disabled = true;
+      saida.className = "primeira-abertura-saida pronto";
+      saida.textContent = `Vault ready at ${r.vault_path} (${r.created ? "new folder" : "existing folder"}; `
+        + `folders: ${r.folders.join(", ")}). ${r.next}`;
+    } catch (e) {
+      saida.className = "primeira-abertura-saida recusado";
+      saida.textContent = `Not saved: ${e.message}`;
+      botao.disabled = false;
+    }
+  });
+}
+
 async function main() {
   // The UI is wired up before the sidecar is contacted, and unconditionally.
   // Previously a failed port lookup returned here, which left the whole window
@@ -1951,6 +2096,7 @@ async function main() {
   // exist precisely for this situation. Setup touches no network, so there is no
   // reason for it to depend on the network succeeding.
   setupWindowControls();
+  setupThemeToggle();
   setupServerControls();
   setupSettingsModal();
   setupPaneResizer();
@@ -1970,14 +2116,24 @@ async function main() {
     const port = await getApiPort();
     apiToken = await getApiToken();
     apiBase = `http://127.0.0.1:${port}`;
-    if (document.getElementById("tab-vigia")?.classList.contains("active")) refreshVigia();
+    _resolverApi();
   } catch (e) {
+    _rejeitarApi(e);
     console.error("Could not determine sidecar port", e);
     const status = document.getElementById("status-fields");
     if (status) {
-      status.innerHTML = `<span class="muted">sidecar unreachable — panels will stay empty</span>`;
+      status.innerHTML = `<span class="muted">sidecar unreachable: panels will stay empty</span>`;
     }
     return;   // navigation, ribbon and panel states are already live
+  }
+
+  // Primeira abertura (primeira_abertura.py): sem vault, o processo do painel so responde a /api/first-run, e
+  // as outras rotas dao 503. A tela cobre o painel e nada mais e pedido. Daemon antigo sem a rota: segue.
+  let primeira = null;
+  try { primeira = await apiGet("/api/first-run"); } catch { primeira = null; }
+  if (primeira && (!primeira.configured || primeira.restart_required)) {
+    mostrarPrimeiraAbertura(primeira);
+    return;
   }
 
   const fleetRefreshBtn = document.getElementById("fleet-refresh-btn");
@@ -1990,7 +2146,10 @@ async function main() {
   refreshStatus();
   refreshClients();
   loadNotesBrowser();
+  loadProcessList();
   initVaultGraph();
+  const activeTabBtn = tabButtons().find((b) => b.classList.contains("active"));
+  if (activeTabBtn) activateTab(activeTabBtn.dataset.tab, { persist: false });
 
   setInterval(refreshStatus, 5000);
   setInterval(refreshClients, 5000);
@@ -2103,15 +2262,251 @@ async function refreshVigia() {
   } else {
     const linhas = uso.ferramentas.map((f) => [escapeHtml(f.ferramenta), String(f.chamadas), String(f.erros),
       `${f.segundos_p50}s`, `${f.segundos_p95}s`]);
+    // O que o Delegation Core entregou a cada cliente MCP (livro: relatorio()["por_cliente"]). Ate 15/12/2026 a aba
+    // so somava por ferramenta: /api/vigia nao mandava a soma por cliente que o livro ja fazia.
+    const clientes = Object.entries(uso.por_cliente || {}).sort((a, b) => b[1].chamadas - a[1].chamadas)
+      .map(([nome, gasto]) => [escapeHtml(nome), String(gasto.chamadas), String(gasto.chars_entrada),
+        String(gasto.chars_saida), `~${gasto.tokens_entregues_estimados}`]);
     alvo("vigia-uso").innerHTML =
       `<p class="muted">${uso.chamadas} calls; ~${uso.tokens_entregues_estimados} tokens delivered; notes pointed to add up to ~${uso.tokens_apontados_teto} tokens (upper bound of what would be read without the tool).</p>` +
-      vigiaTabela(["Tool", "Calls", "Errors", "p50", "p95"], linhas);
+      vigiaTabela(["Tool", "Calls", "Errors", "p50", "p95"], linhas) +
+      `<h4>By client</h4><p class="muted">The client is the name the MCP handshake sent. Tokens are characters / 4; the model each agent runs is not in the call, so its own spend is not here.</p>` +
+      vigiaTabela(["Client", "Calls", "Chars in", "Chars out", "Tokens delivered"], clientes);
+  }
+}
+
+// Instance (instancia.py, GET /api/instancia; 15/12/2026). Ate esta tela, nada dizia se a janela falava com o daemon
+// (MCP, agenda e servicos no mesmo processo) ou com o processo que so serve o painel.
+const DONO_TEXTO = {
+  app: "this app started it; closing the window stops it",
+  "app-panel-only": "this app started the panel-only process; closing the window stops it",
+  external: "it was already running when the app opened; the app never stops it",
+  servico: "a systemd service",
+  externo: "started outside the app (a terminal or another program)",
+};
+let instanciaAtual = null;
+
+async function donoNoApp() {
+  const invoke = window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke;
+  if (!invoke) return null;
+  try { return await invoke("get_instance_owner"); } catch { return null; }
+}
+
+function instanciaCampos(id, pares) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = pares.map(([k, v]) => {
+    const vazio = v === null || v === undefined || v === "";
+    return `<dt>${escapeHtml(k)}</dt><dd>${vazio ? "--" : escapeHtml(String(v))}</dd>`;
+  }).join("");
+}
+
+function instanciaDuracao(s) {
+  if (s === null || s === undefined) return null;
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h} h ${m} min` : `${m} min ${s % 60} s`;
+}
+
+// Atividade do vault (GET /api/vault/activity): versoes por dia nas ultimas 26 semanas, de agentes e de outras maos.
+// Uma coluna por semana, segunda no alto. O mapa de calor por dia e a ideia do gitea, sem codigo dele.
+async function carregarAtividade() {
+  const alvo = document.getElementById("instancia-atividade");
+  if (!alvo) return;
+  try {
+    const r = await apiGet("/api/vault/activity?weeks=26");
+    if (r.error_type === "disabled") {
+      alvo.innerHTML = '<p class="muted">Note history is off (historico_enabled=false), so there is no activity to show.</p>';
+      return;
+    }
+    const total = (d) => d.agentes + d.outras;
+    const maior = Math.max(1, ...r.dias.map(total));
+    const nivel = (n) => (n === 0 ? 0 : Math.min(4, 1 + Math.floor((3 * n) / maior)));
+    const celulas = r.dias.map((d) => {
+      const n = total(d);
+      const dica = `${d.dia}: ${n} versions (${d.agentes} by agents, ${d.outras} by other hands)`;
+      return `<span class="atividade-dia nivel-${nivel(n)}" title="${escapeHtml(dica)}"></span>`;
+    }).join("");
+    const fora = r.fora_da_conta || {};
+    alvo.innerHTML = `<div class="atividade-grade" role="img" aria-label="Vault versions per day, ${r.semanas} weeks">${celulas}</div>`
+      + `<p class="muted">${r.total.agentes + r.total.outras} versions since ${escapeHtml(r.inicio)}: ${r.total.agentes} by agents, `
+      + `${r.total.outras} by other hands (the hourly scan, this panel, the schedule). Not counted: ${fora.primeira_varredura ?? 0} notes `
+      + `the first scan photographed and ${fora.antes ?? 0} copies kept before an edit or restore.`
+      + (r.historico_desde ? ` History since ${escapeHtml(r.historico_desde)}.` : " The history is empty.") + "</p>";
+  } catch (err) {
+    alvo.innerHTML = `<p class="muted">Could not read the vault activity: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+async function refreshInstancia() {
+  carregarAtividade();
+  const sub = document.getElementById("instancia-sub");
+  try {
+    const [d, st, noApp] = await Promise.all([
+      apiGet("/api/instancia"), apiGet("/api/status").catch(() => null), donoNoApp(),
+    ]);
+    instanciaAtual = d;
+    const dono = noApp || d.dono;
+    instanciaCampos("instancia-processo", [
+      ["Mode", d.modo === "daemon" ? "daemon: MCP and schedule in this process" : "panel only: no MCP in this process"],
+      ["Owner", DONO_TEXTO[dono] || dono],
+      ["systemd unit", d.unidade_systemd],
+      ["PID", d.pid], ["Version", d.versao], ["Python", d.python],
+      ["Up since (UTC)", d.desde], ["Uptime", instanciaDuracao(d.ha_s)],
+      ["Config folder", d.pasta_config],
+    ]);
+    instanciaCampos("instancia-conexao", [
+      ["MCP URL", d.mcp_url], ["MCP port", d.porta_mcp], ["Panel port", d.porta_painel],
+      ["Clients seen", d.clientes],
+    ]);
+    const pre = document.getElementById("instancia-entrada");
+    if (pre) pre.textContent = d.entrada_claude_code
+      ? JSON.stringify({ "delegation-core": d.entrada_claude_code }, null, 2)
+      : "The panel-only process serves no MCP. Start the daemon (delegation-core run, or the service) to connect a client.";
+    const copiar = document.getElementById("instancia-copiar-mcp");
+    if (copiar) copiar.disabled = !d.entrada_claude_code;
+    instanciaCampos("instancia-vault", [
+      ["Vault", d.vault_path], ["Indexed notes", st?.indexed_notes], ["Budget mode", d.modo_orcamento],
+      ["Local model", st?.llama_state], ["Model file", st?.llama_model],
+    ]);
+    if (sub) sub.textContent = "This Delegation Core Office instance: who started it, where clients connect, and what it runs.";
+  } catch (err) {
+    if (sub) sub.textContent = `Could not read the instance: ${err.message}`;
+  }
+}
+
+// Logs (GET /api/logs; 15/12/2026). Explorador de log com fonte, nivel e filtro: a ideia do grafana, sem codigo dele.
+function logsClasse(linha) {
+  if (/\b(ERROR|CRITICAL)\b/.test(linha)) return "nivel-erro";
+  if (/\bWARNING\b/.test(linha)) return "nivel-aviso";
+  return "";
+}
+
+async function refreshLogs() {
+  const valor = (id) => document.getElementById(id)?.value || "";
+  const meta = document.getElementById("logs-meta");
+  const saida = document.getElementById("logs-saida");
+  const q = new URLSearchParams({
+    source: valor("logs-fonte") || "server", lines: valor("logs-linhas") || "200", grep: valor("logs-grep"),
+    level: valor("logs-nivel"), noise: document.getElementById("logs-ruido")?.checked ? "1" : "0",
+  });
+  try {
+    const r = await apiGet(`/api/logs?${q}`);
+    if (!r.existe) {
+      if (meta) meta.textContent = `This instance has not written ${r.fonte} yet.`;
+      if (saida) saida.innerHTML = "";
+      return;
+    }
+    // segredos_cobertos e {tipo: quantos} (registros.redigir), nao um numero.
+    const cobertos = Object.values(r.segredos_cobertos || {}).reduce((a, b) => a + b, 0);
+    if (meta) meta.textContent = `${r.linhas.length} lines shown, from the last ${r.lidas_do_fim} lines of the file `
+      + `(${(r.tamanho_arquivo / 1024).toFixed(0)} KiB); ${cobertos} secrets covered.`;
+    if (saida) {
+      saida.innerHTML = r.linhas.map((l) => `<span class="${logsClasse(l)}">${escapeHtml(l)}</span>`).join("\n");
+      saida.scrollTop = saida.scrollHeight;
+    }
+  } catch (err) {
+    if (meta) meta.textContent = `Could not read the log: ${err.message}`;
+  }
+}
+
+// So segue com a aba aberta: um intervalo por janela, nao um por clique.
+setInterval(() => {
+  const seguir = document.getElementById("logs-seguir")?.checked;
+  if (seguir && document.getElementById("tab-logs")?.classList.contains("active")) refreshLogs();
+}, 5000);
+
+// As ultimas chamadas MCP numa cascata (GET /api/calls): uma linha por chamada, a barra do comeco ao fim numa regua
+// comum, a que falhou na cor de erro. A cascata de spans por tempo e a ideia do langwatch, sem codigo dele.
+async function carregarChamadas() {
+  const alvo = document.getElementById("vigia-chamadas");
+  if (!alvo) return;
+  try {
+    const r = await apiGet("/api/calls?minutes=30&limit=80");
+    if (r.error_type === "disabled") {
+      alvo.innerHTML = '<p class="muted">The usage ledger is off (livro_enabled=false), so calls are not recorded.</p>';
+      return;
+    }
+    if (!r.chamadas.length) {
+      alvo.innerHTML = `<p class="muted">No tool call in the last ${r.minutos} minutes.</p>`;
+      return;
+    }
+    const janela = Math.max(r.janela_s, 0.001);
+    const pct = (ha) => (100 * (janela - ha)) / janela;
+    const linhas = r.chamadas.map((c) => {
+      const esq = pct(c.inicio_ha_s);
+      const larg = Math.max(0.4, pct(c.fim_ha_s) - esq);
+      const dica = `${c.ferramenta} from ${c.cliente}: ${c.segundos} s, ${c.chars_saida} chars back`
+        + (c.espera_s != null ? `, ${c.espera_s} s waiting for the local model` : "") + (c.erro ? `, error ${c.erro}` : "");
+      return `<div class="cascata-linha${c.erro ? " falha" : ""}" title="${escapeHtml(dica)}">`
+        + `<span class="cascata-nome">${escapeHtml(c.ferramenta)}</span>`
+        + `<span class="cascata-trilho"><span class="cascata-barra" data-esquerda="${esq.toFixed(2)}%" data-largura="${larg.toFixed(2)}%"></span></span>`
+        + `<span class="cascata-tempo">${c.segundos} s</span></div>`;
+    }).join("");
+    const de = r.cortado ? `the last ${r.chamadas.length} calls` : `${r.chamadas.length} calls in the last ${r.minutos} minutes`;
+    alvo.innerHTML = `<p class="muted">${de}, ${r.com_erro} with an error. The ruler runs from ${Math.round(janela)} s ago to now.</p>`
+      + `<div class="cascata">${linhas}</div>`;
+    aplicarEstiloDosDados(alvo);
+  } catch (err) {
+    alvo.innerHTML = `<p class="muted">Could not read the calls: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+// Aprovacoes esperando (GET /api/approvals), so para ler: aprovar e na linha de comando, porque a API do painel
+// aceita o mesmo token dos clientes MCP. A lista de pedidos com o comando ao lado e a ideia do paperclip.
+async function carregarAprovacoes() {
+  const alvo = document.getElementById("vigia-aprovacoes");
+  if (!alvo) return;
+  try {
+    const r = await apiGet("/api/approvals?status=pending");
+    if (!r.count) {
+      alvo.innerHTML = '<p class="muted">No tool call is waiting for approval.</p>';
+      return;
+    }
+    // args_preview e um objeto (governanca.aprovacoes.previa), nao um texto: sem o JSON a celula dizia
+    // "[object Object]" (visto na captura de 15/12/2026).
+    const argumentos = (x) => (x == null ? "" : typeof x === "string" ? x : JSON.stringify(x));
+    const linhas = r.requests.map((p) => [
+      `<code>${escapeHtml(p.id)}</code>`, escapeHtml(p.tool), escapeHtml(p.client || "--"),
+      escapeHtml((p.created || "--").replace("T", " ").slice(0, 16)), `<code>${escapeHtml(argumentos(p.args_preview))}</code>`,
+    ]);
+    alvo.innerHTML = `<p class="muted">Approve or deny in a terminal, not here: <code>delegation-core approvals approve &lt;id&gt;</code> or <code>deny &lt;id&gt;</code>. This panel uses the same token as the MCP clients, so an agent must not be able to approve its own request.</p>`
+      + vigiaTabela(["Id", "Tool", "Client", "Asked", "Arguments"], linhas);
+  } catch (err) {
+    alvo.innerHTML = `<p class="muted">Could not read the approvals: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+// A entrada vem com um marcador no lugar do token (a API nao devolve o token); a janela ja tem o token e troca aqui.
+async function copiarEntradaMcp() {
+  const aviso = document.getElementById("instancia-copiado");
+  const d = instanciaAtual;
+  if (!d?.entrada_claude_code) return;
+  const texto = JSON.stringify({ "delegation-core": d.entrada_claude_code }, null, 2)
+    .replaceAll(d.marcador_token, apiToken);
+  try {
+    await navigator.clipboard.writeText(texto);
+    if (aviso) aviso.textContent = "Copied, with this instance's token. Paste it under mcpServers in ~/.claude.json.";
+  } catch (err) {
+    if (aviso) aviso.textContent = `Copy failed (${err.message}). Copy the text above and put the server_token from config.json in place of ${d.marcador_token}.`;
   }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  const lr = document.getElementById("logs-refresh-btn");
+  if (lr) lr.addEventListener("click", refreshLogs);
+  for (const id of ["logs-fonte", "logs-nivel", "logs-linhas", "logs-ruido"]) {
+    document.getElementById(id)?.addEventListener("change", refreshLogs);
+  }
+  document.getElementById("logs-grep")?.addEventListener("keydown", (e) => { if (e.key === "Enter") refreshLogs(); });
+  const ir = document.getElementById("instancia-refresh-btn");
+  if (ir) ir.addEventListener("click", refreshInstancia);
+  const ic = document.getElementById("instancia-copiar-mcp");
+  if (ic) ic.addEventListener("click", copiarEntradaMcp);
+});
+
+document.addEventListener("DOMContentLoaded", () => {
   const b = document.getElementById("vigia-refresh-btn");
-  if (b) b.addEventListener("click", refreshVigia);
+  if (b) b.addEventListener("click", () => { refreshVigia(); carregarAprovacoes(); carregarChamadas(); });
   const fb = document.getElementById("fatos-buscar");
   const fd = document.getElementById("fatos-divergentes");
   const fq = document.getElementById("fatos-q");
@@ -2237,8 +2632,8 @@ async function searchSkills(query) {
 
     listEl.innerHTML = currentSkills.map((s, idx) => `
       <div class="dock-item-entry" data-idx="${idx}">
-        <div class="dock-item-title">${escapeHtml(s.name || s.title || `Skill #${s.id}`)}</div>
-        <div class="dock-item-sub">${escapeHtml(s.source || "harness")} • ${escapeHtml((s.description || "").slice(0, 48))}…</div>
+        <div class="dock-item-title">${escapeHtml(s.title || `Skill #${s.id}`)}</div>
+        <div class="dock-item-sub">${escapeHtml(s.source_repo || "--")} • ${escapeHtml(skillTrecho(s).slice(0, 48))}…</div>
       </div>
     `).join("");
 
@@ -2259,21 +2654,41 @@ async function searchSkills(query) {
   }
 }
 
-function renderSkillDetail(skill) {
+// A linha da busca (registry.search) traz as colunas do catalogo: id, source_repo, title, category, rel_path,
+// char_count e snippet, este com as marcas <b> do FTS. Ate 15/12/2026 a tela lia source, description, type e
+// instructions, que a busca nunca mandou: o selo dizia sempre "community", o tipo "agent-prompt", a descricao
+// "No description provided." e o bloco de instrucoes mostrava a linha da busca em JSON. O texto inteiro so vem
+// por /api/cores/skill?id=.
+function skillTrecho(s) {
+  return (s.snippet || "").replace(/<\/?b>/g, "");
+}
+
+async function renderSkillDetail(skill) {
   const card = document.getElementById("skill-inspector-card");
   if (!card || !skill) return;
+  card.dataset.skillId = String(skill.id);
   card.innerHTML = `
     <div class="panel-header-row">
-      <h3>${escapeHtml(skill.name || skill.title || "Skill Inspector")}</h3>
-      <span class="badge-accent">${escapeHtml(skill.source || "community")}</span>
+      <h3>${escapeHtml(skill.title || "Skill Inspector")}</h3>
+      <span class="badge-accent">${escapeHtml(skill.source_repo || "--")}</span>
     </div>
-    <div style="margin-bottom: 12px;">
-      <div class="card-detail-subtext" style="margin-bottom: 4px;">ID: <strong>${skill.id || "--"}</strong> | Type: <strong>${escapeHtml(skill.type || "agent-prompt")}</strong></div>
-      <p style="font-size: 13px; color: var(--fg-main); margin: 6px 0;">${escapeHtml(skill.description || "No description provided.")}</p>
+    <div class="skill-resumo">
+      <div class="card-detail-subtext skill-id">ID: <strong>${skill.id ?? "--"}</strong> | Category: <strong>${escapeHtml(skill.category || "--")}</strong></div>
+      <p class="skill-descricao">${escapeHtml(skillTrecho(skill) || "No excerpt.")}</p>
     </div>
-    <div class="block-header" style="font-size: 11px; color: var(--fg-muted); margin-bottom: 6px;">EXECUTION INSTRUCTIONS & PROMPT</div>
-    <pre style="background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 12px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; white-space: pre-wrap; max-height: 380px; overflow-y: auto;">${escapeHtml(skill.instructions || skill.content || skill.prompt || JSON.stringify(skill, null, 2))}</pre>
+    <div class="block-header skill-bloco-titulo">EXECUTION INSTRUCTIONS & PROMPT</div>
+    <pre class="skill-instrucoes">Loading…</pre>
   `;
+  const pre = card.querySelector(".skill-instrucoes");
+  let texto;
+  try {
+    const inteira = await apiGet(`/api/cores/skill?id=${encodeURIComponent(skill.id)}`);
+    texto = inteira.content || "";
+  } catch (err) {
+    texto = `Could not load the skill: ${err.message}`;
+  }
+  // Outro clique pode ter trocado a skill enquanto o pedido voltava.
+  if (card.dataset.skillId === String(skill.id)) pre.textContent = texto;
 }
 
 async function runPromptSanitizer() {
@@ -2281,6 +2696,7 @@ async function runPromptSanitizer() {
   const resultsBox = document.getElementById("sanitizer-results-box");
   const scoreBadge = document.getElementById("sanitizer-score-badge");
   const clichesChips = document.getElementById("sanitizer-cliches-chips");
+  const humanizerChips = document.getElementById("sanitizer-humanizer-chips");
   const purifiedText = document.getElementById("sanitizer-purified-text");
   if (!input || !input.value.trim()) return;
 
@@ -2291,19 +2707,39 @@ async function runPromptSanitizer() {
     const res = await apiPost("/api/cores/sanitize", { text: input.value.trim() });
     if (resultsBox) resultsBox.hidden = false;
     const audit = res.audit || {};
-    const score = res.score ?? audit.score ?? 100;
+    // O score vem de 0 a 1 (PromptSanitizer.audit: 1 menos 0,1 por violacao) e os cliches em `slop_detected`. Ate
+    // 15/12/2026 a tela mostrava o score cru "de 100", com limiar 80 (todo texto vermelho, o limpo como "1/100"), e
+    // lia `patterns_flagged` ou `cliches`, que a API nunca mandou: sempre "0 Cliches Flagged".
+    const pct = Math.round((res.score ?? 1) * 100);
+    const violacoes = audit.total_violations ?? 0;
     if (scoreBadge) {
-      scoreBadge.textContent = `Quality Score: ${score}/100`;
-      scoreBadge.className = score >= 80 ? "badge-status online" : "badge-status offline";
+      scoreBadge.textContent = `Quality Score: ${pct}/100, ${violacoes} ${violacoes === 1 ? "violation" : "violations"}`;
+      scoreBadge.className = pct >= 80 ? "badge-status online" : "badge-status offline";
     }
 
-    const cliches = audit.patterns_flagged || audit.cliches || [];
+    const cliches = audit.slop_detected || [];
     if (clichesChips) {
       if (cliches.length > 0) {
         clichesChips.innerHTML = cliches.map((c) => `<span class="chip-cliche">${escapeHtml(c)}</span>`).join("");
       } else {
         clichesChips.innerHTML = '<span class="badge-status online">✓ 0 Clichés Flagged</span>';
       }
+    }
+
+    // Os padroes do humanizer (sanitizer/humanizer.py) vem em `audit.humanizer`, uma entrada por secao e trecho, e
+    // contam em total_violations. Ate 15/12/2026 a tela so mostrava `slop_detected`: "The report is ready. I hope this
+    // helps!" saia com 90/100 e "0 Cliches Flagged", sem dizer o que tirou os 10 (medido no servidor de teste).
+    const marcas = audit.humanizer || [];
+    if (humanizerChips) {
+      humanizerChips.innerHTML = marcas.length
+        ? marcas.map((marca) => {
+          const dica = `Section ${marca.secao} of the humanizer SKILL.md: ${marca.padrao}`
+            + (marca.fraco_sozinho ? ". Weak alone: it only counts when the text has another sign." : "");
+          return `<span class="chip-humanizer${marca.fraco_sozinho ? " fraco" : ""}" title="${escapeHtml(dica)}">`
+            + `${escapeHtml(marca.trecho)}<span class="chip-humanizer-padrao">${escapeHtml(String(marca.secao))}. `
+            + `${escapeHtml(marca.padrao)}${marca.fraco_sozinho ? ", weak alone" : ""}</span></span>`;
+        }).join("")
+        : '<span class="badge-subtle">No humanizer pattern</span>';
     }
 
     if (purifiedText) {
@@ -2316,9 +2752,9 @@ async function runPromptSanitizer() {
   }
 }
 
-// Document conversion
+// 2. Document Conversion Studio (MarkItDown + optional ocrmypdf CLI)
 async function refreshMultimodalStudio() {
-  // nothing to load: the tab waits for a path
+  // ready state
 }
 
 async function runMultimodalConvert() {
@@ -2329,19 +2765,35 @@ async function runMultimodalConvert() {
   if (!path) return;
 
   if (btn) { btn.disabled = true; btn.textContent = "Converting…"; }
-  if (preview) preview.innerHTML = '<div class="pane-state"><div class="spinner"></div><div class="pane-state-title">Converting…</div></div>';
+  if (preview) preview.innerHTML = '<div class="pane-state"><div class="spinner"></div><div class="pane-state-title">Converting via MarkItDown…</div></div>';
 
   try {
     const res = await apiPost("/api/cores/multimodal/convert", { file_path: path });
-    if (preview && res.status !== "SUCCESS") {
-      preview.innerHTML = `<div class="pane-state"><div class="pane-state-title">Conversion failed</div><div class="pane-state-hint">${escapeHtml(res.error || "unknown error")}</div></div>`;
-    } else if (preview) {
+    // A forma muda com o arquivo (MultimodalPipeline.ingest_asset): documento manda `markdown`, audio manda
+    // `transcription`, e arquivo que nao existe manda `status` "ERROR" com `error`, em HTTP 200.
+    const texto = res.error || res.markdown || res.transcription || "";
+    const ocr = res.ocr;
+    const ocrmypdf = ocr?.ocrmypdf;
+    const selo = (estado) => `<span class="badge-status ${estado === "SUCCESS" ? "online" : "offline"}">${escapeHtml(estado || "--")}</span>`;
+    let linhasOcr = "";
+    if (ocr) {
+      linhasOcr += `<div class="mm-ocr"><span class="mm-ocr-rotulo">OCR</span>${selo(ocr.status)}`
+        + `<span class="mm-ocr-detalhe">${escapeHtml(ocr.engine || "")}</span></div>`;
+    }
+    if (ocrmypdf) {
+      const saida = ocrmypdf.exit_code != null ? ` (exit ${ocrmypdf.exit_code}, ${ocrmypdf.exit_name || "?"})` : "";
+      linhasOcr += `<div class="mm-ocr" data-ocrmypdf="${escapeHtml(ocrmypdf.status || "")}">`
+        + `<span class="mm-ocr-rotulo">ocrmypdf</span>${selo(ocrmypdf.status)}`
+        + `<span class="mm-ocr-detalhe">${escapeHtml((ocrmypdf.message || "") + saida)}</span></div>`;
+    }
+    if (preview) {
       preview.innerHTML = `
-        <div style="margin-bottom: 8px;">
-          <span class="badge-status online">${escapeHtml(res.status)}</span>
-          <span class="badge-accent">${escapeHtml(res.pipeline || "markitdown")}</span>
+        <div class="mm-resultado-topo">
+          <span class="badge-status ${res.status === "SUCCESS" ? "online" : "offline"}">${escapeHtml(res.status || "--")}</span>
+          <span class="badge-accent">${escapeHtml(res.pipeline || "--")}</span>
         </div>
-        <pre style="white-space: pre-wrap; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--fg-main);">${escapeHtml(res.markdown || "No text extracted.")}</pre>
+        ${linhasOcr}
+        <pre class="mm-resultado-texto">${escapeHtml(texto || "No text extracted.")}</pre>
       `;
     }
   } catch (err) {
@@ -2349,54 +2801,151 @@ async function runMultimodalConvert() {
       preview.innerHTML = `<div class="pane-state"><div class="pane-state-title">Conversion Failed</div><div class="pane-state-hint">${escapeHtml(String(err))}</div></div>`;
     }
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "Convert"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Convert to Markdown"; }
   }
 }
 
-// Host metrics
+// 3. Host Telemetry, Context Pruning & Self-Hosted Reference Catalog
+async function loadSelfHostedCatalog(domain = "") {
+  const listEl = document.getElementById("selfhosted-catalog-list");
+  const countBadge = document.getElementById("selfhosted-count-badge");
+  const glanceSh = document.getElementById("glance-selfhosted");
+  const filterSel = document.getElementById("selfhosted-domain-filter");
+  try {
+    const qs = domain ? `?category=${encodeURIComponent(domain)}` : "";
+    const data = await apiGet(`/api/cores/selfhosted${qs}`);
+    const services = Array.isArray(data?.services) ? data.services : (Array.isArray(data) ? data : []);
+    const count = data?.count ?? services.length;
+
+    if (filterSel && filterSel.options.length <= 1 && Array.isArray(data?.domains)) {
+      filterSel.innerHTML = '<option value="">all domains</option>'
+        + data.domains.map((d) => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("");
+      if (domain) filterSel.value = domain;
+    }
+
+    if (countBadge) countBadge.textContent = `${count} ${count === 1 ? "service" : "services"}`;
+    if (glanceSh && (!domain || glanceSh.textContent.startsWith("--"))) {
+      glanceSh.textContent = `${count} ${count === 1 ? "service" : "services"}`;
+    }
+
+    if (listEl) {
+      if (!services.length) {
+        listEl.innerHTML = '<p class="muted">No services match this domain.</p>';
+      } else {
+        const rows = services.map((s) => `
+          <tr>
+            <td><strong>${escapeHtml(s.name || "--")}</strong></td>
+            <td><code>${escapeHtml(s.domain || "--")}</code></td>
+            <td><code>${s.port ?? "--"}</code></td>
+            <td>${escapeHtml(s.role || "--")}</td>
+            <td><code>${escapeHtml(s.upstream_repo || "--")}</code></td>
+          </tr>
+        `).join("");
+        listEl.innerHTML = `<table class="selfhosted-table">
+          <thead><tr><th>Service</th><th>Domain</th><th>Port</th><th>Role</th><th>Upstream</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+      }
+    }
+  } catch (err) {
+    if (listEl) listEl.innerHTML = `<p class="muted">Could not load catalog: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
 async function refreshTelemetryStudio() {
+  const domain = document.getElementById("selfhosted-domain-filter")?.value || "";
+  loadSelfHostedCatalog(domain);
   try {
     const data = await apiGet("/api/cores/hardware");
     const disk = data.disk_home || {};
-    const pct = disk.used_pct ?? 0;
-    const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
-    const fill = document.getElementById("hw-disk-fill");
-    if (fill) fill.style.width = `${pct}%`;
-    set("hw-disk-used-pct", `${pct}% used`);
-    set("hw-disk-free-gb", `${disk.free_gb ?? 0} GB free of ${disk.total_gb ?? 0} GB`);
-    set("hw-disk-path", disk.path || "");
-    set("glance-nvme", `${disk.free_gb ?? 0} GB free (${pct}%)`);
-    // Windows has no load average: the daemon sends null and we say so instead of showing zeros.
+    const ram = data.memory_ram;
     const load = data.system_load;
-    const fmt = (v) => (typeof v === "number" ? v.toFixed(2) : "n/a");
-    set("hw-load-1m", load ? fmt(load.load_1m) : "n/a");
-    set("hw-load-5m", load ? fmt(load.load_5m) : "n/a");
-    set("glance-load", load ? `${fmt(load.load_1m)} / ${fmt(load.load_5m)}` : "n/a");
+
+    const fill = document.getElementById("hw-btrfs-fill");
+    const usedPct = document.getElementById("hw-btrfs-used-pct");
+    const freeGb = document.getElementById("hw-btrfs-free-gb");
+    const glanceNvme = document.getElementById("glance-nvme");
+
+    const diskPct = disk.used_pct;
+    if (fill) fill.style.width = diskPct != null ? `${Math.min(Math.max(diskPct, 0), 100)}%` : "0%";
+    if (usedPct) usedPct.textContent = diskPct != null ? `${diskPct}% used` : "--% used";
+    if (freeGb) freeGb.textContent = `${disk.free_gb ?? "--"} GB free of ${disk.total_gb ?? "--"} GB`;
+    const diskPath = document.getElementById("hw-disk-path");
+    if (diskPath) diskPath.textContent = disk.path || "--";
+    const host = document.getElementById("hw-host");
+    if (host) host.textContent = data.host || "--";
+    if (glanceNvme) glanceNvme.textContent = disk.free_gb != null ? `${disk.free_gb} GB free (${diskPct ?? "--"}%)` : "--";
+
+    const ramFill = document.getElementById("hw-ram-fill");
+    const ramPctEl = document.getElementById("hw-ram-used-pct");
+    const ramFreeEl = document.getElementById("hw-ram-free-gb");
+    const ramUsedEl = document.getElementById("hw-ram-used-gb");
+    const glanceRam = document.getElementById("glance-ram");
+    if (ram && typeof ram === "object") {
+      const ramPct = ram.used_pct;
+      if (ramFill) ramFill.style.width = ramPct != null ? `${Math.min(Math.max(ramPct, 0), 100)}%` : "0%";
+      if (ramPctEl) ramPctEl.textContent = ramPct != null ? `${ramPct}% used` : "--% used";
+      if (ramFreeEl) ramFreeEl.textContent = `${ram.available_gb ?? "--"} GB available of ${ram.total_gb ?? "--"} GB`;
+      if (ramUsedEl) ramUsedEl.textContent = ram.used_gb != null ? `${ram.used_gb} GB` : "-- GB";
+      if (glanceRam) glanceRam.textContent = `${ram.used_gb ?? "--"} / ${ram.total_gb ?? "--"} GB (${ramPct ?? "--"}%)`;
+    } else {
+      if (ramFill) ramFill.style.width = "0%";
+      if (ramPctEl) ramPctEl.textContent = "n/a";
+      if (ramFreeEl) ramFreeEl.textContent = "--";
+      if (ramUsedEl) ramUsedEl.textContent = "--";
+      if (glanceRam) glanceRam.textContent = "n/a";
+    }
+
+    const load1m = document.getElementById("hw-load-1m");
+    const load5m = document.getElementById("hw-load-5m");
+    const glanceLoad = document.getElementById("glance-load");
+    if (load && load.load_1m != null && load.load_5m != null) {
+      const l1 = Number(load.load_1m).toFixed(2);
+      const l5 = Number(load.load_5m).toFixed(2);
+      if (load1m) load1m.textContent = l1;
+      if (load5m) load5m.textContent = l5;
+      if (glanceLoad) glanceLoad.textContent = `${l1} / ${l5}`;
+    } else {
+      if (load1m) load1m.textContent = "n/a";
+      if (load5m) load5m.textContent = "n/a";
+      if (glanceLoad) glanceLoad.textContent = "n/a";
+    }
   } catch { /* ignore */ }
 }
 
 async function runPruneBenchmark() {
   const input = document.getElementById("prune-test-input");
   const badge = document.getElementById("prune-stats-result");
+  const preview = document.getElementById("prune-output-preview");
   const btn = document.getElementById("btn-test-prune");
   const text = input ? input.value.trim() : "";
   if (!text) return;
 
-  if (btn) { btn.disabled = true; btn.textContent = "Pruning…"; }
+  if (btn) { btn.disabled = true; btn.textContent = "Compressing…"; }
   try {
     const res = await apiPost("/api/cores/prune", { text });
     if (badge) {
       badge.hidden = false;
-      badge.textContent = `Reduction: ${res.reduction_ratio} | Saved: about ${res.tokens_saved_estimate} tokens`;
+      const ratio = typeof res.reduction_ratio === "string" ? res.reduction_ratio
+        : (res.original_chars ? `${((1 - res.pruned_chars / res.original_chars) * 100).toFixed(1)}%` : "--");
+      const saved = res.tokens_saved_estimate ?? "--";
+      const ccr = res.ccr_hash ? ` | CCR ${res.ccr_hash}` : "";
+      badge.textContent = `Reduction: ${ratio} | ${res.original_chars ?? "--"} to ${res.pruned_chars ?? "--"} chars, about ${saved} tokens (chars / 3.8)${ccr}`;
+    }
+    if (preview) {
+      const pruned = res.pruned_text ?? res.reduced_text ?? "";
+      preview.textContent = pruned;
+      preview.hidden = !pruned;
     }
   } catch (err) {
     if (badge) { badge.hidden = false; badge.textContent = `Error: ${err.message}`; }
+    if (preview) preview.hidden = true;
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "Prune"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Run Pruning Benchmark"; }
   }
 }
 
-// ── DOM Listeners for Omni-Hub ───────────────────────────────────────────────
+// ── DOM Listeners for Office Studios ─────────────────────────────────────────
 document.addEventListener("DOMContentLoaded", () => {
   // Skills
   const filterInput = document.getElementById("skills-filter");
@@ -2422,15 +2971,25 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // Multimodal
+  // Documents
   const btnConvert = document.getElementById("btn-mm-convert");
   if (btnConvert) btnConvert.addEventListener("click", runMultimodalConvert);
+  const mmInput = document.getElementById("mm-file-input");
+  if (mmInput) {
+    mmInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") runMultimodalConvert();
+    });
+  }
 
-  // Telemetry
+  // Telemetry & Self-Hosted Catalog
   const btnTelemRefresh = document.getElementById("btn-telemetry-full-refresh");
   if (btnTelemRefresh) btnTelemRefresh.addEventListener("click", refreshTelemetryStudio);
   const btnGlanceRefresh = document.getElementById("btn-refresh-telemetry");
   if (btnGlanceRefresh) btnGlanceRefresh.addEventListener("click", refreshTelemetryStudio);
   const btnPrune = document.getElementById("btn-test-prune");
   if (btnPrune) btnPrune.addEventListener("click", runPruneBenchmark);
+  const shFilter = document.getElementById("selfhosted-domain-filter");
+  if (shFilter) {
+    shFilter.addEventListener("change", (e) => loadSelfHostedCatalog(e.target.value));
+  }
 });

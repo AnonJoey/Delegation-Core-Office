@@ -8,11 +8,19 @@ description = "`0` stops the SessionStart brief from asking a daemon on another 
 [DELEGATION_CORE_COMPRESS_WORKERS]
 description = "Worker processes for output compression, so it never holds the daemon's event loop. Default: half the CPUs, at most 4. `0` compresses in a thread of the daemon instead."
 
+# instancia.py, dashboard/src-tauri/src/lib.rs
+[DELEGATION_CORE_DONO]
+description = "Declares who started the running process (`app` when launched by the desktop app) so `/api/instancia` reports ownership accurately without guessing from cgroups."
+
 [DELEGATION_CORE_GRAPH_REBUILD_MEMORY_LIMIT_MB]
 description = "Memory cap, in MB, for the background graph rebuild started by the git post-commit hook (Linux and macOS). Unset: no cap. The rebuild always runs at lower priority."
 
 [DELEGATION_CORE_HOME]
 description = "Folder of the DAG run history (`dag_executions.db`) kept by `dag_run`. Default `~/.delegation_core`, also when the variable is set but empty. The rest of the program's state always lives in `~/.delegation_core`."
+
+# instancia.py, cli.py, dashboard/src-tauri/src/lib.rs
+[DELEGATION_CORE_PAI_PID]
+description = "Parent PID watched by `instancia.vigiar_pai_do_ambiente()` when the desktop app starts `delegation-core run`. If the parent exits unexpectedly, the daemon shuts itself down gracefully."
 
 [DELEGATION_CORE_SEM_DAEMON]
 description = "Any non-empty value makes `shell`, `recall` and the `filters hook` skip the daemon and filter in their own process, the path used when the daemon does not answer. For diagnosis, and set by the test suite so no test talks to a real daemon."

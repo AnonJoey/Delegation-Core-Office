@@ -53,12 +53,8 @@ MAIN_JS = RAIZ / "dashboard" / "src" / "main.js"
 #:   como ferramenta MCP (`graph_affected`), e o painel nao expoe. Medido em
 #:   26/09/2026: nenhuma ocorrencia de "affected" no `index.html` nem no
 #:   `main.js`. Fica declarada aqui ate alguem decidir se vira painel ou nao.
-#: - `/api/cores/skill`: consulta direta de detalhes de uma skill individual por ID.
-#:   O dashboard web consome `/api/cores/skills` (busca agregada), mantendo esta
-#:   rota para consultas programáticas pontuais e extensões.
 SEM_INTERFACE_DE_PROPOSITO = {
     "/api/graphs/affected",
-    "/api/cores/skill",
 }
 
 

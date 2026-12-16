@@ -2144,7 +2144,8 @@ def dream_run(days: int = 2, write_note: bool = True) -> str:
 def usage_report(days: int = 7) -> str:
     """What each tool cost and delivered: calls, errors, latency, characters in and out.
 
-    Also `tokens_apontados_teto`: the size of the notes the answers pointed to,
+    Also `por_cliente` (calls, characters, and estimated delivered tokens per MCP client) and
+    `tokens_apontados_teto`: the size of the notes the answers pointed to,
     an upper bound on what the caller would have read without the tool (not a
     saving). Token figures are estimates at 4 characters per token.
     """
@@ -3579,13 +3580,19 @@ def run_server(cfg: Config):
             # this module (the tests and the capability registry both import it).
             from . import dashboard_api
 
+            atras = bool(getattr(cfg, "dashboard_behind_mcp", False))
             dashboard_api.serve_in_process(
                 cfg, _vault, _tracker,
-                host=cfg.server_host, port=cfg.dashboard_port,
+                host="127.0.0.1" if atras else cfg.server_host, port=cfg.dashboard_port,
             )
+            if atras:
+                from . import painel_na_porta_do_mcp
+                painel_na_porta_do_mcp.registrar(mcp, cfg.dashboard_port)
+                logger.info("dashboard API on 127.0.0.1:%d, served to the network on the MCP port %d",
+                            cfg.dashboard_port, cfg.server_port)
         except OSError as e:
             logger.warning(
-                "dashboard API not served on port %d (%s) — the dashboard will "
+                "dashboard API not served on port %d (%s); the dashboard will "
                 "fall back to spawning its own sidecar", cfg.dashboard_port, e,
             )
 

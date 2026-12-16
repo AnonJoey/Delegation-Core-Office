@@ -1,54 +1,107 @@
+/* Painel classico do delegation-core, na identidade visual v3 da Grimstone Solutions.
+   Os mesmos tokens do Observatorio (grimstone/observatorio.css): preto #0b0b0b, branco e laranja #e86828,
+   nessa ordem. Saira nos titulos, IBM Plex Sans na leitura, IBM Plex Mono em dado, rotulo, numero e codigo.
+   As fontes vem embutidas em grimstone/fontes (o index.html carrega fontes.css antes desta folha), entao
+   nada sai para a rede. Cantos retos, linhas finas, sem gradiente e sem brilho; o laranja fica no destaque,
+   no item ativo e no que esta vivo. Plex Mono so tem os pesos 400 e 500 embutidos, Plex Sans de 400 a 600. */
+
 :root {
-  --bg-app: #0f111a;
-  --bg-panel: rgba(22, 24, 34, 0.85);
-  --bg-card: rgba(30, 33, 48, 0.65);
-  --bg-card-hover: rgba(42, 46, 68, 0.8);
-  --bg-hover: rgba(255, 255, 255, 0.06);
-  --bg-active: rgba(122, 162, 247, 0.15);
+  --fundo: #0b0b0b;
+  --superficie: #141414;
+  --superficie-2: #1c1c1c;
+  --linha: #333333;
+  --tinta: #ffffff;
+  --apagado: #a3a3a3;
+  --sumido: #5c5c5c;
+  --laranja: #e86828;
+  --laranja-texto: #e86828;
+  --laranja-claro: #ff7838;
+  --laranja-brilho: #ff9b5e;
+  --sobre-laranja: #0b0b0b;
+  --perigo: #e58b7a;
+  --titulo: "Saira", "Bahnschrift", "DIN Alternate", "Roboto Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --texto: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", "JetBrains Mono", "Cascadia Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --border-subtle: rgba(255, 255, 255, 0.09);
-  --border-muted: rgba(255, 255, 255, 0.16);
-  --border-glow: rgba(122, 162, 247, 0.4);
+  /* Legacy alias tokens kept for backwards compatibility with component rules. */
+  --bg-app: var(--fundo);
+  --bg-panel: var(--fundo);
+  --bg-card: var(--superficie);
+  --bg-card-hover: var(--superficie-2);
+  --bg-hover: var(--superficie-2);
+  --bg-active: var(--superficie-2);
 
-  --fg-main: #c0caf5;
-  --fg-heading: #ffffff;
-  --fg-muted: #9aa5ce;
-  --fg-dim: #565f89;
+  --border-subtle: var(--linha);
+  --border-muted: var(--sumido);
+  --border-glow: var(--laranja);
 
-  --accent-cyan: #7dcfff;
-  --accent-blue: #7aa2f7;
-  --accent-purple: #bb9af7;
-  --accent-emerald: #9ece6a;
-  --accent-amber: #e0af68;
-  --accent-rose: #f7768e;
+  --fg-main: var(--tinta);
+  --fg-heading: var(--tinta);
+  --fg-muted: var(--apagado);
+  --fg-dim: var(--sumido);
 
-  --graph-1: #7aa2f7;
-  --graph-2: #ff9e64;
-  --graph-3: #7dcfff;
-  --graph-4: #bb9af7;
-  --graph-5: #9ece6a;
-  --graph-6: #f7768e;
-  --graph-other: #565f89;
+  --accent-cyan: var(--laranja-texto);
+  --accent-blue: var(--laranja-texto);
+  --accent-purple: var(--apagado);
+  --accent-emerald: var(--laranja-texto);
+  --accent-amber: var(--laranja-brilho);
+  --accent-rose: var(--perigo);
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  /* Vault graph folder palette (dark theme), matching PALETA_DO_GRAFO in main.js. */
+  --graph-1: #e86828;
+  --graph-2: #ffffff;
+  --graph-3: #ff9b5e;
+  --graph-4: #a3a3a3;
+  --graph-5: #e58b7a;
+  --graph-6: #ff7838;
+  --graph-other: #5c5c5c;
 
-  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-glow: 0 0 24px rgba(122, 162, 247, 0.18);
-  --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.65);
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
 
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --shadow-sm: none;
+  --shadow-glow: none;
+  --shadow-modal: none;
+
+  font-family: var(--texto);
   font-size: 13.5px;
   line-height: 1.5;
-  color: var(--fg-main);
-  background-color: var(--bg-app);
+  color: var(--tinta);
+  background-color: var(--fundo);
+  color-scheme: dark;
+}
+
+/* Grimstone v3 light theme: black and white swap places; orange remains graphical/active accent
+   while accent text uses --laranja-texto (#0b0b0b) to maintain WCAG AA contrast on white. */
+:root[data-tema="claro"] {
+  --fundo: #ffffff;
+  --superficie: #f4f4f4;
+  --superficie-2: #eaeaea;
+  --linha: #d4d4d4;
+  --tinta: #0b0b0b;
+  --apagado: #5c5c5c;
+  --sumido: #a3a3a3;
+  --laranja: #e86828;
+  --laranja-texto: #0b0b0b;
+  --laranja-claro: #c95216;
+  --laranja-brilho: #9e3f0e;
+  --sobre-laranja: #0b0b0b;
+  --perigo: #8f2d2d;
+  --graph-1: #e86828;
+  --graph-2: #0b0b0b;
+  --graph-3: #b84a14;
+  --graph-4: #5c5c5c;
+  --graph-5: #8f2d2d;
+  --graph-6: #333333;
+  --graph-other: #a3a3a3;
+  color-scheme: light;
 }
 
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: var(--border-muted) transparent;
+  scrollbar-color: var(--linha) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -57,8 +110,8 @@
 }
 
 *::-webkit-scrollbar-thumb {
-  background: var(--border-muted);
-  border-radius: 4px;
+  background: var(--linha);
+  border-radius: 0;
 }
 
 *::-webkit-scrollbar-track {
@@ -70,21 +123,79 @@
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-cyan);
+  outline: 2px solid var(--laranja);
   outline-offset: 1px;
+}
+
+/* Titulo em Saira e codigo em Plex Mono em todo lugar, inclusive no HTML que o main.js monta.
+   Botao, campo e lista ficariam na fonte do sistema sem o inherit. */
+h1, h2, h3, h4 {
+  font-family: var(--titulo);
+  letter-spacing: 0.01em;
+}
+
+code, pre, kbd, samp {
+  font-family: var(--mono);
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+b, strong {
+  font-weight: 600;
+}
+
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"] {
+  accent-color: var(--laranja);
+}
+
+::placeholder {
+  color: var(--sumido);
+}
+
+.muted {
+  color: var(--apagado);
+}
+
+.text-subtle {
+  font: 400 11px/1.4 var(--mono);
+  color: var(--apagado);
+}
+
+.text-center {
+  text-align: center;
+}
+
+select {
+  background: var(--superficie);
+  color: var(--tinta);
+  border: 1px solid var(--linha);
+  border-radius: 0;
+  padding: 3px 6px;
+  font: 400 12px/1.4 var(--mono);
+}
+
+select:focus {
+  border-color: var(--laranja);
 }
 
 body {
   margin: 0;
   height: 100vh;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 0%, #111827 0%, #080c14 100%);
+  display: flex;
+  flex-direction: column;
+  background: var(--fundo);
 }
 
 .app {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  flex: 1;
+  min-height: 0;
 }
 
 /* ── Top Bar / Command Telemetry Header ────────────────────────────────────────── */
@@ -95,10 +206,8 @@ body {
   justify-content: space-between;
   gap: 16px;
   padding: 10px 20px;
-  background: var(--bg-panel);
-  backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-sm);
+  background: var(--fundo);
+  border-bottom: 1px solid var(--linha);
   z-index: 10;
 }
 
@@ -106,42 +215,43 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
 }
 
+/* A marca em tamanho pequeno e a lapide com a estrela (grimstone/lapide-preta-contorno-estrela.svg):
+   contorno branco, corpo preto, estrela branca. O nome da empresa nao vai em texto ao lado dela. */
 .brand-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  background: linear-gradient(135deg, rgba(0, 242, 254, 0.2), rgba(168, 85, 247, 0.2));
-  border: 1px solid var(--border-glow);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent-cyan);
-  box-shadow: var(--shadow-glow);
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.brand-icon img {
+  display: block;
+  height: 30px;
+  width: auto;
 }
 
 .brand-text {
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
 .brand-name {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  color: var(--fg-main);
-  background: linear-gradient(90deg, #ffffff, var(--fg-muted));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  font: 600 15px/1.1 var(--titulo);
+  font-stretch: 112%;
+  letter-spacing: 0.06em;
+  color: var(--tinta);
+  white-space: nowrap;
 }
 
 .brand-badge {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--accent-cyan);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font: 400 11px/1.2 var(--mono);
+  color: var(--apagado);
+  white-space: nowrap;
 }
 
 .server-controls {
@@ -154,56 +264,51 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(16, 185, 129, 0.15);
-  color: var(--accent-emerald);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--laranja);
+  border: 1px solid var(--laranja);
+  border-radius: 0;
   padding: 5px 12px;
-  font-size: 12px;
-  font-weight: 600;
+  font: 500 12px/1.2 var(--mono);
   cursor: pointer;
   transition: all 150ms ease;
 }
 
 .btn-power:hover {
-  background: rgba(16, 185, 129, 0.25);
-  box-shadow: 0 0 12px rgba(16, 185, 129, 0.3);
+  background: var(--superficie-2);
 }
 
 .btn-power.off {
-  background: rgba(244, 63, 94, 0.15);
-  color: var(--accent-rose);
-  border-color: rgba(244, 63, 94, 0.35);
+  color: var(--perigo);
+  border-color: var(--perigo);
 }
 
 .btn-power.off:hover {
-  background: rgba(244, 63, 94, 0.25);
-  box-shadow: 0 0 12px rgba(244, 63, 94, 0.3);
+  background: var(--superficie-2);
 }
 
 .btn-ctrl-action {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(23, 32, 54, 0.8);
-  color: var(--fg-main);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--apagado);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 5px 12px;
-  font-size: 12px;
-  font-weight: 500;
+  font: 500 12px/1.2 var(--mono);
   cursor: pointer;
   transition: all 150ms ease;
 }
 
 .btn-ctrl-action:hover {
-  border-color: var(--accent-cyan);
-  background: rgba(0, 242, 254, 0.1);
+  border-color: var(--laranja);
+  color: var(--tinta);
 }
 
 /* Minimise/maximise/close are the one part of this bar that must survive any
    width. Without flex-shrink:0 an over-full topbar pushes them past the right
-   edge of the window — observed at 1290px, where close and maximise were
+   edge of the window: observed at 1290px, where close and maximise were
    simply not on screen and the window could only be closed with a shortcut. */
 .window-controls {
   display: flex;
@@ -214,12 +319,12 @@ body {
 }
 
 .win-btn {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border-subtle);
-  color: var(--fg-muted);
+  background: transparent;
+  border: 1px solid var(--linha);
+  color: var(--apagado);
   width: 26px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -228,20 +333,20 @@ body {
 }
 
 .win-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--fg-main);
+  border-color: var(--laranja);
+  color: var(--tinta);
 }
 
 .win-btn.win-close:hover {
-  background: rgba(244, 63, 94, 0.8);
-  color: #fff;
-  border-color: rgba(244, 63, 94, 0.9);
+  background: var(--perigo);
+  color: var(--fundo);
+  border-color: var(--perigo);
 }
 
 /* The telemetry ribbon is the widest thing in the topbar and the only one that
    can give ground: the brand block and the window controls are both
    flex-shrink:0, so without min-width:0 here the row overflows and pushes
-   minimise/maximise/close off the right edge. That is not hypothetical — at 900px,
+   minimise/maximise/close off the right edge. That is not hypothetical: at 900px,
    the app's own declared minWidth, the controls were unreachable and the window
    could only be closed from the keyboard. Shrinking with a horizontal scroll
    keeps every field readable while the controls stay put. */
@@ -262,15 +367,18 @@ body {
   display: none;
 }
 
+/* Plex Mono e mais larga que a Inter de antes: rotulo e valor um ponto menores e menos espaco entre os
+   campos, para a faixa inteira caber ao lado da marca e dos clientes numa janela de 1500px. */
 .status-fields {
   display: flex;
   align-items: center;
-  gap: 12px;
-  background: rgba(8, 12, 20, 0.6);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 5px 14px;
-  font-size: 12px;
+  gap: 10px;
+  background: transparent;
+  border: 1px solid var(--linha);
+  border-radius: 0;
+  padding: 5px 10px;
+  font: 400 11.5px/1.3 var(--mono);
+  color: var(--tinta);
 }
 
 .stat {
@@ -281,48 +389,45 @@ body {
 }
 
 .stat-label {
-  color: var(--fg-dim);
-  font-size: 11px;
+  color: var(--apagado);
+  font: 400 10.5px/1.3 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
 }
 
+/* A luz do estado, quadrada como no Observatorio: laranja quando esta no ar, vermelho apagado quando falta. */
 .dot {
   display: inline-block;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: 0;
 }
 
 .dot.ok {
-  background: var(--accent-emerald);
-  box-shadow: 0 0 8px var(--accent-emerald);
+  background: var(--laranja);
 }
 
 .dot.bad {
-  background: var(--accent-rose);
-  box-shadow: 0 0 8px var(--accent-rose);
+  background: var(--perigo);
 }
 
 .btn-llama {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(23, 32, 54, 0.8);
-  color: var(--fg-main);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--apagado);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 5px 12px;
-  font-size: 12px;
-  font-weight: 500;
+  font: 500 12px/1.2 var(--mono);
   cursor: pointer;
   transition: all 150ms ease;
 }
 
 .btn-llama:hover:not(:disabled) {
-  border-color: var(--accent-cyan);
-  background: rgba(0, 242, 254, 0.1);
-  box-shadow: var(--shadow-glow);
+  border-color: var(--laranja);
+  color: var(--tinta);
 }
 
 .btn-llama:disabled {
@@ -332,11 +437,11 @@ body {
 
 /* The squeeze belongs to the chip list, not the label. `overflow: hidden` here
    resolved this box's min-width:auto to 0, so it shrank past its own content
-   and clipped the label mid-word — the header read "CLIE" at 1100px with no
+   and clipped the label mid-word: the header read "CLIE" at 1100px with no
    chip visible at all.
 
    The squeeze now lands where it should: min-width:0 here and on .clients-list
-   lets both shrink (removing overflow:hidden alone is not enough — the list's
+   lets both shrink (removing overflow:hidden alone is not enough: the list's
    min-content contribution still floors this box and pushed the window controls
    off screen), while .section-label is flex-shrink:0 so the word stays whole
    and .clients-list keeps the overflow-x:auto it already had. Measured at
@@ -346,26 +451,41 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: 40%;
+  max-width: 34%;
   min-width: 0;
 }
 
-/* Below this the telemetry ribbon alone fills the bar and the chip list gets
-   no usable width, so the section would be a label introducing nothing. The
-   Fleet tab (Ctrl+4) renders the same /api/clients response as full cards, so
-   hiding the strip here costs no information. */
-@media (max-width: 1280px) {
+/* Below 1380px the telemetry ribbon needs the full middle width so fields never clip mid-word;
+   the Fleet Inspector (Ctrl+4) displays the full /api/clients cards. */
+@media (max-width: 1380px) {
   .topbar-clients {
     display: none;
   }
 }
 
+@media (max-width: 1200px) {
+  .topbar {
+    gap: 10px;
+    padding: 8px 12px;
+  }
+  .status-fields {
+    gap: 8px;
+    padding: 4px 8px;
+    font: 400 11px/1.3 var(--mono);
+  }
+  .stat {
+    gap: 4px;
+  }
+  .stat-label {
+    font: 400 10px/1.3 var(--mono);
+  }
+}
+
 .section-label {
-  font-size: 11px;
-  font-weight: 600;
+  font: 500 11px/1.2 var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--fg-dim);
+  letter-spacing: 0.12em;
+  color: var(--apagado);
   white-space: nowrap;
   flex-shrink: 0;   /* the list shrinks, the word does not */
 }
@@ -375,7 +495,9 @@ body {
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 2px;
-  min-width: 0;   /* absorb the squeeze here — see .topbar-clients above */
+  min-width: 0;   /* absorb the squeeze here, see .topbar-clients above */
+  font: 400 11.5px/1.3 var(--mono);
+  white-space: nowrap;
 }
 
 .client-chip {
@@ -383,20 +505,20 @@ body {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border-subtle);
-  border-radius: 20px;
-  font-size: 11px;
+  background: transparent;
+  border: 1px solid var(--linha);
+  border-radius: 0;
+  font: 400 11px/1.3 var(--mono);
   white-space: nowrap;
 }
 
 .client-name {
-  font-weight: 600;
-  color: var(--accent-cyan);
+  font-weight: 500;
+  color: var(--tinta);
 }
 
 .client-meta {
-  color: var(--fg-muted);
+  color: var(--apagado);
 }
 
 /* ── Layout & Main Workspace ─────────────────────────────────────────────────── */
@@ -413,16 +535,17 @@ body {
   min-width: 220px;
   max-width: 650px;
   flex-shrink: 0;
-  background: var(--bg-panel);
+  background: var(--fundo);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-/* Resizable Splitter Handle */
+/* Resizable Splitter Handle. A linha fina e a borda da doca ao lado; a alca so aparece em laranja
+   quando o ponteiro esta sobre ela ou arrastando. */
 .resizer {
   width: 5px;
-  background: var(--border-subtle);
+  background: var(--fundo);
   cursor: col-resize;
   flex-shrink: 0;
   transition: background 150ms ease;
@@ -431,60 +554,104 @@ body {
 
 .resizer:hover,
 .resizer.resizing {
-  background: var(--accent-cyan);
-  box-shadow: 0 0 8px var(--accent-cyan);
+  background: var(--laranja);
 }
 
 .pane-header {
   padding: 12px 16px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
 }
 
 .pane-title-group {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-width: 0;
 }
 
 .pane-title {
-  font-size: 13px;
-  font-weight: 600;
   margin: 0;
-  color: var(--fg-main);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .pane-subtitle {
-  font-size: 11px;
-  color: var(--fg-dim);
+  font: 400 11px/1.4 var(--mono);
+  color: var(--apagado);
+}
+
+/* Titulo de secao do Observatorio: [ TITULO ] seguido de barras ate o fim da linha. */
+.dock-title,
+.pane-title,
+.pane-section-header,
+.vigia-card h3,
+.note-links-group h4,
+.note-history h4 {
+  display: flex;
+  align-items: center;
+  font: 500 11px/1.2 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--laranja);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.dock-title::before,
+.pane-title::before,
+.pane-section-header::before,
+.vigia-card h3::before,
+.note-links-group h4::before,
+.note-history h4::before {
+  content: "[ " / "";
+  white-space: pre;
+  color: var(--apagado);
+}
+
+.dock-title::after,
+.pane-title::after,
+.pane-section-header::after,
+.vigia-card h3::after,
+.note-links-group h4::after,
+.note-history h4::after {
+  content: " ] ////////////////////////////////////////////////////////////////////////////////////////////" / "";
+  white-space: pre;
+  color: var(--sumido);
+  flex: 1;
+  overflow: hidden;
+  letter-spacing: 0;
 }
 
 .graph-tab-toggle {
   display: flex;
-  background: rgba(8, 12, 20, 0.6);
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  gap: 2px;
 }
 
 .graph-toggle-btn {
   background: transparent;
-  border: none;
-  color: var(--fg-muted);
+  border: 1px solid var(--linha);
+  color: var(--apagado);
   padding: 3px 10px;
-  font-size: 11px;
-  font-weight: 500;
-  border-radius: 4px;
+  font: 500 11px/1.4 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border-radius: 0;
   cursor: pointer;
   transition: all 120ms ease;
 }
 
+.graph-toggle-btn:hover {
+  color: var(--tinta);
+  border-color: var(--laranja);
+}
+
 .graph-toggle-btn.active {
-  background: var(--accent-blue);
-  color: #fff;
+  background: var(--laranja);
+  border-color: var(--laranja);
+  color: var(--sobre-laranja);
 }
 
 .graph-view-container {
@@ -499,17 +666,22 @@ body {
   padding: 8px 12px;
   display: flex;
   gap: 8px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
 }
 
 .graph-toolbar input {
   flex: 1;
-  background: rgba(8, 12, 20, 0.6);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 4px 10px;
-  color: var(--fg-main);
-  font-size: 12px;
+  color: var(--tinta);
+  font: 400 12px/1.4 var(--mono);
+}
+
+.graph-toolbar input:focus {
+  border-color: var(--laranja);
+  outline: none;
 }
 
 .graph-controls {
@@ -518,29 +690,29 @@ body {
 }
 
 .ctrl-btn {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border-subtle);
-  color: var(--fg-muted);
+  background: transparent;
+  border: 1px solid var(--linha);
+  color: var(--apagado);
   width: 24px;
   height: 24px;
-  border-radius: 4px;
+  border-radius: 0;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font: 500 12px/1 var(--mono);
 }
 
 .ctrl-btn:hover {
-  border-color: var(--accent-cyan);
-  color: var(--fg-main);
+  border-color: var(--laranja);
+  color: var(--tinta);
 }
 
 .canvas-wrapper {
   flex: 1;
   position: relative;
   min-height: 0;
-  background: #060911;
+  background: var(--fundo);
 }
 
 #graph-canvas {
@@ -555,42 +727,49 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(6, 9, 17, 0.85);
+  background: var(--fundo);
   z-index: 2;
 }
 
 .graph-legend {
   padding: 8px 12px;
-  background: rgba(15, 23, 42, 0.9);
-  border-top: 1px solid var(--border-subtle);
+  background: var(--fundo);
+  border-top: 1px solid var(--linha);
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
-  font-size: 11px;
+  font: 400 11px/1.4 var(--mono);
 }
 
 .legend-item {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--fg-muted);
+  color: var(--apagado);
 }
 
 .legend-swatch {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: 0;
 }
 
 .graph-hint {
   padding: 6px 12px;
   font-size: 10.5px;
-  color: var(--fg-dim);
-  background: rgba(8, 12, 20, 0.8);
-  border-top: 1px solid var(--border-subtle);
+  color: var(--apagado);
+  background: var(--fundo);
+  border-top: 1px solid var(--linha);
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.code-graph-selector-bar {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--linha);
 }
 
 /* Main Content Area */
@@ -616,8 +795,8 @@ body {
   align-items: center;
   gap: 4px;
   padding: 10px 0;
-  background: var(--bg-panel);
-  border-right: 1px solid var(--border-subtle);
+  background: var(--fundo);
+  border-right: 1px solid var(--linha);
 }
 
 .ribbon-btn {
@@ -627,24 +806,24 @@ body {
   height: 36px;
   background: transparent;
   border: none;
-  border-radius: var(--radius, 6px);
-  color: var(--fg-muted);
+  border-radius: 0;
+  color: var(--apagado);
   cursor: pointer;
   transition: color 120ms ease, background 120ms ease;
 }
 
 .ribbon-btn:hover {
-  color: var(--fg-main);
-  background: rgba(255, 255, 255, 0.05);
+  color: var(--tinta);
+  background: var(--superficie);
 }
 
 .ribbon-btn.active {
-  color: var(--accent-cyan);
-  background: rgba(0, 242, 254, 0.08);
+  color: var(--laranja);
+  background: var(--superficie);
 }
 
 .ribbon-btn:focus-visible {
-  outline: 2px solid var(--accent-cyan);
+  outline: 2px solid var(--laranja);
   outline-offset: -2px;
 }
 
@@ -660,8 +839,8 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-panel);
-  border-right: 1px solid var(--border-subtle);
+  background: var(--fundo);
+  border-right: 1px solid var(--linha);
   overflow: hidden;
 }
 
@@ -671,8 +850,8 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-panel);
-  border-left: 1px solid var(--border-subtle);
+  background: var(--fundo);
+  border-left: 1px solid var(--linha);
   overflow: hidden;
 }
 
@@ -686,15 +865,7 @@ body {
 .dock-header {
   flex: 0 0 auto;
   padding: 10px 14px 6px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.dock-title {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--fg-dim);
+  border-bottom: 1px solid var(--linha);
 }
 
 
@@ -711,7 +882,7 @@ body {
 
 /* The vault navigator stacks three rows in one 260px column: filter, folders,
    notes. Both lists were written as fixed-width columns for the old three-column
-   main area, so their widths and dividers have to go — left as-is they keep a
+   main area, so their widths and dividers have to go: left as-is they keep a
    260px note list and a right border inside a 260px dock, which clips the notes
    and draws a rule down the middle of the panel.
 
@@ -726,7 +897,7 @@ body {
 
 /* Indent steps for the explorer tree. These exist as classes rather than inline
    padding because the app's CSP is `style-src 'self'` with no 'unsafe-inline',
-   under which WebKit silently drops style attributes — the reason the folder
+   under which WebKit silently drops style attributes, the reason the folder
    tree rendered flat for as long as it has. 18px a level, from a 8px base. */
 .explorer .indent-0 { padding-left: 8px; }
 .explorer .indent-1 { padding-left: 26px; }
@@ -750,18 +921,19 @@ body {
 /* A note is a leaf: no caret column, and it reads lighter than the folder that
    holds it so the hierarchy is legible without lines or extra chrome. */
 .explorer .note-row {
-  color: var(--fg-muted);
+  color: var(--apagado);
   font-size: 12.5px;
   display: block;
   white-space: normal;
 }
 
 /* .list-item is justify-content: space-between, which suits a two-column row but
-   floats a folder's name away from its own caret — at depth the name drifts to
+   floats a folder's name away from its own caret: at depth the name drifts to
    the middle of the row and the indent stops reading as hierarchy. In a tree the
-   name belongs against the caret, with the count pushed to the far edge. */
+   name belongs against the caret, with the count pushed to the far edge.
+   A pasta vai em Plex Mono, como no arquivo do Observatorio; a nota fica em Plex Sans. */
 .explorer .dir-row {
-  font-weight: 500;
+  font: 500 12px/1.45 var(--mono);
   justify-content: flex-start;
   gap: 6px;
 }
@@ -774,19 +946,19 @@ body {
   flex: 0 0 auto;
   width: 12px;
   text-align: center;
-  color: var(--fg-dim);
+  color: var(--sumido);
 }
 
 .explorer .note-row.active {
-  background: var(--bg-active);
-  color: var(--accent-cyan);
+  background: var(--superficie);
+  color: var(--tinta);
+  box-shadow: inset 2px 0 0 var(--laranja);
 }
 
 .explorer-hint {
   padding: 5px 10px;
-  font-size: 11.5px;
-  color: var(--fg-dim);
-  font-style: italic;
+  font: 400 11.5px/1.4 var(--mono);
+  color: var(--apagado);
 }
 
 .explorer .list-more {
@@ -795,17 +967,18 @@ body {
   margin: 2px 4px 6px;
   padding: 5px 8px;
   text-align: left;
-  font-size: 11.5px;
-  color: var(--fg-dim);
+  font: 500 11.5px/1.3 var(--mono);
+  color: var(--apagado);
   background: transparent;
-  border: 1px dashed var(--border-subtle);
-  border-radius: var(--radius-sm);
+  border: 1px dashed var(--linha);
+  border-radius: 0;
   cursor: pointer;
 }
 
 .explorer .list-more:hover {
-  color: var(--fg-main);
-  background: var(--bg-hover);
+  color: var(--tinta);
+  border-color: var(--laranja);
+  background: var(--superficie);
 }
 
 .dock-panel .folder-list-pane {
@@ -813,7 +986,7 @@ body {
   flex: 0 1 auto;
   max-height: 34%;
   border-right: none;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
 }
 
 .dock-panel .note-list-pane {
@@ -824,10 +997,19 @@ body {
   background: transparent;
 }
 
+/* A lista de processos tambem veio da coluna larga com 320px fixos: dentro da doca de 260px o botao
+   + New ficava do lado de fora, cortado (visto nas capturas do painel, antes e depois da identidade). */
+.dock-panel .task-list-pane {
+  width: auto;
+  border-right: none;
+}
+
 .dock-panel .search-studio-hero { padding: 12px 14px; }
 .dock-panel .search-studio-hero h2 { font-size: 13px; margin: 0 0 4px; }
 .dock-panel .search-studio-hero .search-subtext { font-size: 11px; margin: 0 0 8px; }
-.dock-panel .search-input-group { flex-direction: column; gap: 6px; }
+.dock-panel .search-input-group { flex-direction: column; gap: 6px; padding: 8px; }
+.dock-panel .search-input-group input { width: 100%; min-width: 0; padding: 6px 8px; font-size: 12.5px; }
+.dock-panel .search-input-group button { width: 100%; justify-content: center; text-align: center; }
 
 /* MCP connections */
 .mcp-conn-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
@@ -835,17 +1017,18 @@ body {
 .mcp-conn {
   padding: 8px 10px;
   margin-bottom: 6px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
 }
 
 .mcp-conn-head { display: flex; align-items: center; gap: 7px; margin-bottom: 3px; }
-.mcp-conn-name { font-weight: 600; font-size: 12px; color: var(--accent-cyan); }
-.mcp-conn-meta { font-size: 11px; color: var(--fg-muted); }
+.mcp-conn-name { font: 500 12px/1.3 var(--mono); color: var(--tinta); }
+.mcp-conn-meta { font-size: 11px; color: var(--apagado); }
 
 /* Engine mode reads as a state, so each mode gets its own colour rather than
-   relying on a label that the ribbon hides. */
+   relying on a label that the ribbon hides. Na identidade: local (o modelo da casa esta vivo) em laranja,
+   hybrid no laranja mais claro, agent em branco. */
 /* The select is invisible and stretched over the icon, so the native dropdown
    opens on click while the ribbon keeps its icon-only look. */
 .ribbon-select-wrap {
@@ -854,11 +1037,11 @@ body {
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-sm);
-  color: var(--fg-muted);
+  border-radius: 0;
+  color: var(--apagado);
   cursor: pointer;
 }
-.ribbon-select-wrap:hover { color: var(--fg-main); background: var(--bg-hover); }
+.ribbon-select-wrap:hover { color: var(--tinta); background: var(--superficie); }
 .ribbon-select-wrap select {
   position: absolute;
   inset: 0;
@@ -867,15 +1050,15 @@ body {
   appearance: none;
   border: none;
 }
-.ribbon-select-wrap:has(select[data-mode="local"])  { color: var(--accent-emerald); }
-.ribbon-select-wrap:has(select[data-mode="hybrid"]) { color: var(--accent-amber); }
-.ribbon-select-wrap:has(select[data-mode="agent"])  { color: var(--accent-purple); }
+.ribbon-select-wrap:has(select[data-mode="local"])  { color: var(--laranja); }
+.ribbon-select-wrap:has(select[data-mode="hybrid"]) { color: var(--laranja-brilho); }
+.ribbon-select-wrap:has(select[data-mode="agent"])  { color: var(--tinta); }
 
 .mcp-conn.is-dormant { opacity: 0.55; }
 
-.ribbon-engine[data-mode="local"]  { color: var(--accent-emerald); }
-.ribbon-engine[data-mode="hybrid"] { color: var(--accent-amber); }
-.ribbon-engine[data-mode="agent"]  { color: var(--accent-purple); }
+.ribbon-engine[data-mode="local"]  { color: var(--laranja); }
+.ribbon-engine[data-mode="hybrid"] { color: var(--laranja-brilho); }
+.ribbon-engine[data-mode="agent"]  { color: var(--tinta); }
 
 .dock-body {
   flex: 1;
@@ -886,7 +1069,7 @@ body {
 
 /* Actions moved down from the top bar. They keep their original ids so every
    existing handler still binds; only the presentation changes. The labels stay in
-   the DOM (updateLlamaButton writes into .btn-text) but are visually hidden —
+   the DOM (updateLlamaButton writes into .btn-text) but are visually hidden,
    removing them would break that write, and the title attribute already carries
    the same information to both pointer and screen reader. */
 .ribbon-action .btn-text {
@@ -901,34 +1084,34 @@ body {
 .ribbon-action { position: relative; }
 
 /* The power control keeps its meaning through colour once its label is hidden:
-   green while serving, red when paused. */
-.ribbon-power.is-on { color: var(--accent-emerald); }
-.ribbon-power.is-off { color: var(--accent-rose); }
+   laranja while serving (vivo), vermelho apagado when paused. */
+.ribbon-power.is-on { color: var(--laranja); }
+.ribbon-power.is-off { color: var(--perigo); }
 
 /* llama.cpp reads as a state, not just an action: tinted while it is running. */
-#llama-toggle-btn[data-action="stop"] { color: var(--accent-cyan); }
+#llama-toggle-btn[data-action="stop"] { color: var(--laranja); }
 #llama-toggle-btn:disabled { opacity: 0.45; cursor: default; }
 
 .ribbon-divider {
   width: 20px;
   height: 1px;
   margin: 4px 0;
-  background: var(--border-subtle);
+  background: var(--linha);
 }
 
-.ribbon-toggle { color: var(--fg-muted); }
-.ribbon-toggle.collapsed { color: var(--accent-cyan); }
+.ribbon-toggle { color: var(--apagado); }
+.ribbon-toggle.collapsed { color: var(--laranja); }
 
 /* The marker travels down the column instead of blinking to its new place.
-   Y is set from measured geometry in main.js — CSS only animates it. */
+   Y is set from measured geometry in main.js; CSS only animates it. */
 .ribbon-indicator {
   position: absolute;
   left: 0;
   top: 0;
   width: 2px;
   height: 36px;
-  background: var(--accent-cyan);
-  border-radius: 0 1px 1px 0;
+  background: var(--laranja);
+  border-radius: 0;
   transform: translateY(0);
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
@@ -947,29 +1130,30 @@ body {
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
-  color: var(--fg-muted);
-  font-size: 13px;
-  font-weight: 500;
+  color: var(--apagado);
+  font: 500 12px/1.3 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   cursor: pointer;
   transition: all 150ms ease;
 }
 
 .tab-btn:hover {
-  color: var(--fg-main);
-  background: rgba(255, 255, 255, 0.03);
+  color: var(--tinta);
+  background: var(--superficie);
 }
 
 .tab-btn.active {
-  color: var(--accent-cyan);
+  color: var(--laranja);
   /* the travelling .tab-indicator draws the underline now */
   border-bottom-color: transparent;
-  background: rgba(0, 242, 254, 0.05);
+  background: var(--superficie);
 }
 
 .tab-btn:focus-visible {
-  outline: 2px solid var(--accent-cyan);
+  outline: 2px solid var(--laranja);
   outline-offset: -2px;
-  border-radius: var(--radius, 4px);
+  border-radius: 0;
 }
 
 .tab-content {
@@ -1000,27 +1184,31 @@ body {
 /* ── Tab 1: Knowledge Vault ──────────────────────────────────────────────────── */
 .notes-toolbar {
   padding: 10px 16px;
-  background: rgba(15, 23, 42, 0.5);
-  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  border-bottom: 1px solid var(--linha);
 }
 
 .search-box {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(8, 12, 20, 0.6);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 6px 12px;
-  color: var(--fg-muted);
+  color: var(--sumido);
+}
+
+.search-box:focus-within {
+  border-color: var(--laranja);
 }
 
 .search-box input {
   flex: 1;
   background: transparent;
   border: none;
-  color: var(--fg-main);
-  font-size: 13px;
+  color: var(--tinta);
+  font: 400 13px/1.3 var(--mono);
   outline: none;
 }
 
@@ -1033,20 +1221,15 @@ body {
 .folder-list-pane {
   width: 180px;
   flex-shrink: 0;
-  border-right: 1px solid var(--border-subtle);
-  background: rgba(15, 23, 42, 0.4);
+  border-right: 1px solid var(--linha);
+  background: transparent;
   display: flex;
   flex-direction: column;
 }
 
 .pane-section-header {
   padding: 8px 12px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--fg-dim);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
 }
 
 .folder-list {
@@ -1057,8 +1240,8 @@ body {
 
 .list-item {
   padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  color: var(--fg-muted);
+  border-radius: 0;
+  color: var(--apagado);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1068,29 +1251,31 @@ body {
 }
 
 .list-item:hover {
-  background: var(--bg-hover);
-  color: var(--fg-main);
+  background: var(--superficie);
+  color: var(--tinta);
 }
 
 .list-item.active {
-  background: var(--bg-active);
-  color: var(--accent-cyan);
+  background: var(--superficie);
+  color: var(--tinta);
   font-weight: 500;
+  box-shadow: inset 2px 0 0 var(--laranja);
 }
 
 .count {
-  font-size: 11px;
-  color: var(--fg-dim);
-  background: rgba(255, 255, 255, 0.06);
+  font: 400 11px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--apagado);
+  background: var(--superficie-2);
   padding: 1px 6px;
-  border-radius: 10px;
+  border-radius: 0;
 }
 
 .note-list-pane {
   width: 260px;
   flex-shrink: 0;
-  border-right: 1px solid var(--border-subtle);
-  background: rgba(15, 23, 42, 0.2);
+  border-right: 1px solid var(--linha);
+  background: transparent;
   display: flex;
   flex-direction: column;
 }
@@ -1106,17 +1291,17 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: rgba(8, 12, 20, 0.4);
+  background: var(--fundo);
   overflow: hidden;
 }
 
 .note-view-header {
   padding: 12px 20px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: rgba(15, 23, 42, 0.6);
+  background: var(--fundo);
 }
 
 .note-title-bar {
@@ -1127,40 +1312,39 @@ body {
 }
 
 .note-folder-badge {
-  font-size: 10px;
-  font-weight: 600;
+  font: 500 10px/1.4 var(--mono);
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   padding: 2px 8px;
-  border-radius: 4px;
-  background: rgba(0, 242, 254, 0.15);
-  color: var(--accent-cyan);
-  border: 1px solid rgba(0, 242, 254, 0.3);
+  border-radius: 0;
+  background: transparent;
+  color: var(--apagado);
+  border: 1px solid var(--linha);
 }
 
 .note-view-title {
-  font-size: 15px;
-  font-weight: 600;
+  font: 600 17px/1.2 var(--titulo);
   margin: 0;
-  color: var(--fg-main);
+  color: var(--tinta);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .btn-action-sm {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border-subtle);
-  color: var(--fg-muted);
+  background: transparent;
+  border: 1px solid var(--linha);
+  color: var(--apagado);
   padding: 4px 10px;
-  border-radius: var(--radius-sm);
-  font-size: 11px;
+  border-radius: 0;
+  font: 500 11px/1.3 var(--mono);
   cursor: pointer;
   transition: all 120ms ease;
 }
 
 .btn-action-sm:hover {
-  border-color: var(--accent-cyan);
-  color: var(--fg-main);
+  border-color: var(--laranja);
+  color: var(--tinta);
 }
 
 .note-body-wrapper {
@@ -1170,41 +1354,42 @@ body {
 }
 
 .note-frontmatter {
-  background: rgba(23, 32, 54, 0.4);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 12px;
   margin-bottom: 16px;
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;
-  font-size: 12px;
+  font: 400 12px/1.5 var(--mono);
 }
 
 .frontmatter-tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--fg-muted);
+  color: var(--apagado);
 }
 
 .frontmatter-val {
-  color: var(--accent-purple);
+  color: var(--tinta);
   font-weight: 500;
 }
 
 .note-rendered {
   line-height: 1.6;
-  color: #e2e8f0;
+  color: var(--tinta);
 }
 
 .note-rendered h1,
 .note-rendered h2,
 .note-rendered h3 {
-  color: #f8fafc;
+  color: var(--tinta);
+  font-weight: 600;
   margin-top: 1.5em;
   margin-bottom: 0.5em;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
   padding-bottom: 4px;
 }
 
@@ -1213,23 +1398,50 @@ body {
 }
 
 .note-rendered code {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--superficie);
   padding: 2px 6px;
-  border-radius: 4px;
-  font-family: monospace;
+  border-radius: 0;
+  font-family: var(--mono);
   font-size: 12px;
 }
 
+.note-rendered pre {
+  background: var(--superficie);
+  border-left: 2px solid var(--linha);
+  padding: 10px 12px;
+  overflow: auto;
+}
+
+.note-rendered pre code {
+  background: none;
+  padding: 0;
+}
+
+.note-rendered blockquote {
+  margin: 10px 0;
+  padding: 2px 12px;
+  border-left: 2px solid var(--laranja);
+  color: var(--apagado);
+}
+
+.note-rendered a {
+  color: var(--tinta);
+  text-decoration-color: var(--laranja);
+  text-underline-offset: 3px;
+}
+
+/* O elo entre notas como no Observatorio: texto branco sublinhado de laranja. */
 .wikilink-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: rgba(59, 130, 246, 0.15);
-  border: 1px solid rgba(59, 130, 246, 0.3);
-  color: var(--accent-blue);
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--laranja);
+  color: var(--tinta);
+  padding: 0 2px;
+  border-radius: 0;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   transition: all 120ms ease;
@@ -1238,17 +1450,16 @@ body {
 }
 
 .wikilink-badge:hover {
-  background: rgba(59, 130, 246, 0.3);
-  border-color: var(--accent-cyan);
-  color: var(--accent-cyan);
+  background: var(--superficie);
+  color: var(--laranja);
 }
 
 .note-content {
   margin: 0;
   white-space: pre-wrap;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--mono);
   font-size: 12px;
-  color: var(--fg-muted);
+  color: var(--apagado);
 }
 
 /* ── Tab 2: Vector Search Studio ─────────────────────────────────────────────── */
@@ -1268,13 +1479,13 @@ body {
 
 .search-studio-hero h2 {
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0 0 8px;
-  color: var(--fg-main);
+  color: var(--tinta);
 }
 
 .search-subtext {
-  color: var(--fg-muted);
+  color: var(--apagado);
   font-size: 13px;
   margin-bottom: 16px;
 }
@@ -1282,11 +1493,14 @@ body {
 .search-input-group {
   display: flex;
   gap: 8px;
-  background: rgba(15, 23, 42, 0.8);
-  border: 1px solid var(--border-glow);
-  border-radius: var(--radius-lg);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 6px;
-  box-shadow: var(--shadow-glow);
+}
+
+.search-input-group:focus-within {
+  border-color: var(--laranja);
 }
 
 .search-input-group input {
@@ -1294,19 +1508,20 @@ body {
   background: transparent;
   border: none;
   padding: 8px 12px;
-  color: var(--fg-main);
+  color: var(--tinta);
   font-size: 14px;
   outline: none;
 }
 
+/* A acao principal da tela: o unico botao cheio de laranja. */
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent-blue), var(--accent-cyan));
-  color: #000;
-  border: none;
-  border-radius: var(--radius-md);
+  background: var(--laranja);
+  color: var(--sobre-laranja);
+  border: 1px solid var(--laranja);
+  border-radius: 0;
   padding: 8px 18px;
-  font-weight: 600;
-  font-size: 13px;
+  font: 500 12px/1.3 var(--mono);
+  letter-spacing: 0.06em;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -1315,8 +1530,25 @@ body {
 }
 
 .btn-primary:hover {
-  opacity: 0.9;
-  transform: translateY(-1px);
+  background: var(--laranja-claro);
+  border-color: var(--laranja-claro);
+}
+
+.btn-icon-only {
+  background: transparent;
+  border: 1px solid var(--linha);
+  color: var(--apagado);
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 0;
+  font: 500 13px/1 var(--mono);
+  cursor: pointer;
+}
+
+.btn-icon-only:hover {
+  border-color: var(--laranja);
+  color: var(--tinta);
 }
 
 .search-results-pane {
@@ -1326,9 +1558,9 @@ body {
 }
 
 .search-result-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 16px;
   margin-bottom: 12px;
   cursor: pointer;
@@ -1336,9 +1568,8 @@ body {
 }
 
 .search-result-card:hover {
-  border-color: var(--accent-cyan);
-  background: var(--bg-card-hover);
-  box-shadow: var(--shadow-glow);
+  border-color: var(--laranja);
+  background: var(--superficie-2);
 }
 
 .search-card-header {
@@ -1349,19 +1580,18 @@ body {
 }
 
 .search-card-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--accent-cyan);
+  font: 600 15px/1.3 var(--titulo);
+  color: var(--tinta);
 }
 
 .similarity-badge {
-  font-size: 11px;
-  font-weight: 600;
-  background: rgba(16, 185, 129, 0.15);
-  color: var(--accent-emerald);
-  border: 1px solid rgba(10, 185, 129, 0.3);
+  font: 500 11px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  color: var(--laranja);
+  border: 1px solid var(--linha);
   padding: 2px 8px;
-  border-radius: 10px;
+  border-radius: 0;
 }
 
 /* ── Tab 3: Orchestration Tasks ─────────────────────────────────────────────── */
@@ -1374,15 +1604,15 @@ body {
 .task-list-pane {
   width: 320px;
   flex-shrink: 0;
-  border-right: 1px solid var(--border-subtle);
-  background: rgba(15, 23, 42, 0.4);
+  border-right: 1px solid var(--linha);
+  background: transparent;
   display: flex;
   flex-direction: column;
 }
 
 .tasks-toolbar {
   padding: 10px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1397,29 +1627,33 @@ body {
 
 .pill-btn {
   background: transparent;
-  border: 1px solid var(--border-subtle);
-  color: var(--fg-muted);
+  border: 1px solid var(--linha);
+  color: var(--apagado);
   padding: 3px 8px;
-  border-radius: 12px;
-  font-size: 11px;
+  border-radius: 0;
+  font: 500 11px/1.3 var(--mono);
   cursor: pointer;
 }
 
 .pill-btn.active {
-  background: var(--accent-blue);
-  border-color: var(--accent-blue);
-  color: #fff;
+  background: var(--laranja);
+  border-color: var(--laranja);
+  color: var(--sobre-laranja);
 }
 
 .btn-primary-sm {
-  background: var(--accent-cyan);
-  color: #000;
-  border: none;
+  background: var(--laranja);
+  color: var(--sobre-laranja);
+  border: 1px solid var(--laranja);
   padding: 4px 10px;
-  border-radius: var(--radius-sm);
-  font-size: 11px;
-  font-weight: 600;
+  border-radius: 0;
+  font: 500 11px/1.3 var(--mono);
   cursor: pointer;
+}
+
+.btn-primary-sm:hover {
+  background: var(--laranja-claro);
+  border-color: var(--laranja-claro);
 }
 
 .task-list {
@@ -1429,9 +1663,9 @@ body {
 }
 
 .task-card {
-  background: rgba(23, 32, 54, 0.5);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 10px 12px;
   margin-bottom: 8px;
   cursor: pointer;
@@ -1439,41 +1673,41 @@ body {
 }
 
 .task-card:hover {
-  border-color: var(--accent-cyan);
-  background: rgba(30, 41, 69, 0.7);
+  border-color: var(--sumido);
+  background: var(--superficie-2);
 }
 
 .task-card.active {
-  border-color: var(--accent-cyan);
-  background: rgba(0, 242, 254, 0.08);
+  border-color: var(--laranja);
+  background: var(--superficie-2);
 }
 
 .task-card-title {
   font-weight: 600;
   font-size: 13px;
-  color: var(--fg-main);
+  color: var(--tinta);
   margin-bottom: 4px;
 }
 
 .task-progress-bar {
   height: 4px;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 2px;
+  background: var(--superficie-2);
+  border-radius: 0;
   overflow: hidden;
   margin-top: 6px;
 }
 
 .task-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent-blue), var(--accent-cyan));
-  border-radius: 2px;
+  background: var(--laranja);
+  border-radius: 0;
 }
 
 .task-detail {
   flex: 1;
   padding: 20px;
   overflow-y: auto;
-  background: rgba(8, 12, 20, 0.4);
+  background: var(--fundo);
 }
 
 /* ── Tab 4: Fleet Inspector ─────────────────────────────────────────────────── */
@@ -1490,6 +1724,11 @@ body {
   margin-bottom: 20px;
 }
 
+.fleet-header h2 {
+  font-weight: 600;
+  color: var(--tinta);
+}
+
 .fleet-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -1497,9 +1736,9 @@ body {
 }
 
 .fleet-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 16px;
   position: relative;
 }
@@ -1512,17 +1751,15 @@ body {
 }
 
 .fleet-client-name {
-  font-weight: 600;
-  color: var(--accent-cyan);
-  font-size: 14px;
+  font: 500 14px/1.3 var(--mono);
+  color: var(--tinta);
 }
 
 /* ── Modal ───────────────────────────────────────────────────────────────────── */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(8px);
+  background: rgb(0 0 0 / 0.66);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1530,18 +1767,17 @@ body {
 }
 
 .modal-card {
-  background: var(--bg-panel);
-  border: 1px solid var(--border-glow);
-  border-radius: var(--radius-lg);
+  background: var(--fundo);
+  border: 1px solid var(--laranja);
+  border-radius: 0;
   width: 480px;
   max-width: 90vw;
-  box-shadow: var(--shadow-glow);
   overflow: hidden;
 }
 
 .modal-header {
   padding: 14px 20px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1549,16 +1785,21 @@ body {
 
 .modal-header h3 {
   margin: 0;
-  font-size: 15px;
-  color: var(--fg-main);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--tinta);
 }
 
 .modal-close {
   background: transparent;
   border: none;
-  color: var(--fg-muted);
+  color: var(--apagado);
   font-size: 20px;
   cursor: pointer;
+}
+
+.modal-close:hover {
+  color: var(--laranja);
 }
 
 .modal-form {
@@ -1571,27 +1812,34 @@ body {
 
 .form-group label {
   display: block;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--fg-muted);
+  font: 500 11px/1.4 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--apagado);
   margin-bottom: 4px;
 }
 
 .form-group input,
 .form-group textarea {
   width: 100%;
-  background: rgba(8, 12, 20, 0.6);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 8px 12px;
-  color: var(--fg-main);
+  color: var(--tinta);
   font-size: 13px;
   outline: none;
 }
 
+.form-group input[type="range"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
 .form-group input:focus,
 .form-group textarea:focus {
-  border-color: var(--accent-cyan);
+  border-color: var(--laranja);
 }
 
 .modal-footer {
@@ -1601,13 +1849,47 @@ body {
   margin-top: 20px;
 }
 
+/* No modal de configuracoes o rodape fica fora do formulario, sem o recuo dele: os botoes encostavam na
+   borda laranja do modal. */
+.settings-modal-card > .modal-footer {
+  align-items: center;
+  margin-top: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--linha);
+}
+
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border-subtle);
-  color: var(--fg-muted);
+  background: transparent;
+  border: 1px solid var(--linha);
+  color: var(--apagado);
   padding: 6px 14px;
-  border-radius: var(--radius-sm);
+  border-radius: 0;
+  font: 500 12px/1.3 var(--mono);
   cursor: pointer;
+}
+
+.btn-secondary:hover {
+  border-color: var(--laranja);
+  color: var(--tinta);
+}
+
+/* A versao pequena do botao secundario (Refresh, Find, Disagreements, Purge Orphans, Restore e outros no
+   index.html e no main.js). No origin/main ela nao tinha regra nenhuma e saia com o botao branco do
+   navegador. Contorno fino, sem preenchimento, como as teclas do Observatorio. */
+.btn-secondary-sm {
+  background: transparent;
+  border: 1px solid var(--linha);
+  color: var(--apagado);
+  padding: 4px 10px;
+  border-radius: 0;
+  font: 500 11px/1.3 var(--mono);
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.btn-secondary-sm:hover {
+  border-color: var(--laranja);
+  color: var(--tinta);
 }
 
 /* Pane States */
@@ -1618,33 +1900,34 @@ body {
   justify-content: center;
   padding: 30px;
   text-align: center;
-  color: var(--fg-muted);
+  color: var(--apagado);
 }
 
 .pane-state-icon {
   font-size: 32px;
   margin-bottom: 8px;
+  color: var(--sumido);
 }
 
 .pane-state-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--fg-main);
+  font: 600 15px/1.3 var(--titulo);
+  letter-spacing: 0.02em;
+  color: var(--tinta);
   margin-bottom: 4px;
 }
 
 .pane-state-hint {
   font-size: 12px;
-  color: var(--fg-dim);
+  color: var(--apagado);
   max-width: 300px;
 }
 
 .spinner {
   width: 20px;
   height: 20px;
-  border: 2px solid var(--border-subtle);
-  border-top-color: var(--accent-cyan);
-  border-radius: 50%;
+  border: 2px solid var(--linha);
+  border-top-color: var(--laranja);
+  border-radius: 0;
   animation: spin 0.8s linear infinite;
   margin-bottom: 10px;
 }
@@ -1673,8 +1956,8 @@ body {
 .settings-sidebar {
   width: 220px;
   flex-shrink: 0;
-  background: rgba(15, 23, 42, 0.6);
-  border-right: 1px solid var(--border-subtle);
+  background: var(--superficie);
+  border-right: 1px solid var(--linha);
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -1684,9 +1967,9 @@ body {
 .settings-nav-item {
   background: transparent;
   border: 1px solid transparent;
-  color: var(--fg-muted);
+  color: var(--apagado);
   padding: 9px 12px;
-  border-radius: var(--radius-sm);
+  border-radius: 0;
   font-size: 12.5px;
   font-weight: 500;
   text-align: left;
@@ -1699,14 +1982,15 @@ body {
 }
 
 .settings-nav-item:hover {
-  background: var(--bg-hover);
-  color: var(--fg-main);
+  background: var(--superficie-2);
+  color: var(--tinta);
 }
 
 .settings-nav-item.active {
-  background: var(--bg-active);
-  color: var(--accent-cyan);
-  border-color: rgba(0, 242, 254, 0.3);
+  background: var(--superficie-2);
+  color: var(--tinta);
+  border-color: transparent;
+  box-shadow: inset 2px 0 0 var(--laranja);
   font-weight: 600;
 }
 
@@ -1714,7 +1998,7 @@ body {
   flex: 1;
   overflow-y: auto;
   padding: 24px;
-  background: rgba(8, 12, 20, 0.5);
+  background: var(--fundo);
 }
 
 .settings-sec {
@@ -1726,17 +2010,17 @@ body {
 }
 
 .settings-sec h4 {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 18px;
+  font-weight: 600;
   margin: 0 0 4px;
-  color: var(--fg-main);
+  color: var(--tinta);
 }
 
 .settings-desc {
   font-size: 12.5px;
-  color: var(--fg-muted);
+  color: var(--apagado);
   margin-bottom: 20px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
   padding-bottom: 12px;
 }
 
@@ -1748,41 +2032,52 @@ body {
 }
 
 .mode-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 12px;
   cursor: pointer;
   transition: all 150ms ease;
 }
 
 .mode-card:hover {
-  border-color: var(--accent-cyan);
-  background: var(--bg-card-hover);
+  border-color: var(--sumido);
+  background: var(--superficie-2);
 }
 
 .mode-card.active {
-  border-color: var(--accent-cyan);
-  background: rgba(0, 242, 254, 0.1);
-  box-shadow: var(--shadow-glow);
+  border-color: var(--laranja);
+  background: var(--superficie-2);
 }
 
 .mode-card-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 4px 8px;
   margin-bottom: 6px;
 }
 
+/* Em Plex Mono a etiqueta do modo ("Claude Code", "Smart Route") nao cabia ao lado do titulo e quebrava
+   em duas linhas dentro do cartao; agora ela inteira desce para a linha de baixo quando falta largura. */
+.mode-card-header .count {
+  white-space: nowrap;
+}
+
 .mode-title {
-  font-weight: 700;
-  font-size: 13px;
-  color: var(--accent-cyan);
+  font: 600 13px/1.2 var(--titulo);
+  letter-spacing: 0.1em;
+  color: var(--tinta);
+}
+
+.mode-card.active .mode-title {
+  color: var(--laranja);
 }
 
 .mode-desc {
   font-size: 11.5px;
-  color: var(--fg-muted);
+  color: var(--apagado);
   line-height: 1.4;
   margin: 0;
 }
@@ -1792,7 +2087,7 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 12px 0;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
 }
 
 .setting-info {
@@ -1803,28 +2098,28 @@ body {
 .setting-info label {
   font-size: 13px;
   font-weight: 600;
-  color: var(--fg-main);
+  color: var(--tinta);
 }
 
 .setting-info span {
   font-size: 11.5px;
-  color: var(--fg-dim);
+  color: var(--apagado);
 }
 
 .setting-item select,
 .setting-item input[type="text"] {
-  background: rgba(8, 12, 20, 0.6);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 6px 10px;
-  color: var(--fg-main);
-  font-size: 12.5px;
+  color: var(--tinta);
+  font: 400 12px/1.4 var(--mono);
 }
 
 .setting-item input[type="checkbox"] {
   width: 18px;
   height: 18px;
-  accent-color: var(--accent-cyan);
+  accent-color: var(--laranja);
   cursor: pointer;
 }
 
@@ -1834,15 +2129,15 @@ body {
   gap: 16px;
 }
 
-/* Vault graph scope controls — the graph is capped and can hide generated
+/* Vault graph scope controls: the graph is capped and can hide generated
    articles, so the view states its own bounds instead of implying it is whole. */
 .graph-scope {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
-  font-size: 0.75rem;
-  padding: 0.25rem 0 0;
+  font: 400 11px/1.4 var(--mono);
+  padding: 0.25rem 12px 0;
 }
 .graph-scope label {
   display: inline-flex;
@@ -1850,14 +2145,14 @@ body {
   gap: 0.35rem;
   cursor: pointer;
 }
-/* A truncated folder count reads "1000 of 3715" — flagged so it is not
+/* A truncated folder count reads "1000 of 3715", flagged so it is not
    mistaken for a plain total. */
 .count-truncated {
   opacity: 0.85;
   font-variant-numeric: tabular-nums;
 }
 
-/* Folder tree — 25 directories, indented by server-provided depth. The browser
+/* Folder tree: 25 directories, indented by server-provided depth. The browser
    was a flat list of the 9 configured folders while 3661 of 3878 notes sat
    three levels down, unreachable. */
 .dir-row {
@@ -1873,12 +2168,12 @@ body {
   cursor: pointer;
   user-select: none;
 }
-.dir-caret:hover { opacity: 1; }
+.dir-caret:hover { opacity: 1; color: var(--laranja); }
 /* Filter results span the whole vault, so each row states where it lives. */
 .note-dir {
   display: block;
-  font-size: 0.7rem;
-  opacity: 0.55;
+  font: 400 0.7rem/1.4 var(--mono);
+  color: var(--sumido);
   margin-top: 0.1rem;
 }
 .list-more {
@@ -1891,20 +2186,19 @@ body {
   color: inherit;
   background: transparent;
   border: 1px dashed currentColor;
-  border-radius: 6px;
+  border-radius: 0;
   opacity: 0.7;
   cursor: pointer;
 }
 .list-more:hover { opacity: 1; }
 
 /* Backlinks panel. The relation existed server-side from the start; only the
-   view was missing. Broken targets are rendered, not hidden — 63 of them exist
+   view was missing. Broken targets are rendered, not hidden: 63 of them exist
    in this vault and omitting them would misreport how connected a note is. */
 .note-links {
   margin-top: 1.5rem;
   padding-top: 1rem;
-  border-top: 1px solid currentColor;
-  border-color: color-mix(in srgb, currentColor 15%, transparent);
+  border-top: 1px solid var(--linha);
   display: flex;
   gap: 2rem;
   flex-wrap: wrap;
@@ -1912,10 +2206,6 @@ body {
 .note-links-group { min-width: 12rem; flex: 1 1 12rem; }
 .note-links-group h4 {
   margin: 0 0 0.5rem;
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  opacity: 0.6;
 }
 .note-link-row {
   display: block;
@@ -1923,11 +2213,11 @@ body {
   font-size: 0.8rem;
   cursor: pointer;
   text-decoration: none;
-  color: inherit;
+  color: var(--tinta);
 }
-.note-link-row:hover { text-decoration: underline; }
-.note-link-row.broken { opacity: 0.5; cursor: default; font-style: italic; }
-.note-link-row.broken:hover { text-decoration: none; }
+.note-link-row:hover { text-decoration: underline; text-decoration-color: var(--laranja); color: var(--laranja); }
+.note-link-row.broken { color: var(--sumido); cursor: default; font-style: normal; text-decoration: line-through; }
+.note-link-row.broken:hover { text-decoration: line-through; color: var(--sumido); }
 
 /* Note editor. Raw text with frontmatter, saved verbatim through the server so
    the write is indexed by the same path the MCP tools use. */
@@ -1935,84 +2225,94 @@ body {
   width: 100%;
   min-height: 24rem;
   padding: 0.9rem;
-  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 0.82rem;
   line-height: 1.6;
-  color: inherit;
-  background: color-mix(in srgb, currentColor 4%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-  border-radius: 8px;
+  color: var(--tinta);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   resize: vertical;
 }
-.note-editor:focus { outline: none; border-color: color-mix(in srgb, currentColor 40%, transparent); }
-.note-editor-status { margin-top: 0.5rem; font-size: 0.75rem; opacity: 0.7; }
-.note-editor-status.error { opacity: 1; color: #f87171; }
+.note-editor:focus { outline: none; border-color: var(--laranja); }
+.note-editor-status { margin-top: 0.5rem; font: 400 0.75rem/1.4 var(--mono); color: var(--apagado); }
+.note-editor-status.error { color: var(--perigo); }
 
 
 /* ── Vigia ───────────────────────────────────────────────────────────── */
 .vigia-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
-.vigia-card { background: var(--bg-card); border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md); padding: 12px 14px; overflow: auto; }
-.vigia-card h3 { margin: 0 0 8px; font-size: 14px; color: var(--fg-heading); }
-.vigia-card h4 { margin: 12px 0 6px; font-size: 12px; color: var(--fg-muted); }
-.vigia-table { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--fg-main); }
-.vigia-table th, .vigia-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border-muted); vertical-align: top; }
-.vigia-table th { color: var(--fg-dim); font-weight: 500; }
-.vigia-sev { padding: 1px 6px; border-radius: var(--radius-sm); font-size: 11px; }
-.vigia-sev-critico { color: var(--accent-rose); border: 1px solid var(--accent-rose); }
-.vigia-sev-aviso { color: var(--accent-amber); border: 1px solid var(--accent-amber); }
-.vigia-sev-info { color: var(--accent-blue); border: 1px solid var(--accent-blue); }
+.vigia-card { background: var(--superficie); border: 1px solid var(--linha);
+  border-radius: 0; padding: 12px 14px; overflow: auto; }
+.vigia-card h3 { margin: 0 0 10px; }
+.vigia-card h4 { margin: 12px 0 6px; font: 500 11px/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--apagado); }
+.vigia-card input[type="search"],
+.vigia-card input[type="text"] {
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-radius: 0;
+  padding: 4px 8px;
+  color: var(--tinta);
+  font: 400 12px/1.4 var(--mono);
+}
+.vigia-card input:focus { border-color: var(--laranja); outline: none; }
+.vigia-table { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--tinta); }
+.vigia-table th, .vigia-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--superficie-2); vertical-align: top; }
+.vigia-table th { color: var(--apagado); font: 500 11px/1.4 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; border-bottom-color: var(--linha); }
+.vigia-sev { padding: 1px 6px; border-radius: 0; font: 500 11px/1.4 var(--mono); }
+.vigia-sev-critico { color: var(--perigo); border: 1px solid var(--perigo); }
+.vigia-sev-aviso { color: var(--laranja); border: 1px solid var(--laranja); }
+.vigia-sev-info { color: var(--apagado); border: 1px solid var(--linha); }
 
 /* ── Historico da nota ───────────────────────────────────────────────── */
-.note-history { margin-top: 16px; padding: 12px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md); }
-.note-history h4 { margin: 0 0 8px; font-size: 12px; color: var(--fg-muted); }
-.hist-diff-out { margin-top: 10px; max-height: 420px; overflow: auto; font-size: 12px; white-space: pre-wrap;
-  background: var(--bg-panel); padding: 8px; border-radius: var(--radius-sm); }
-.hist-mais { color: var(--accent-emerald); }
-.hist-menos { color: var(--accent-rose); }
+.note-history { margin-top: 16px; padding: 12px 14px; background: var(--superficie); border: 1px solid var(--linha);
+  border-radius: 0; }
+.note-history h4 { margin: 0 0 10px; }
+.hist-diff-out { margin-top: 10px; max-height: 420px; overflow: auto; font: 400 12px/1.45 var(--mono); white-space: pre-wrap;
+  background: var(--fundo); color: var(--apagado); padding: 8px; border-radius: 0; border: 1px solid var(--linha); }
+.hist-mais { color: var(--laranja); }
+.hist-menos { color: var(--perigo); }
 
 /* ── Revolutionary Omni-Hub Tabs & Components (v0.12.0) ─────────────── */
 
+/* Selo de estado: laranja quando esta no ar, vermelho apagado quando falhou, como a luz do Observatorio. */
 .badge-status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
-  font-size: 11px;
-  font-weight: 500;
-  border-radius: var(--radius-sm);
+  font: 500 11px/1.3 var(--mono);
+  letter-spacing: 0.04em;
+  border-radius: 0;
 }
 .badge-status.online {
-  color: var(--accent-emerald);
-  background: rgba(158, 206, 106, 0.12);
-  border: 1px solid rgba(158, 206, 106, 0.3);
+  color: var(--laranja);
+  background: transparent;
+  border: 1px solid var(--laranja);
 }
 .badge-status.offline {
-  color: var(--accent-rose);
-  background: rgba(247, 118, 142, 0.12);
-  border: 1px solid rgba(247, 118, 142, 0.3);
+  color: var(--perigo);
+  background: transparent;
+  border: 1px solid var(--perigo);
 }
 .badge-accent {
   display: inline-flex;
   align-items: center;
   padding: 3px 8px;
-  font-size: 11px;
-  font-weight: 500;
-  border-radius: var(--radius-sm);
-  color: var(--accent-cyan);
-  background: rgba(125, 207, 255, 0.1);
-  border: 1px solid rgba(125, 207, 255, 0.25);
+  font: 500 11px/1.3 var(--mono);
+  border-radius: 0;
+  color: var(--tinta);
+  background: transparent;
+  border: 1px solid var(--linha);
 }
 .badge-subtle {
   display: inline-flex;
   align-items: center;
   padding: 3px 8px;
-  font-size: 11px;
-  border-radius: var(--radius-sm);
-  color: var(--fg-muted);
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border-subtle);
+  font: 400 11px/1.3 var(--mono);
+  border-radius: 0;
+  color: var(--apagado);
+  background: transparent;
+  border: 1px solid var(--linha);
 }
 .badge-group {
   display: flex;
@@ -2027,23 +2327,23 @@ body {
   justify-content: space-between;
   margin-bottom: 16px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
 }
 .studio-header h2 {
   margin: 0 0 4px 0;
-  font-size: 17px;
+  font-size: 20px;
   font-weight: 600;
-  color: var(--fg-heading);
+  color: var(--tinta);
 }
 
 .panel-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 16px;
 }
 .panel-card:hover {
-  border-color: var(--border-muted);
+  border-color: var(--sumido);
 }
 .panel-header-row {
   display: flex;
@@ -2053,14 +2353,14 @@ body {
 }
 .panel-header-row h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
-  color: var(--fg-heading);
+  color: var(--tinta);
 }
 .subtle-text {
   margin: 0 0 12px 0;
   font-size: 12px;
-  color: var(--fg-muted);
+  color: var(--apagado);
 }
 
 /* Dock Enhancements */
@@ -2069,21 +2369,20 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
 }
 .dock-header-sub {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 10px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--linha);
 }
 .dock-section-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fg-heading);
+  font: 500 11px/1.3 var(--mono);
+  color: var(--laranja-texto);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.12em;
 }
 .dock-item-list {
   padding: 6px;
@@ -2093,25 +2392,29 @@ body {
 .dock-item-entry {
   padding: 8px 10px;
   margin-bottom: 4px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-hover);
+  border-radius: 0;
+  background: var(--superficie);
   border: 1px solid transparent;
   cursor: pointer;
   transition: all 0.15s ease;
 }
-.dock-item-entry:hover, .dock-item-entry.active {
-  background: var(--bg-active);
-  border-color: var(--border-glow);
+.dock-item-entry:hover {
+  background: var(--superficie-2);
+  border-color: var(--linha);
+}
+.dock-item-entry.active {
+  background: var(--superficie-2);
+  border-color: var(--laranja);
 }
 .dock-item-title {
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--fg-heading);
+  color: var(--tinta);
   margin-bottom: 2px;
 }
 .dock-item-sub {
-  font-size: 11px;
-  color: var(--fg-muted);
+  font: 400 11px/1.4 var(--mono);
+  color: var(--apagado);
 }
 .quick-nav-list {
   display: flex;
@@ -2121,19 +2424,24 @@ body {
 }
 .quick-nav-btn {
   padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-card);
-  color: var(--fg-main);
+  border-radius: 0;
+  border: 1px solid var(--linha);
+  background: var(--superficie);
+  color: var(--apagado);
   text-align: left;
   font-size: 12px;
   cursor: pointer;
   transition: all 0.15s;
 }
-.quick-nav-btn:hover, .quick-nav-btn.active {
-  border-color: var(--accent-cyan);
-  background: rgba(125, 207, 255, 0.08);
-  color: var(--accent-cyan);
+.quick-nav-btn:hover {
+  border-color: var(--sumido);
+  background: var(--superficie-2);
+  color: var(--tinta);
+}
+.quick-nav-btn.active {
+  border-color: var(--laranja);
+  background: var(--superficie-2);
+  color: var(--tinta);
 }
 
 /* Skills Studio */
@@ -2161,19 +2469,23 @@ body {
 }
 .sanitizer-input-wrap textarea {
   width: 100%;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-sm);
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 10px;
-  color: var(--fg-main);
-  font-family: 'JetBrains Mono', monospace;
+  color: var(--tinta);
+  font-family: var(--mono);
   font-size: 12px;
   resize: vertical;
+}
+.sanitizer-input-wrap textarea:focus {
+  border-color: var(--laranja);
+  outline: none;
 }
 .sanitizer-audit-results {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--linha);
 }
 .audit-cliches-row {
   display: flex;
@@ -2183,9 +2495,8 @@ body {
   flex-wrap: wrap;
 }
 .cliches-label {
-  font-size: 11.5px;
-  color: var(--accent-amber);
-  font-weight: 500;
+  font: 500 11.5px/1.3 var(--mono);
+  color: var(--laranja);
 }
 .cliches-chips {
   display: flex;
@@ -2194,16 +2505,38 @@ body {
 }
 .chip-cliche {
   padding: 2px 7px;
-  border-radius: 4px;
-  font-size: 11px;
-  color: var(--accent-rose);
-  background: rgba(247, 118, 142, 0.12);
-  border: 1px solid rgba(247, 118, 142, 0.3);
+  border-radius: 0;
+  font: 400 11px/1.4 var(--mono);
+  color: var(--perigo);
+  background: transparent;
+  border: 1px solid var(--perigo);
+}
+/* Marca do humanizer (audit.humanizer): o trecho em branco, a secao e o padrao em cinza ao lado. A de secao que o
+   original chama de fraca sozinha fica com a borda tracejada e apagada. */
+.chip-humanizer {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 7px;
+  border-radius: 0;
+  font: 400 11px/1.4 var(--mono);
+  color: var(--tinta);
+  background: transparent;
+  border: 1px solid var(--laranja);
+}
+.chip-humanizer.fraco {
+  border-style: dashed;
+  border-color: var(--sumido);
+}
+.chip-humanizer-padrao {
+  color: var(--apagado);
+  font-size: 10.5px;
 }
 .purified-output-block {
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(158, 206, 106, 0.3);
-  border-radius: var(--radius-sm);
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-left: 2px solid var(--laranja);
+  border-radius: 0;
   padding: 10px;
 }
 .purified-output-block .block-header {
@@ -2211,19 +2544,20 @@ body {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 6px;
-  font-size: 11px;
-  color: var(--accent-emerald);
-  font-weight: 500;
+  font: 500 11px/1.3 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--laranja);
 }
 .purified-output-block pre {
   margin: 0;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--mono);
   font-size: 11.5px;
   white-space: pre-wrap;
-  color: var(--fg-main);
+  color: var(--tinta);
 }
 
-/* Multimodal Media Studio */
+/* Documents Conversion Studio */
 .multimodal-studio {
   padding: 20px;
   height: 100%;
@@ -2244,23 +2578,28 @@ body {
 }
 .form-row-action input {
   flex: 1;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-sm);
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 8px 12px;
-  color: var(--fg-main);
-  font-size: 12.5px;
+  color: var(--tinta);
+  font: 400 12.5px/1.3 var(--mono);
+}
+.form-row-action input:focus {
+  border-color: var(--laranja);
+  outline: none;
 }
 .markdown-preview-box {
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 14px;
   min-height: 240px;
   max-height: 480px;
   overflow-y: auto;
 }
-/* Host metrics */
+
+/* Host Telemetry & Platform Studio */
 .telemetry-studio {
   padding: 20px;
   height: 100%;
@@ -2280,29 +2619,31 @@ body {
 .gauge-container {
   margin: 12px 0 8px 0;
 }
+/* Medida em barra branca sobre trilho escuro, como as barras do Observatorio. */
 .gauge-bar-wrapper {
   height: 10px;
-  background: rgba(0, 0, 0, 0.35);
-  border-radius: 5px;
+  background: var(--superficie-2);
+  border-radius: 0;
   overflow: hidden;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--linha);
 }
 .gauge-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-purple));
-  border-radius: 5px;
+  background: var(--tinta);
+  border-radius: 0;
   transition: width 0.4s ease;
 }
 .gauge-labels-row {
   display: flex;
   justify-content: space-between;
-  font-size: 11.5px;
-  color: var(--fg-muted);
+  font: 400 11.5px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--apagado);
   margin-top: 6px;
 }
 .card-detail-subtext {
   font-size: 11px;
-  color: var(--fg-dim);
+  color: var(--apagado);
   margin-top: 8px;
 }
 .load-metrics-row {
@@ -2312,9 +2653,9 @@ body {
 }
 .load-metric-box {
   flex: 1;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -2322,15 +2663,29 @@ body {
 }
 .load-metric-box .metric-num {
   font-size: 20px;
-  font-weight: 700;
-  color: var(--accent-cyan);
-  font-family: 'JetBrains Mono', monospace;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--tinta);
+  font-family: var(--mono);
 }
 .load-metric-box .metric-tag {
-  font-size: 10.5px;
-  color: var(--fg-dim);
+  font: 400 10.5px/1.4 var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--apagado);
   text-transform: uppercase;
   margin-top: 2px;
+}
+.guard-stat-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--tinta);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--linha);
+}
+.guard-stat-row strong {
+  font-family: var(--mono);
+  font-weight: 500;
 }
 .pruner-playground {
   display: flex;
@@ -2340,13 +2695,17 @@ body {
 }
 .pruner-playground textarea {
   width: 100%;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-sm);
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 10px;
-  color: var(--fg-main);
-  font-family: 'JetBrains Mono', monospace;
+  color: var(--tinta);
+  font-family: var(--mono);
   font-size: 12px;
+}
+.pruner-playground textarea:focus {
+  border-color: var(--laranja);
+  outline: none;
 }
 .prune-action-bar {
   display: flex;
@@ -2355,9 +2714,9 @@ body {
 }
 .prune-stats-badge {
   font-size: 11.5px;
-  color: var(--accent-emerald);
+  color: var(--laranja);
   font-weight: 500;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--mono);
 }
 
 /* Glance Telemetry in Dock */
@@ -2371,18 +2730,301 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
   padding: 8px 10px;
 }
 .glance-label {
-  font-size: 10.5px;
-  color: var(--fg-dim);
+  font: 400 10.5px/1.4 var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--apagado);
   text-transform: uppercase;
 }
 .glance-val {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fg-heading);
+  font: 500 12px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--tinta);
 }
+
+/* Aviso de token recusado (main.js, avisarTokenRecusado). */
+.aviso-api {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
+  padding: 8px 16px; background: var(--accent-rose); color: #0b0b0b; font-weight: 600;
+}
+/* Tela Instance. */
+.instancia-campos { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 13px; }
+.instancia-campos dt { color: var(--fg-muted); }
+.instancia-campos dd { margin: 0; word-break: break-all; }
+.instancia-entrada { margin: 10px 0 8px; padding: 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all;
+  background: var(--bg-input, var(--bg-card)); border: 1px solid var(--border-subtle); }
+.instancia-acoes { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+/* Tela Logs (15/12/2026). */
+.logs-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.logs-filtros input[type="search"] { flex: 1; min-width: 220px; }
+.logs-opcao { font-size: 12px; color: var(--fg-muted); display: inline-flex; gap: 4px; align-items: center; }
+.logs-saida { margin: 0; padding: 10px; max-height: calc(100vh - 260px); overflow: auto; font-size: 12px; line-height: 1.45;
+  white-space: pre-wrap; word-break: break-all; background: var(--bg-card); border: 1px solid var(--border-subtle); }
+.logs-saida .nivel-erro { color: var(--accent-rose); }
+.logs-saida .nivel-aviso { color: var(--accent-amber, var(--accent-rose)); }
+
+/* Atividade do vault na tela Instance (15/12/2026): uma coluna por semana, segunda no alto. */
+.atividade-grade { display: grid; grid-template-rows: repeat(7, 11px); grid-auto-flow: column; grid-auto-columns: 11px;
+  gap: 3px; margin: 4px 0 8px; overflow-x: auto; }
+.atividade-dia { width: 11px; height: 11px; background: var(--bg-card); border: 1px solid var(--border-subtle); }
+.atividade-dia.nivel-1 { background: color-mix(in srgb, var(--laranja) 25%, transparent); }
+.atividade-dia.nivel-2 { background: color-mix(in srgb, var(--laranja) 50%, transparent); }
+.atividade-dia.nivel-3 { background: color-mix(in srgb, var(--laranja) 75%, transparent); }
+.atividade-dia.nivel-4 { background: var(--laranja); }
+
+/* Cascata das ultimas chamadas MCP na Vigia (15/12/2026). */
+.cascata { display: flex; flex-direction: column; gap: 2px; max-height: 360px; overflow-y: auto; }
+.cascata-linha { display: grid; grid-template-columns: 170px 1fr 64px; gap: 8px; align-items: center; font-size: 12px; }
+.cascata-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.cascata-trilho { position: relative; height: 10px; background: var(--bg-card); border: 1px solid var(--border-subtle); }
+.cascata-barra { position: absolute; top: 0; bottom: 0; background: var(--laranja); }
+.cascata-linha.falha .cascata-barra { background: var(--accent-rose); }
+.cascata-linha.falha .cascata-nome { color: var(--accent-rose); }
+.cascata-tempo { text-align: right; color: var(--fg-muted); font-family: var(--mono); }
+
+/* Primeira abertura (15/12/2026): sem vault configurado, a tela cobre o painel inteiro. */
+.primeira-abertura:not([hidden]) {
+  position: fixed; inset: 0; z-index: 900;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--fundo);
+}
+.primeira-abertura-caixa {
+  width: min(640px, calc(100vw - 48px));
+  padding: 24px; border: 1px solid var(--linha); background: var(--superficie);
+  font: 400 14px/1.5 var(--texto); color: var(--tinta);
+}
+.primeira-abertura-caixa p { margin: 12px 0; }
+.primeira-abertura-rotulo { display: block; margin-top: 16px; font: 500 11px/1.2 var(--mono); letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--apagado); }
+.primeira-abertura-linha { display: flex; gap: 8px; margin-top: 6px; }
+.primeira-abertura-linha input { flex: 1; min-width: 0; padding: 8px; border: 1px solid var(--linha);
+  background: var(--fundo); color: var(--tinta); font: 400 13px/1.2 var(--mono); }
+.primeira-abertura-saida { min-height: 1.5em; font: 400 13px/1.5 var(--mono); color: var(--apagado); }
+.primeira-abertura-saida.recusado { color: var(--perigo); }
+.primeira-abertura-saida.pronto { color: var(--laranja); }
+
+/* Sem estilo embutido (15/12/2026). A janela do Tauri aplica `style-src 'self'` sem 'unsafe-inline' (tauri.conf.json),
+   entao atributo style="" e elemento <style> nao valem la; no navegador valiam, e por isso ninguem via. Cada
+   atributo style do index.html virou uma destas classes, com as mesmas declaracoes. */
+.linha-acoes { display: flex; gap: 8px; }
+.fatos-busca { display: flex; gap: 6px; margin-bottom: 8px; }
+.fatos-busca input { flex: 1; }
+.gauge-bar-fill.gauge-inicial { width: 25%; }
+.modal-titulo { display: flex; align-items: center; gap: 8px; }
+.chips-pastas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.aviso-salvo { font-size: 12px; color: var(--accent-emerald); margin-right: auto; }
+
+/* O HTML que o main.js monta por innerHTML, sem atributo style pelo mesmo motivo. As declaracoes sao as que estavam
+   embutidas. Medida e cor que dependem do dado (barra de progresso do processo, cor da pasta na legenda do grafo,
+   barra da cascata e barra de duracao do span) vao num data-* e aplicarEstiloDosDados() as poe pelo CSSOM. */
+.fleet-card-meta { font-size: 12px; color: var(--fg-muted); margin-bottom: 8px; }
+.fleet-card-uso { font-size: 12px; }
+.search-card-caminho { font-size: 11px; color: var(--fg-dim); margin-bottom: 6px; }
+.search-card-trecho { font-size: 12.5px; color: var(--fg-muted); line-height: 1.4; }
+.search-card-fonte { font-size: 11px; color: var(--fg-dim); margin-top: 4px; }
+.relatorio-grafo { padding: 12px; background: var(--superficie); border: 1px solid var(--linha); margin-bottom: 12px; }
+.relatorio-grafo-titulo { margin: 0 0 8px; color: var(--accent-cyan); }
+.relatorio-grafo-texto { white-space: pre-wrap; font-size: 12px; color: var(--fg-muted); max-height: 350px; overflow-y: auto; }
+.task-card-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--fg-dim); }
+.processo-topo { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+.processo-nome { margin: 6px 0 2px; color: var(--fg-main); }
+.processo-id { font-size: 11px; color: var(--fg-dim); }
+.processo-acoes { display: flex; gap: 6px; }
+.processo-descricao { color: var(--fg-muted); font-size: 13px; }
+.processo-passos-titulo { font-size: 12px; text-transform: uppercase; color: var(--fg-dim); margin-top: 20px;
+  letter-spacing: 0.05em; }
+.processo-passos { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
+.processo-passo { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--superficie);
+  border: 1px solid var(--linha); cursor: pointer; }
+.processo-passo-nome { color: var(--fg-main); }
+.processo-passo-nome.feito { text-decoration: line-through; color: var(--fg-dim); }
+.count.chip-pasta { font-size: 12px; padding: 3px 10px; }
+.skill-resumo { margin-bottom: 12px; }
+.card-detail-subtext.skill-id { margin-bottom: 4px; }
+.skill-descricao { font-size: 13px; color: var(--fg-main); margin: 6px 0; }
+.block-header.skill-bloco-titulo { font-size: 11px; color: var(--fg-muted); margin-bottom: 6px; }
+.skill-instrucoes { background: var(--fundo); border: 1px solid var(--linha); padding: 12px; font-family: var(--mono);
+  font-size: 11.5px; white-space: pre-wrap; max-height: 380px; overflow-y: auto; }
+.mm-resultado-topo { margin-bottom: 8px; }
+.mm-ocr { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; font: 400 11px/1.4 var(--mono); }
+.mm-ocr-rotulo { min-width: 64px; color: var(--laranja-texto); }
+.mm-ocr-detalhe { color: var(--apagado); }
+.mm-resultado-texto { white-space: pre-wrap; font-family: var(--mono); font-size: 11.5px; color: var(--tinta); }
+
+/* Office adaptations: single-column Documents studio, pruner preview, Self-Hosted catalog, First Open brand. */
+.multimodal-grid.single-col {
+  grid-template-columns: 1fr;
+}
+.prune-output-preview {
+  margin: 6px 0 0;
+  padding: 10px;
+  max-height: 220px;
+  overflow: auto;
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  font: 400 11.5px/1.45 var(--mono);
+  color: var(--tinta);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.selfhosted-table-wrap {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--linha);
+  background: var(--fundo);
+  margin-top: 8px;
+}
+.selfhosted-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 400 12px/1.45 var(--texto);
+}
+.selfhosted-table th {
+  position: sticky;
+  top: 0;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--linha);
+  text-align: left;
+  padding: 6px 10px;
+  font: 500 10.5px/1.2 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--apagado);
+}
+.selfhosted-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--linha);
+  vertical-align: top;
+}
+.selfhosted-table tr:last-child td {
+  border-bottom: none;
+}
+.selfhosted-domain-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--linha);
+  background: var(--superficie);
+  font: 400 10.5px/1.3 var(--mono);
+  color: var(--apagado);
+  white-space: nowrap;
+}
+.selfhosted-repo {
+  font: 400 11px/1.3 var(--mono);
+  color: var(--apagado);
+}
+.primeira-abertura-marca {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.primeira-abertura-marca img {
+  display: block;
+  height: 30px;
+  width: auto;
+}
+
+/* Theme-aware graph legend swatches so light/dark toggle updates them without rebuilding DOM. */
+.legend-swatch.swatch-0 { background: var(--graph-1); }
+.legend-swatch.swatch-1 { background: var(--graph-2); }
+.legend-swatch.swatch-2 { background: var(--graph-3); }
+.legend-swatch.swatch-3 { background: var(--graph-4); }
+.legend-swatch.swatch-4 { background: var(--graph-5); }
+.legend-swatch.swatch-5 { background: var(--graph-6); }
+.legend-swatch.swatch-6 { background: var(--graph-other); }
+
+/* Bottom Telemetry Status Bar (unified with Observatory bottom bar) */
+.statusbar {
+  flex-shrink: 0;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 14px;
+  background: var(--fundo);
+  border-top: 1px solid var(--linha);
+  font: 400 11px/1 var(--mono);
+  color: var(--apagado);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.statusbar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sb-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--sumido);
+}
+.sb-label {
+  color: var(--sumido);
+}
+.sb-val {
+  color: var(--tinta);
+}
+.statusbar-spacer {
+  flex: 1;
+}
+.sb-indicator {
+  width: 6px;
+  height: 6px;
+  border-radius: 0;
+  display: inline-block;
+  background: var(--sumido);
+}
+.sb-indicator.online {
+  background: var(--laranja);
+}
+.sb-indicator.offline {
+  background: var(--perigo);
+}
+
+/* Grimstone v3 light-theme WCAG AA contrast overrides: orange (#e86828) stays on borders, bars,
+   indicators, and primary filled buttons (with #0b0b0b ink), while foreground accent text uses --laranja-texto (#0b0b0b). */
+:root[data-tema="claro"] .dock-title,
+:root[data-tema="claro"] .pane-title,
+:root[data-tema="claro"] .pane-section-header,
+:root[data-tema="claro"] .vigia-card h3,
+:root[data-tema="claro"] .note-links-group h4,
+:root[data-tema="claro"] .note-history h4,
+:root[data-tema="claro"] .badge-accent,
+:root[data-tema="claro"] .badge-status.online,
+:root[data-tema="claro"] .prune-stats-badge,
+:root[data-tema="claro"] .primeira-abertura-saida.pronto,
+:root[data-tema="claro"] .btn-power,
+:root[data-tema="claro"] .ribbon-btn.active,
+:root[data-tema="claro"] .ribbon-btn:hover,
+:root[data-tema="claro"] .ribbon-select-wrap:has(select[data-mode="local"]),
+:root[data-tema="claro"] .ribbon-power.is-on,
+:root[data-tema="claro"] #llama-toggle-btn[data-action="stop"],
+:root[data-tema="claro"] .ribbon-toggle.collapsed,
+:root[data-tema="claro"] .wikilink-badge:hover,
+:root[data-tema="claro"] .similarity-badge,
+:root[data-tema="claro"] .mode-card.active .mode-title,
+:root[data-tema="claro"] .note-link-row:hover,
+:root[data-tema="claro"] .vigia-sev-aviso,
+:root[data-tema="claro"] .hist-mais,
+:root[data-tema="claro"] .note-folder-badge,
+:root[data-tema="claro"] .cliches-label,
+:root[data-tema="claro"] .purified-output-block .block-header,
+:root[data-tema="claro"] .metric-num {
+  color: var(--laranja-texto);
+}
+:root[data-tema="claro"] .logs-saida .nivel-aviso {
+  color: var(--laranja-brilho);
+}
+:root[data-tema="claro"] .ribbon-btn.active {
+  background: var(--superficie-2);
+}
+:root[data-tema="claro"] .aviso-api {
+  color: #ffffff;
+}
+

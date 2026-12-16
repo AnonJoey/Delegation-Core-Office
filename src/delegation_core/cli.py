@@ -146,6 +146,9 @@ def cmd_run(args):
 
         asyncio.run(_calibrate())
 
+    from . import instancia
+    instancia.vigiar_pai_do_ambiente()
+
     from .server import run_server
     run_server(cfg)
 
