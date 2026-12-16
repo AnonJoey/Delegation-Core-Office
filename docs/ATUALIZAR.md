@@ -41,6 +41,31 @@ e `delegation-core doctor`, e me mostre as três saídas. Nunca use `--force`,
 `--local` nem `reindex`, e nunca apague o vault nem uma pasta de índice.
 ```
 
+## Windows em versão anterior a 12/12/2026 (ex.: v0.16.1)
+
+No Windows, versões anteriores a 12/12/2026 têm um defeito no `update` que faz o comando não localizar a pasta de origem (`direct_url.json`). Nesse caso, baixe o `master` manualmente na pasta do repositório e rode o `update` a partir do Python do venv já atualizado:
+
+```powershell
+# 1. Na pasta do repositório local (ex.: $env:USERPROFILE\Downloads\delegation_core):
+git status --short
+# Se houver alterações locais, guarde antes sem perder nada:
+git stash push -u -m "antes-do-update"
+
+# 2. Baixar o master:
+git pull --ff-only
+
+# 3. Rodar o update da versão nova (para o serviço, reinstala, renova os hooks e sobe de volta):
+& "$env:USERPROFILE\.delegation_core\venv\Scripts\python.exe" -m delegation_core update
+
+# 4. Conferir:
+& "$env:USERPROFILE\.delegation_core\venv\Scripts\delegation-core.exe" status
+& "$env:USERPROFILE\.delegation_core\venv\Scripts\delegation-core.exe" doctor
+& "$env:USERPROFILE\.delegation_core\venv\Scripts\delegation-core.exe" update --check
+```
+
+Nunca use `--force`, `--local` nem `reindex`, e nunca apague o vault, o `config.json` nem a pasta de índice.
+
+
 ## O índice (v0.16.0 em diante)
 
 O índice de busca passou do ChromaDB para um arquivo SQLite. A atualização
