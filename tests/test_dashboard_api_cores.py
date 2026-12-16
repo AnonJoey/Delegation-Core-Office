@@ -96,15 +96,28 @@ def test_cores_hardware(server):
     status, body = _get(port, "/api/cores/hardware")
     assert status == 200
     assert body["disk_home"]["total_gb"] > 0 and 0 <= body["disk_home"]["used_pct"] <= 100
+    assert body["memory_ram"]["total_gb"] > 0 and 0 <= body["memory_ram"]["used_pct"] <= 100
     # Sem rotulo de hardware inventado nem saude afirmada sem checagem.
     assert "nvme_corsair_mp600" not in body and "status" not in body
 
 
-def test_cores_sanitize_post(server):
+def test_cores_selfhosted(server):
     port, _ = server
-    status, body = _post(port, "/api/cores/sanitize", {"text": "This is a revolutionary dynamic system."})
+    status, body = _get(port, "/api/cores/selfhosted")
     assert status == 200
+    assert body["count"] == len(body["services"]) and body["count"] > 0
+    assert isinstance(body["domains"], list) and len(body["domains"]) > 0
+    domain = body["domains"][0]
+    status2, filtered = _get(port, f"/api/cores/selfhosted?category={domain}")
+    assert status2 == 200
+    assert filtered["count"] > 0 and all(s["domain"] == domain for s in filtered["services"])
+
+
+def test_cores_sanitize_post(server):
+    port, body = _post(server[0], "/api/cores/sanitize", {"text": "This is a revolutionary dynamic system. I hope this helps!"})
+    assert port == 200
     assert "audit" in body
+    assert "humanizer" in body["audit"] and len(body["audit"]["humanizer"]) >= 1
     assert "purified" in body
     assert "score" in body
 
@@ -113,4 +126,4 @@ def test_cores_prune(server):
     port, _ = server
     status, body = _post(port, "/api/cores/prune", {"text": "def foo():\n    pass\n"})
     assert status == 200
-    assert "reduced_text" in body or "reduction_ratio" in body
+    assert "reduced_text" in body and "pruned_text" in body and "reduction_ratio" in body

@@ -509,7 +509,7 @@ class _Handler(BaseHTTPRequestHandler):
         if _modo == "primeira_abertura" and parsed.path != "/api/first-run":
             from . import erros
             self._send_json(erros.desligado(
-                "vault not configured yet; choose a folder on the first-open screen and restart the app"), status=503)
+                "no vault configured yet; finish setup on the first-run screen (POST /api/first-run)"), status=503)
             return
         try:
             route(parsed)
@@ -532,15 +532,16 @@ class _Handler(BaseHTTPRequestHandler):
             r = _logs(query)
             self._send_json(r, status=400 if "error" in r else 200)
         elif parsed.path == "/api/vault/activity":
+            # Historico desligado volta 200 com error_type "disabled": e um estado da tela, nao um pedido errado.
             from . import erros
             from . import painel_atividade
             try:
                 semanas = int((query.get("weeks") or ["26"])[0])
             except ValueError:
-                self._send_json(erros.entrada_invalida("weeks must be an integer"), status=400)
-                return
-            r = painel_atividade.atividade(_cfg, semanas=semanas)
-            self._send_json(r, status=400 if "error" in r else 200)
+                r = erros.entrada_invalida("weeks must be an integer")
+            else:
+                r = painel_atividade.atividade(_cfg, semanas=semanas)
+            self._send_json(r, status=400 if r.get("error_type") == "invalid_input" else 200)
         elif parsed.path == "/api/calls":
             from . import erros
             from . import painel_chamadas
@@ -548,10 +549,10 @@ class _Handler(BaseHTTPRequestHandler):
                 minutos = int((query.get("minutes") or ["30"])[0])
                 limite = int((query.get("limit") or ["80"])[0])
             except ValueError:
-                self._send_json(erros.entrada_invalida("minutes and limit must be integers"), status=400)
-                return
-            r = painel_chamadas.chamadas(_cfg, minutos=minutos, limite=limite)
-            self._send_json(r, status=400 if "error" in r else 200)
+                r = erros.entrada_invalida("minutes and limit must be integers")
+            else:
+                r = painel_chamadas.chamadas(_cfg, minutos=minutos, limite=limite)
+            self._send_json(r, status=400 if r.get("error_type") == "invalid_input" else 200)
         elif parsed.path == "/api/approvals":
             r = _aprovacoes((query.get("status") or ["pending"])[0])
             self._send_json(r, status=400 if "error" in r else 200)
