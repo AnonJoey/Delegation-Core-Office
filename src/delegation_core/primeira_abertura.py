@@ -20,10 +20,12 @@ from . import erros
 PASTA_SUGERIDA = ("Documents", "Delegation Core")
 
 
-def estado(cfg) -> dict:
+def estado(cfg, *, em_primeira_abertura: bool = False) -> dict:
     """Return what the first-open screen needs to render."""
+    configured = bool(cfg.is_configured())
     return {
-        "configured": bool(cfg.is_configured()),
+        "configured": configured,
+        "restart_required": bool(em_primeira_abertura and configured),
         "vault_path": cfg.vault_path or "",
         "suggested_vault": str(Path.home().joinpath(*PASTA_SUGERIDA)),
         "engine_mode": cfg.engine_mode,
@@ -48,7 +50,10 @@ def configurar(cfg, caminho: str) -> dict:
     pasta = Path(bruto).expanduser()
     if not pasta.is_absolute():
         return erros.entrada_invalida("vault_path must be a full path, like ~/Documents/Vault")
-    pasta = pasta.resolve()
+    try:
+        pasta = pasta.resolve()
+    except OSError as exc:
+        return erros.entrada_invalida(f"invalid vault_path: {exc}")
     if _conflicts_with_config_dir(pasta):
         return erros.entrada_invalida(
             "the vault cannot live inside the app's own settings folder (.delegation_core)")
@@ -56,14 +61,17 @@ def configurar(cfg, caminho: str) -> dict:
         return erros.entrada_invalida(f"{pasta} is a file, not a folder")
 
     criada = not pasta.exists()
-    pasta.mkdir(parents=True, exist_ok=True)
-    existentes = sorted(d.name for d in pasta.iterdir() if d.is_dir() and not d.name.startswith((".", "_")))
-    if existentes:
-        pastas = existentes
-    else:
-        pastas = list(PASTAS_PADRAO)
-        for nome in pastas:
-            (pasta / nome).mkdir(exist_ok=True)
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        existentes = sorted(d.name for d in pasta.iterdir() if d.is_dir() and not d.name.startswith((".", "_")))
+        if existentes:
+            pastas = existentes
+        else:
+            pastas = list(PASTAS_PADRAO)
+            for nome in pastas:
+                (pasta / nome).mkdir(exist_ok=True)
+    except OSError as exc:
+        return erros.entrada_invalida(f"could not prepare vault folder {pasta}: {exc}")
 
     cfg.vault_path = str(pasta)
     cfg.vault_folders = pastas

@@ -462,6 +462,7 @@ fn wait_for_daemon(
 }
 
 /// How long a stopping daemon gets to close its ports and files before SIGKILL.
+#[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(10);
 
 #[cfg(all(test, unix))]

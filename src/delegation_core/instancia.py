@@ -108,7 +108,7 @@ def vigiar_pai(pid: int, ao_sumir: Callable[[], None], intervalo: float = 2.0) -
 
     try:
         pai = psutil.Process(pid)
-    except (psutil.NoSuchProcess, ValueError):
+    except (psutil.Error, ValueError):
         pai = None
 
     def _vigiar():

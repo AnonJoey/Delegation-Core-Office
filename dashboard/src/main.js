@@ -29,7 +29,7 @@ async function lerResposta(res, path) {
   let body = null;
   try { body = await res.json(); } catch { body = null; }
   if (!res.ok) throw new Error(body?.error || `${path}: HTTP ${res.status}`);
-  if (body === null) throw new Error(`${path}: resposta sem JSON`);
+  if (body === null) throw new Error(`${path}: empty or non-JSON response`);
   return body;
 }
 
@@ -409,7 +409,7 @@ const MAIN_FOR = {
   logs: "logs",
 };
 
-function activateTab(name, { persist = true } = {}) {
+function activateTab(name, { persist = true, load = true } = {}) {
   const btn = tabButtons().find((b) => b.dataset.tab === name);
   const panel = document.getElementById(`tab-${MAIN_FOR[name] || name}`);
   if (!btn || !panel) return false;
@@ -419,13 +419,15 @@ function activateTab(name, { persist = true } = {}) {
   if (dock) dock.classList.add("active");
   const dockTitle = document.getElementById("dock-title");
   if (dockTitle) dockTitle.textContent = DOCK_TITLES[name] || name;
-  if (name === "fleet") refreshMcpConnections();
-  if (name === "vigia") { refreshVigia(); carregarAprovacoes(); carregarChamadas(); }
-  if (name === "instancia") refreshInstancia();
-  if (name === "logs") refreshLogs();
-  if (name === "skills") refreshSkillsStudio();
-  if (name === "multimodal") refreshMultimodalStudio();
-  if (name === "telemetry") refreshTelemetryStudio();
+  if (load) {
+    if (name === "fleet") refreshMcpConnections();
+    if (name === "vigia") { refreshVigia(); carregarAprovacoes(); carregarChamadas(); }
+    if (name === "instancia") refreshInstancia();
+    if (name === "logs") refreshLogs();
+    if (name === "skills") refreshSkillsStudio();
+    if (name === "multimodal") refreshMultimodalStudio();
+    if (name === "telemetry") refreshTelemetryStudio();
+  }
 
   tabButtons().forEach((b) => {
     const on = b === btn;
@@ -517,11 +519,11 @@ function setupNavigation() {
   let restored = false;
   try {
     const saved = localStorage.getItem(TAB_STORAGE_KEY);
-    if (saved) restored = activateTab(saved, { persist: false });
+    if (saved) restored = activateTab(saved, { persist: false, load: false });
   } catch { /* ignore */ }
   if (!restored) {
     const current = tabButtons().find((b) => b.classList.contains("active")) || tabButtons()[0];
-    if (current) activateTab(current.dataset.tab, { persist: false });
+    if (current) activateTab(current.dataset.tab, { persist: false, load: false });
   }
 
   // The indicator is positioned from measured geometry, so it has to be
@@ -2061,9 +2063,14 @@ function mostrarPrimeiraAbertura(estado) {
     saida.className = "primeira-abertura-saida recusado";
     saida.textContent = "config.json exists but could not be read. Fix or move it, then open the app again.";
     botao.disabled = true;
+  } else if (estado.restart_required) {
+    campo.disabled = true;
+    botao.disabled = true;
+    saida.className = "primeira-abertura-saida pronto";
+    saida.textContent = `Vault ready at ${estado.vault_path}. Close the app and open it again: it starts the instance with this vault.`;
   }
   tela.hidden = false;
-  campo.focus();
+  if (!campo.disabled) campo.focus();
   botao.addEventListener("click", async () => {
     botao.disabled = true;
     saida.className = "primeira-abertura-saida";
@@ -2110,7 +2117,6 @@ async function main() {
     apiToken = await getApiToken();
     apiBase = `http://127.0.0.1:${port}`;
     _resolverApi();
-    if (document.getElementById("tab-vigia")?.classList.contains("active")) refreshVigia();
   } catch (e) {
     _rejeitarApi(e);
     console.error("Could not determine sidecar port", e);
@@ -2125,7 +2131,7 @@ async function main() {
   // as outras rotas dao 503. A tela cobre o painel e nada mais e pedido. Daemon antigo sem a rota: segue.
   let primeira = null;
   try { primeira = await apiGet("/api/first-run"); } catch { primeira = null; }
-  if (primeira && !primeira.configured) {
+  if (primeira && (!primeira.configured || primeira.restart_required)) {
     mostrarPrimeiraAbertura(primeira);
     return;
   }
@@ -2142,6 +2148,8 @@ async function main() {
   loadNotesBrowser();
   loadProcessList();
   initVaultGraph();
+  const activeTabBtn = tabButtons().find((b) => b.classList.contains("active"));
+  if (activeTabBtn) activateTab(activeTabBtn.dataset.tab, { persist: false });
 
   setInterval(refreshStatus, 5000);
   setInterval(refreshClients, 5000);

@@ -523,7 +523,7 @@ class _Handler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
         if parsed.path == "/api/first-run":
             from . import primeira_abertura
-            self._send_json(primeira_abertura.estado(_cfg))
+            self._send_json(primeira_abertura.estado(_cfg, em_primeira_abertura=(_modo == "primeira_abertura")))
         elif parsed.path == "/api/status":
             self._send_json(_status(_cfg, _vault))
         elif parsed.path == "/api/instancia":
@@ -1372,8 +1372,13 @@ def _logs(query: dict) -> dict:
         linhas = int(um("lines", "200"))
     except ValueError:
         return erros.entrada_invalida("lines must be an integer")
+    extras = [t for t in (_token,) if t]
+    for info in (getattr(_cfg, "client_tokens", None) or {}).values():
+        tok = info.get("token") if isinstance(info, dict) else (info if isinstance(info, str) else "")
+        if tok:
+            extras.append(tok)
     r = registros.ler(CONFIG_DIR, um("source", "server"), linhas, um("grep", ""), um("level", ""),
-                      um("noise", "0") in ("1", "true"), segredos_extras=(_token,) if _token else ())
+                      um("noise", "0") in ("1", "true"), segredos_extras=tuple(extras))
     if "erro" in r:
         return erros.entrada_invalida(r["erro"], sources=sorted(registros.FONTES))
     return {**r, "fontes": sorted(registros.FONTES)}
@@ -1412,7 +1417,8 @@ def serve_in_process(cfg, vault, tracker, host: str = "127.0.0.1",
 
 
 def run(port: int = 0, host: str = "127.0.0.1", parent_pid: int | None = None) -> None:
-    from .config import Config
+    import secrets
+    from .config import Config, ConfigIlegivel
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s",
                         stream=sys.stderr)
@@ -1420,8 +1426,13 @@ def run(port: int = 0, host: str = "127.0.0.1", parent_pid: int | None = None) -
     global _cfg, _vault, _tracker, _token, _modo, _porta_painel
     _cfg = Config.load()
     # Generated here if missing, exactly as the daemon does: the Tauri app reads
-    # it back out of config.json after this process prints its port line.
-    _token = _cfg.ensure_server_token()
+    # it back out of config.json after this process prints its port line. If config.json
+    # exists but is corrupt JSON, do not overwrite it; keep an ephemeral token so the
+    # process stays alive in first-open mode rather than crashing before printing the port.
+    try:
+        _token = _cfg.ensure_server_token()
+    except ConfigIlegivel:
+        _token = secrets.token_urlsafe(32)
 
     from .embeddings import prefer_offline
     prefer_offline(getattr(_cfg, "bge_model", ""))

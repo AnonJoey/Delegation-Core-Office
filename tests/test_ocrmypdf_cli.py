@@ -42,6 +42,8 @@ sys.exit(saida)
 
 @pytest.fixture
 def duble(tmp_path, monkeypatch):
+    import os
+
     pasta = tmp_path / "bin"
     pasta.mkdir()
     exe = pasta / "ocrmypdf"
@@ -49,7 +51,7 @@ def duble(tmp_path, monkeypatch):
     exe.chmod(0o755)
     log = tmp_path / "chamadas.jsonl"
     monkeypatch.setenv("DUBLE_LOG", str(log))
-    monkeypatch.setenv("PATH", str(pasta))
+    monkeypatch.setenv("PATH", str(pasta) + os.pathsep + os.environ.get("PATH", ""))
     monkeypatch.delenv("DUBLE_SAIDA", raising=False)
     monkeypatch.delenv("DUBLE_TEXTO", raising=False)
 
@@ -110,9 +112,8 @@ def test_o_duble_recusa_o_que_o_original_recusa(duble, tmp_path):
 
 
 def test_sem_ocrmypdf_no_path_o_pdf_diz_que_nao_rodou(tmp_path, monkeypatch):
-    vazio = tmp_path / "bin-vazio"
-    vazio.mkdir()
-    monkeypatch.setenv("PATH", str(vazio))
+    real_which = shutil.which
+    monkeypatch.setattr(ocrmypdf_cli.shutil, "which", lambda name, *a, **kw: None if name == "ocrmypdf" else real_which(name, *a, **kw))
     doc = MultimodalPipeline().ingest_asset(_pdf_sem_texto(tmp_path / "escaneado.pdf"))
     assert doc["status"] == "NO_TEXT_EXTRACTED"
     om = doc["ocr"]["ocrmypdf"]
@@ -166,6 +167,7 @@ def test_pdf_que_ja_tem_texto_nao_chama_o_ocrmypdf(duble, tmp_path):
 
 @pytest.mark.skipif(shutil.which("ocrmypdf") is None, reason="ocrmypdf is not installed on PATH")
 def test_ocrmypdf_de_verdade_le_um_pdf_escaneado(tmp_path):
+    pytest.importorskip("PIL")
     from PIL import Image, ImageDraw, ImageFont
 
     img = Image.new("L", (1400, 400), 255)

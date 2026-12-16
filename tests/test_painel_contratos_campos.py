@@ -137,10 +137,13 @@ def test_o_sanitizer_mostra_as_marcas_do_humanizer_que_tiram_a_nota(rota):
 
 
 def test_a_conversao_mostra_o_texto_de_cada_ramo(rota, tmp_path, monkeypatch):
+    import shutil
+    from delegation_core.cores.multimodal.documents import ocrmypdf_cli
+
     (tmp_path / "a.md").write_text("# Titulo\n\nUma linha.\n", encoding="utf-8")
     _pdf_sem_texto(tmp_path / "sem_texto.pdf")
-    (tmp_path / "bin_vazio").mkdir()
-    monkeypatch.setenv("PATH", str(tmp_path / "bin_vazio"))
+    real_which = shutil.which
+    monkeypatch.setattr(ocrmypdf_cli.shutil, "which", lambda name, *a, **kw: None if name == "ocrmypdf" else real_which(name, *a, **kw))
     ramos = {}
     for nome, arquivo, conteudo in (("documento", "a.md", "markdown"),
                                     ("erro", "nao_existe.pdf", "error"),
@@ -169,14 +172,18 @@ def _ocrmypdf_lido(rota, pdf) -> dict:
 
 
 def test_a_conversao_de_pdf_sem_texto_mostra_que_o_ocrmypdf_nao_esta_instalado(rota, tmp_path, monkeypatch):
-    (tmp_path / "bin_vazio").mkdir()
-    monkeypatch.setenv("PATH", str(tmp_path / "bin_vazio"))
+    import shutil
+    from delegation_core.cores.multimodal.documents import ocrmypdf_cli
+
+    real_which = shutil.which
+    monkeypatch.setattr(ocrmypdf_cli.shutil, "which", lambda name, *a, **kw: None if name == "ocrmypdf" else real_which(name, *a, **kw))
     om = _ocrmypdf_lido(rota, _pdf_sem_texto(tmp_path / "escaneado.pdf"))
     assert om["status"] == "NOT_INSTALLED" and om["message"], om
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="CLI stub uses POSIX shebang")
 def test_a_conversao_de_pdf_sem_texto_mostra_o_codigo_de_saida_do_ocrmypdf(rota, tmp_path, monkeypatch):
+    import os
     from tests.test_ocrmypdf_cli import DUBLE
 
     pasta = tmp_path / "bin"
@@ -184,7 +191,7 @@ def test_a_conversao_de_pdf_sem_texto_mostra_o_codigo_de_saida_do_ocrmypdf(rota,
     exe = pasta / "ocrmypdf"
     exe.write_text(DUBLE.replace("{python}", sys.executable), encoding="utf-8")
     exe.chmod(0o755)
-    monkeypatch.setenv("PATH", str(pasta))
+    monkeypatch.setenv("PATH", str(pasta) + os.pathsep + os.environ.get("PATH", ""))
     monkeypatch.setenv("DUBLE_LOG", str(tmp_path / "chamadas.jsonl"))
     monkeypatch.setenv("DUBLE_SAIDA", "6")
     om = _ocrmypdf_lido(rota, _pdf_sem_texto(tmp_path / "escaneado.pdf"))
@@ -205,6 +212,10 @@ def test_a_vigia_mostra_o_gasto_por_cliente_mcp(rota, tmp_path, monkeypatch):
         lv.registrar("ask_vault", 0.5, 30, 400, cliente="codex")
         st, res = rota("GET", "/api/vigia")
     finally:
+        for obj in livro_mcp._LIVROS.values():
+            obj.fechar()
+        for obj in sonho_vault._REGISTRO.values():
+            obj.fechar()
         livro_mcp._LIVROS.clear()
         sonho_vault._REGISTRO.clear()
     assert st == 200, res

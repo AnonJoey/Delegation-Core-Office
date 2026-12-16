@@ -2557,107 +2557,7 @@ body {
   color: var(--tinta);
 }
 
-/* Orchestrator Studio & DAG Flow */
-.orchestrator-studio {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-  height: 100%;
-  overflow-y: auto;
-}
-.dag-visualizer-card {
-  background: var(--superficie);
-  border: 1px solid var(--linha);
-  border-radius: 0;
-  padding: 16px;
-}
-.dag-canvas-container {
-  padding: 20px 10px;
-  background: var(--fundo);
-  border-radius: 0;
-  overflow-x: auto;
-}
-.dag-nodes-flow {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 600px;
-}
-/* Etapa do DAG: pendente com a linha comum, concluida com contorno cinza, rodando em laranja (esta viva). */
-.dag-node {
-  flex: 1;
-  background: var(--superficie);
-  border: 1px solid var(--linha);
-  border-radius: 0;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  transition: all 0.2s;
-}
-.dag-node.completed {
-  border-color: var(--apagado);
-  background: var(--superficie);
-}
-.dag-node.running {
-  border-color: var(--laranja);
-  background: var(--superficie-2);
-}
-.dag-node .node-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--tinta);
-}
-.dag-node .node-detail {
-  font-size: 11px;
-  color: var(--apagado);
-  font-family: var(--mono);
-}
-.dag-node-connector {
-  color: var(--sumido);
-  font-size: 16px;
-  user-select: none;
-}
-.spans-table-card {
-  background: var(--superficie);
-  border: 1px solid var(--linha);
-  border-radius: 0;
-  padding: 16px;
-}
-.table-responsive {
-  overflow-x: auto;
-}
-.telemetry-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.telemetry-table th {
-  text-align: left;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--linha);
-  color: var(--apagado);
-  font: 500 11px/1.3 var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.telemetry-table td {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--superficie-2);
-  color: var(--tinta);
-  font-family: var(--mono);
-  font-size: 11.5px;
-}
-.duration-bar {
-  display: inline-block;
-  height: 6px;
-  background: var(--laranja);
-  border-radius: 0;
-  min-width: 4px;
-}
-
-/* Multimodal Media Studio */
+/* Documents Conversion Studio */
 .multimodal-studio {
   padding: 20px;
   height: 100%;
@@ -2698,128 +2598,8 @@ body {
   max-height: 480px;
   overflow-y: auto;
 }
-.diagram-code-pane {
-  background: var(--fundo);
-  border: 1px solid var(--linha);
-  border-radius: 0;
-  padding: 12px;
-  font-family: var(--mono);
-  font-size: 12px;
-  max-height: 400px;
-  overflow: auto;
-}
 
-/* OSINT Studio */
-.osint-studio {
-  padding: 20px;
-  height: 100%;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.osint-search-card {
-  background: var(--superficie);
-  border: 1px solid var(--linha);
-  border-radius: 0;
-  padding: 14px;
-}
-.osint-search-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.osint-search-row input[type="text"] {
-  flex: 1;
-  background: var(--fundo);
-  border: 1px solid var(--linha);
-  border-radius: 0;
-  padding: 8px 12px;
-  color: var(--tinta);
-  font: 400 13px/1.3 var(--mono);
-}
-.osint-search-row input[type="text"]:focus {
-  border-color: var(--laranja);
-  outline: none;
-}
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--apagado);
-  cursor: pointer;
-  user-select: none;
-}
-.osint-summary-banner {
-  display: flex;
-  gap: 12px;
-}
-.osint-stat-pill {
-  flex: 1;
-  background: var(--superficie);
-  border: 1px solid var(--linha);
-  border-radius: 0;
-  padding: 10px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.osint-stat-pill .stat-title {
-  font: 500 11px/1.3 var(--mono);
-  letter-spacing: 0.06em;
-  color: var(--apagado);
-  text-transform: uppercase;
-}
-.osint-stat-pill .stat-val {
-  font: 500 16px/1.3 var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--tinta);
-}
-.osint-stat-pill .stat-val.highlight {
-  color: var(--laranja);
-}
-.osint-results-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
-}
-.osint-card {
-  background: var(--superficie);
-  border: 1px solid var(--linha);
-  border-radius: 0;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  transition: all 0.15s;
-}
-.osint-card:hover {
-  border-color: var(--laranja);
-}
-.osint-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.osint-platform-name {
-  font: 600 14px/1.3 var(--titulo);
-  color: var(--tinta);
-  text-transform: capitalize;
-}
-.osint-card-link {
-  font: 400 11.5px/1.4 var(--mono);
-  color: var(--laranja);
-  text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.osint-card-link:hover {
-  text-decoration: underline;
-}
-
-/* Homelab Platform Telemetry Studio */
+/* Host Telemetry & Platform Studio */
 .telemetry-studio {
   padding: 20px;
   height: 100%;
@@ -2967,27 +2747,18 @@ body {
   color: var(--tinta);
 }
 
-/* Aviso de token recusado (main.js, avisarTokenRecusado) e o estado vazio do DAG (15/12/2026). */
+/* Aviso de token recusado (main.js, avisarTokenRecusado). */
 .aviso-api {
   position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
   padding: 8px 16px; background: var(--accent-rose); color: #0b0b0b; font-weight: 600;
 }
-.dag-empty { padding: 16px; }
-/* Tela Instance (15/12/2026). A barra de batimentos e a ideia do uptime-kuma, sem codigo dele. */
-.batimentos { display: inline-flex; gap: 2px; vertical-align: middle; }
-.batimento { display: inline-block; width: 5px; height: 14px; background: var(--accent-emerald); }
-.batimento.falha { background: var(--accent-rose); }
-.batimentos-pct { margin-left: 6px; font-size: 12px; }
+/* Tela Instance. */
 .instancia-campos { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 13px; }
 .instancia-campos dt { color: var(--fg-muted); }
 .instancia-campos dd { margin: 0; word-break: break-all; }
 .instancia-entrada { margin: 10px 0 8px; padding: 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all;
   background: var(--bg-input, var(--bg-card)); border: 1px solid var(--border-subtle); }
 .instancia-acoes { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.instancia-tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
-.instancia-tabela th, .instancia-tabela td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border-subtle); }
-.instancia-estado.estado-rodando { color: var(--accent-emerald, inherit); }
-.instancia-estado.estado-falhou, .instancia-estado.estado-porta_ocupada, .instancia-estado.estado-reiniciando { color: var(--accent-rose, inherit); }
 
 /* Tela Logs (15/12/2026). */
 .logs-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
@@ -3231,6 +3002,16 @@ body {
 :root[data-tema="claro"] .btn-power,
 :root[data-tema="claro"] .ribbon-btn.active,
 :root[data-tema="claro"] .ribbon-btn:hover,
+:root[data-tema="claro"] .ribbon-select-wrap:has(select[data-mode="local"]),
+:root[data-tema="claro"] .ribbon-power.is-on,
+:root[data-tema="claro"] #llama-toggle-btn[data-action="stop"],
+:root[data-tema="claro"] .ribbon-toggle.collapsed,
+:root[data-tema="claro"] .wikilink-badge:hover,
+:root[data-tema="claro"] .similarity-badge,
+:root[data-tema="claro"] .mode-card.active .mode-title,
+:root[data-tema="claro"] .note-link-row:hover,
+:root[data-tema="claro"] .vigia-sev-aviso,
+:root[data-tema="claro"] .hist-mais,
 :root[data-tema="claro"] .note-folder-badge,
 :root[data-tema="claro"] .cliches-label,
 :root[data-tema="claro"] .purified-output-block .block-header,
@@ -3238,7 +3019,7 @@ body {
   color: var(--laranja-texto);
 }
 :root[data-tema="claro"] .logs-saida .nivel-aviso {
-  color: #a84410;
+  color: var(--laranja-brilho);
 }
 :root[data-tema="claro"] .ribbon-btn.active {
   background: var(--superficie-2);

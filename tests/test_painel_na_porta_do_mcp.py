@@ -93,3 +93,15 @@ def test_painel_fora_do_ar_vira_erro_tipado_e_repetivel():
     r = _cliente(livre).get("/api/status", headers={"Authorization": "Bearer certo"})
     assert r.status_code == 502
     assert r.json()["error_type"] == "unavailable" and r.json()["retryable"] is True
+
+
+def test_ignora_http_proxy_e_limita_corpo(porta_do_painel, monkeypatch):
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:9")
+    r = _cliente(porta_do_painel).get("/api/status", headers={"Authorization": "Bearer certo"})
+    assert r.status_code == 200
+    grande = _cliente(porta_do_painel).post(
+        "/api/config", content=b"x",
+        headers={"Authorization": "Bearer certo", "Content-Length": str(painel._MAX_CORPO_BYTES + 1)},
+    )
+    assert grande.status_code == 413

@@ -27,6 +27,10 @@ _NAO_REPASSA = frozenset({
 })
 
 
+#: Cap forwarded request bodies above dashboard_api's largest accepted payload (32 MiB).
+_MAX_CORPO_BYTES = 33 * 1024 * 1024
+
+
 def _cabecalhos(itens) -> dict[str, str]:
     return {k: v for k, v in itens if k.lower() not in _NAO_REPASSA}
 
@@ -36,10 +40,22 @@ def registrar(mcp, porta: int, host: str = "127.0.0.1", prazo: float = 120.0) ->
     base = f"http://{host}:{porta}"
 
     async def repassar(request: Request) -> Response:
+        cl = request.headers.get("content-length")
+        if cl is not None:
+            try:
+                if int(cl) > _MAX_CORPO_BYTES:
+                    return JSONResponse({"error": "request body too large", "error_type": "invalid_input"},
+                                        status_code=413)
+            except ValueError:
+                return JSONResponse({"error": "invalid Content-Length", "error_type": "invalid_input"},
+                                    status_code=400)
+        corpo = await request.body()
+        if len(corpo) > _MAX_CORPO_BYTES:
+            return JSONResponse({"error": "request body too large", "error_type": "invalid_input"}, status_code=413)
         url = base + request.url.path + (f"?{request.url.query}" if request.url.query else "")
         try:
-            async with httpx.AsyncClient(timeout=prazo) as cliente:
-                r = await cliente.request(request.method, url, content=await request.body(),
+            async with httpx.AsyncClient(timeout=prazo, trust_env=False) as cliente:
+                r = await cliente.request(request.method, url, content=corpo,
                                           headers=_cabecalhos(request.headers.items()))
         except httpx.HTTPError as e:
             return JSONResponse({"error": f"dashboard API not reachable behind the MCP port ({type(e).__name__})",

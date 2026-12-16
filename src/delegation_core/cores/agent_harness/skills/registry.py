@@ -90,16 +90,24 @@ class SkillsRegistry:
         finally:
             conn.close()
 
-    def get_stats(self) -> Dict[str, Any]:
-        target_path = os.path.abspath(str(self.db_path or DEFAULT_DB_PATH))
-        sig: Optional[Tuple[str, int, int]] = None
+    @staticmethod
+    def _stats_sig(target_path: str) -> Optional[Tuple[str, int, int, int, int]]:
         try:
             st = os.stat(target_path)
-            sig = (target_path, st.st_mtime_ns, st.st_size)
-            if self._stats_cache is not None and self._stats_cache[0] == sig:
-                return dict(self._stats_cache[1])
         except OSError:
-            pass
+            return None
+        try:
+            wst = os.stat(target_path + "-wal")
+            wal_mtime, wal_size = wst.st_mtime_ns, wst.st_size
+        except OSError:
+            wal_mtime, wal_size = 0, 0
+        return (target_path, st.st_mtime_ns, st.st_size, wal_mtime, wal_size)
+
+    def get_stats(self) -> Dict[str, Any]:
+        target_path = os.path.abspath(str(self.db_path or DEFAULT_DB_PATH))
+        sig = self._stats_sig(target_path)
+        if sig is not None and self._stats_cache is not None and self._stats_cache[0] == sig:
+            return dict(self._stats_cache[1])
 
         conn = get_connection(self.db_path)
         try:
@@ -114,11 +122,9 @@ class SkillsRegistry:
                 row[0]: {"count": row[1], "total_chars": row[2]}
                 for row in rows
             }
-            try:
-                st2 = os.stat(target_path)
-                self._stats_cache = ((target_path, st2.st_mtime_ns, st2.st_size), res)
-            except OSError:
-                pass
+            sig2 = self._stats_sig(target_path)
+            if sig2 is not None:
+                self._stats_cache = (sig2, res)
             return res
         except Exception:
             cursor = conn.cursor()

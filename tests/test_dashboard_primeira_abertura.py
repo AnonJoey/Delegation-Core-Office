@@ -101,6 +101,8 @@ def test_recusas(servidor, tmp_path, caso):
 def test_nao_troca_o_vault_de_quem_ja_tem_um(servidor, tmp_path):
     port, cfg = servidor
     assert _pedir(port, "POST", "/api/first-run", {"vault_path": str(tmp_path / "primeiro")})[0] == 200
+    status_re, estado_re = _pedir(port, "GET", "/api/first-run")
+    assert status_re == 200 and estado_re["configured"] is True and estado_re["restart_required"] is True
     status, corpo = _pedir(port, "POST", "/api/first-run", {"vault_path": str(tmp_path / "segundo")})
     assert status == 400 and "already has a vault" in corpo["error"]
     assert cfg.vault_path == str((tmp_path / "primeiro").resolve()) and not (tmp_path / "segundo").exists()
