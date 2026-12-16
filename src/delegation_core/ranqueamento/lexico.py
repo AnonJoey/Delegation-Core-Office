@@ -174,13 +174,12 @@ class IndiceLexico:
         expr = montar_match(consulta)
         if not expr:
             return []
+        # Erro do SQLite (travado, tabela que sumiu) sobe: engolido como lista vazia, a busca sem palavra nenhuma
+        # se dizia hibrida. `montar_match` poe cada termo entre aspas, entao a pergunta nao gera erro de sintaxe.
         with self._trava:
-            try:
-                linhas = self._con.execute(
-                    "SELECT caminho, bm25(docs, 0.0, 3.0, 1.0) AS s FROM docs "
-                    "WHERE docs MATCH ? ORDER BY s LIMIT ?",
-                    (expr, int(limite)),
-                ).fetchall()
-            except sqlite3.OperationalError:
-                return []
+            linhas = self._con.execute(
+                "SELECT caminho, bm25(docs, 0.0, 3.0, 1.0) AS s FROM docs "
+                "WHERE docs MATCH ? ORDER BY s LIMIT ?",
+                (expr, int(limite)),
+            ).fetchall()
         return [(c, -s) for c, s in linhas]

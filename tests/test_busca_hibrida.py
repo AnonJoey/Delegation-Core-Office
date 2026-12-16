@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -65,6 +66,8 @@ def test_aplicavel_so_em_all_e_notes_sem_graph_e_sem_cliente(cfg):
     assert busca_hibrida.aplicavel(cfg, "all", "", "")
     assert busca_hibrida.aplicavel(cfg, "notes", "", "")
     assert busca_hibrida.aplicavel(cfg, "external", "", "")
+    # o escopo padrao quando mais da metade do vault e artigo gerado (server._default_scope)
+    assert busca_hibrida.aplicavel(cfg, "notes+external", "", "")
     assert not busca_hibrida.aplicavel(cfg, "generated", "", "")
     assert not busca_hibrida.aplicavel(cfg, "all", "meu-grafo", "")
     assert not busca_hibrida.aplicavel(cfg, "all", "", "gazin")
@@ -72,9 +75,36 @@ def test_aplicavel_so_em_all_e_notes_sem_graph_e_sem_cliente(cfg):
     assert not busca_hibrida.aplicavel(cfg, "all", "", "")
 
 
-def test_sem_reordenador_cai_para_densa(cfg):
-    """A fusao sem reordenador piorou a parafrase (R@1 0,433 -> 0,250): nao roda sozinha."""
-    assert busca_hibrida.buscar(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "x") is None
+def test_sem_reordenador_alterna_com_a_densa_na_frente(cfg):
+    """A RRF sem reordenador piorou a parafrase (R@1 0,433 -> 0,250): nao roda sozinha. Alternando, o primeiro
+    lugar continua o da densa, e a nota que so o lexico acha entra em seguida."""
+    v = VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7), _hit("Reference/outra.md", 0.6)])
+    r, modo = busca_hibrida.buscar_com_modo(v, "embed_device", limit=3)
+    assert modo == "hybrid"
+    assert [h["fonte"] for h in r] == ["denso", "lexico", "denso"]
+    assert [r[0]["path"], r[2]["path"]] == ["Fixes/denso.md", "Reference/outra.md"]
+
+
+def test_sem_reordenador_a_nota_que_esta_nas_duas_listas_nao_passa_a_primeira_da_densa(cfg):
+    """A RRF poria lexico.md no topo por estar nas duas; a alternada nao."""
+    v = VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7), _hit("Fixes/lexico.md", 0.6)])
+    r = busca_hibrida.buscar(v, "embed_device", limit=5)
+    assert r[0]["path"] == "Fixes/denso.md"
+    assert len({h["path"] for h in r}) == len(r)
+
+
+def test_o_reordenador_le_o_trecho_que_casou_e_nao_so_o_comeco(cfg, monkeypatch):
+    """Uma transcricao longa: o assunto esta no meio, longe do que o reordenador lia."""
+    enchimento = "conversa sem relacao com a pergunta. " * 200
+    (cfg.vault / "Fixes" / "longa.md").write_text(
+        f"---\ntitle: Longa\n---\n{enchimento}livros de estratégia, alvo alvo alvo. {enchimento}")
+    d = Dublê()
+    d.max_caracteres = 1000
+    monkeypatch.setattr(busca_hibrida, "reordenador", lambda c: d)
+    r, modo = busca_hibrida.buscar_com_modo(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "livros estrategia", limit=5)
+    assert modo == "hybrid+rerank" and r[0]["path"] == "Fixes/longa.md"
+    lido = next(x for x in d.textos if x.startswith("Longa"))
+    assert "livros de estratégia" in lido and len(lido) <= 1000
 
 
 def test_hibrida_traz_acerto_so_lexico_e_reordena(cfg, monkeypatch):
@@ -109,12 +139,88 @@ def test_erro_do_denso_cai_para_densa(cfg, monkeypatch):
     assert busca_hibrida.buscar(v, "x") is None
 
 
-def test_reordenador_que_quebra_cai_para_densa(cfg, monkeypatch):
+def test_reordenador_que_quebra_nao_perde_a_busca_por_palavras(cfg, monkeypatch):
+    """Sem memoria na GPU, a busca sai como se nao houvesse reordenador, e nao so com a densa."""
     class Quebra:
         def pontuar(self, q, t):
             raise RuntimeError("CUDA out of memory")
+    densos = [_hit("Fixes/denso.md", 0.7)]
+    esperado = [h["path"] for h in busca_hibrida.buscar(VaultFalso(cfg, densos), "embed_device")]
+    assert "Fixes/lexico.md" in esperado
     monkeypatch.setattr(busca_hibrida, "reordenador", lambda c: Quebra())
-    assert busca_hibrida.buscar(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "embed_device") is None
+    r, modo = busca_hibrida.buscar_com_modo(VaultFalso(cfg, densos), "embed_device")
+    assert modo == "hybrid" and [h["path"] for h in r] == esperado
+
+
+def test_indice_lexico_que_quebra_cai_para_densa(cfg, monkeypatch):
+    def quebra(*a, **k):
+        raise OSError("disco cheio")
+    monkeypatch.setattr(busca_hibrida, "_indice", quebra)
+    assert busca_hibrida.buscar_com_modo(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "embed_device") == (None, "dense")
+
+
+def test_com_e_sem_reordenador_os_dez_primeiros_sao_as_mesmas_notas(cfg, monkeypatch):
+    """Com 10 candidatos (o Mac) o reordenador so muda a ordem: o que aparece nao depende de ele estar em pausa.
+    Pela RRF, a nota que so a densa acha saia da lista quando outras estavam nas duas."""
+    for i in range(12):
+        (cfg.vault / "Fixes" / f"n{i}.md").write_text(f"---\ntitle: N{i}\n---\nembed_device {'alvo ' * i}\n")
+    so_densa = [_hit(f"Reference/d{i}.md", 0.9 - i / 100) for i in range(4)]
+    densos = so_densa + [_hit(f"Fixes/n{i}.md", 0.6 - i / 100) for i in range(12)]
+    sem = {h["path"] for h in busca_hibrida.buscar(VaultFalso(cfg, densos), "embed_device", limit=10)}
+    d = Dublê()
+    d.profundidade_max = 10
+    monkeypatch.setattr(busca_hibrida, "reordenador", lambda c: d)
+    r, modo = busca_hibrida.buscar_com_modo(VaultFalso(cfg, densos), "embed_device", limit=10)
+    assert modo == "hybrid+rerank" and {h["path"] for h in r} == sem and len(r) == 10
+    assert {h["path"] for h in so_densa} <= sem
+
+
+def test_o_que_cabe_no_reordenador_e_lido_inteiro(cfg, monkeypatch):
+    """Na GPU ele le 2.000 caracteres: uma nota de 1.600 nao pode ser cortada em 950, com a resposta no fim."""
+    (cfg.vault / "Fixes" / "media.md").write_text("---\ntitle: Media\n---\nembed_device " + "x " * 780 + "alvo alvo alvo alvo")
+    d = Dublê()
+    d.max_caracteres = 2000
+    monkeypatch.setattr(busca_hibrida, "reordenador", lambda c: d)
+    r = busca_hibrida.buscar(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7), _hit("Fixes/media.md", 0.6)]), "embed_device")
+    assert r[0]["path"] == "Fixes/media.md"
+
+
+def test_vault_ausente_nao_renasce_pela_busca(cfg):
+    """Abrir o indice cria `.lexico/` com os pais: a busca recriava a pasta de um vault renomeado (raiz_vault.py)."""
+    cfg.vault.rename(cfg.vault.with_name("renomeado"))
+    assert busca_hibrida.buscar_com_modo(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "embed_device") == (None, "dense")
+    assert busca_hibrida.buscar_com_modo(VaultFalso(cfg, []), "embed_device", scope="external") == (None, "dense")
+    assert not cfg.vault.exists()
+
+
+@pytest.mark.parametrize("com_reordenador", [False, True])
+def test_nota_apagada_do_disco_nao_rouba_lugar_no_limite(cfg, monkeypatch, com_reordenador):
+    for i in range(6):
+        (cfg.vault / "Fixes" / f"some{i}.md").write_text(f"---\ntitle: S{i}\n---\nembed_device\n")
+    busca_hibrida._indice(cfg)
+    for i in range(6):
+        (cfg.vault / "Fixes" / f"some{i}.md").unlink()
+    if com_reordenador:
+        monkeypatch.setattr(busca_hibrida, "reordenador", lambda c: Dublê())
+    r = busca_hibrida.buscar(VaultFalso(cfg, [_hit(f"Reference/d{i}.md", 0.9 - i / 100) for i in range(8)]),
+                             "embed_device", limit=6)
+    assert len(r) == 6 and not any("some" in h["path"] for h in r)
+
+
+def test_indice_lexico_com_erro_do_sqlite_nao_se_diz_hibrido(cfg):
+    busca_hibrida._indice(cfg)._con.execute("DROP TABLE docs")
+    assert busca_hibrida.buscar_com_modo(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "embed_device") == (None, "dense")
+
+
+def test_buscar_sem_modelo_acha_pelas_palavras_e_nem_escolhe_reordenador(cfg, monkeypatch):
+    def proibido(c):
+        raise AssertionError("nao pode escolher nem carregar o reordenador")
+    monkeypatch.setattr(busca_hibrida, "reordenador", proibido)
+    r = busca_hibrida.buscar_sem_modelo(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "embed_device")
+    assert r[0]["path"] == "Fixes/denso.md" and "Fixes/lexico.md" in [h["path"] for h in r]
+    cfg.busca_hibrida = False
+    r = busca_hibrida.buscar_sem_modelo(VaultFalso(cfg, [_hit("Fixes/denso.md", 0.7)]), "embed_device")
+    assert [h["path"] for h in r] == ["Fixes/denso.md"]
 
 
 # ── escolha do reordenador ──────────────────────────────────────────────────
@@ -192,8 +298,24 @@ def test_search_vault_diz_que_foi_hibrida(cfg, monkeypatch):
     assert r["quality"]["top_similarity"] == 0.7
 
 
-def test_search_vault_sem_reordenador_e_densa(cfg, monkeypatch):
-    r, v = _search_vault(monkeypatch, cfg, [_hit("Fixes/denso.md", 0.7)], scope="all")
+def test_search_vault_sem_reordenador_diz_hybrid(cfg, monkeypatch):
+    r, _ = _search_vault(monkeypatch, cfg, [_hit("Fixes/denso.md", 0.7)], scope="all")
+    assert r["quality"]["retrieval"] == "hybrid" and r["quality"]["top_similarity"] == 0.7
+    assert [s["path"] for s in r["sources"]][0] == "Fixes/denso.md"
+    assert "Fixes/lexico.md" in [s["path"] for s in r["sources"]]
+
+
+def test_search_vault_com_a_hibrida_desligada_e_densa(cfg, monkeypatch):
+    cfg.busca_hibrida = False
+    r, _ = _search_vault(monkeypatch, cfg, [_hit("Fixes/denso.md", 0.7)], scope="all")
+    assert r["quality"]["retrieval"] == "dense" and [s["path"] for s in r["sources"]] == ["Fixes/denso.md"]
+
+
+def test_search_vault_diz_dense_quando_o_indice_lexico_quebra(cfg, monkeypatch):
+    def quebra(*a, **k):
+        raise OSError("disco cheio")
+    monkeypatch.setattr(busca_hibrida, "_indice", quebra)
+    r, _ = _search_vault(monkeypatch, cfg, [_hit("Fixes/denso.md", 0.7)], scope="all")
     assert r["quality"]["retrieval"] == "dense" and [s["path"] for s in r["sources"]] == ["Fixes/denso.md"]
 
 
@@ -330,8 +452,9 @@ def test_nota_que_sumiu_entre_sincronias_nao_derruba_a_busca(cfg, monkeypatch):
 def test_search_vault_poe_depois_o_acerto_cuja_fonte_sumiu(cfg, monkeypatch):
     r, _ = _search_vault(monkeypatch, cfg, [_hit("Fixes/sumiu.md", 0.9), _hit("Fixes/denso.md", 0.7)],
                          scope="all")
-    assert [s["path"] for s in r["sources"]] == ["Fixes/denso.md", "Fixes/sumiu.md"]
-    assert r["sources"][1]["source_missing"] is True and "source_missing" not in r["sources"][0]
+    caminhos = [s["path"] for s in r["sources"]]
+    assert caminhos[-1] == "Fixes/sumiu.md" and "Fixes/denso.md" in caminhos
+    assert [bool(s.get("source_missing")) for s in r["sources"]] == [False] * (len(caminhos) - 1) + [True]
 
 
 # ── guarda da CPU: uma busca lenta demais desliga o reordenador ate reiniciar ──
@@ -467,6 +590,7 @@ def test_primeira_sincronia_do_processo_e_na_hora(cfg):
 def test_sincronia_vencida_nao_segura_a_busca_e_roda_uma_vez(cfg, monkeypatch):
     """Medido em 10/12/2026: com o passe de saude rodando, a sincronia levou o passe inteiro (12,9 s numa busca)."""
     busca_hibrida._indice(cfg)  # primeira, na hora
+    monkeypatch.setattr(busca_hibrida, "ESPERA_SINCRONIA", 0.01)
     lenta = Preso(original=busca_hibrida.sincronizar)
     monkeypatch.setattr(busca_hibrida, "sincronizar", lenta)
     busca_hibrida._estado["sincronizado_em"] = 1.0  # vencida, mas ja sincronizou uma vez
@@ -479,13 +603,44 @@ def test_sincronia_vencida_nao_segura_a_busca_e_roda_uma_vez(cfg, monkeypatch):
     assert lenta.entradas == 1
 
 
-def test_nota_nova_entra_depois_da_sincronia_em_fundo(cfg):
+def test_nota_nova_ja_aparece_na_primeira_busca(cfg, monkeypatch):
+    """Uma rotina diaria grava de manha e busca em seguida: a busca espera a sincronia curta, em vez de responder
+    com o indice do dia anterior."""
+    monkeypatch.setattr(busca_hibrida, "ESPERA_SINCRONIA", 60.0)  # a carga da maquina nao decide o teste
     busca_hibrida._indice(cfg)
     (cfg.vault / "Fixes" / "depois.md").write_text("---\ntitle: Depois\n---\nxilofonema\n")
     busca_hibrida._estado["sincronizado_em"] = 1.0
     idx = busca_hibrida._indice(cfg)
-    _espera_sincronia_em_fundo()
     assert [c for c, _ in idx.buscar("xilofonema")] == ["Fixes/depois.md"]
+
+
+def test_busca_simultanea_espera_a_sincronia_que_ja_anda_e_a_espera_nao_soma(cfg, monkeypatch):
+    monkeypatch.setattr(busca_hibrida, "ESPERA_SINCRONIA", 60.0)
+    busca_hibrida._indice(cfg)
+    (cfg.vault / "Fixes" / "depois.md").write_text("---\ntitle: Depois\n---\nxilofonema\n")
+    lenta = Preso(original=busca_hibrida.sincronizar)
+    monkeypatch.setattr(busca_hibrida, "sincronizar", lenta)
+    busca_hibrida._estado["sincronizado_em"] = 1.0
+    assert busca_hibrida._sincronizar_em_fundo(cfg, busca_hibrida._abrir(cfg)) is True
+    fio, _ = busca_hibrida._sincronia_atual
+    # a espera conta do inicio da sincronia: passado o prazo, a busca nao espera mais nada
+    monkeypatch.setattr(busca_hibrida, "_sincronia_atual", (fio, busca_hibrida.time.monotonic() - 61))
+    assert busca_hibrida._indice(cfg).buscar("xilofonema") == [] and lenta.ainda_preso()
+    # dentro do prazo, a segunda busca espera a sincronia da primeira e acha a nota
+    monkeypatch.setattr(busca_hibrida, "_sincronia_atual", (fio, busca_hibrida.time.monotonic()))
+    achou = []
+    segunda = threading.Thread(target=lambda: achou.extend(busca_hibrida._indice(cfg).buscar("xilofonema")))
+    segunda.start()
+    lenta.soltar()
+    segunda.join(60)
+    assert [c for c, _ in achou] == ["Fixes/depois.md"] and lenta.entradas == 1
+
+
+def test_relatorio_de_grafo_antigo_fica_fora_do_indice_lexico(cfg):
+    """Sem `source: graph_build` no comeco: so o nome diz que e gerado, como na densa (notes.classificar_caminho)."""
+    for nome in (f"2026-10-14-Code Graph Report {chr(0x2014)} repo.md", "2026-10-14-Code Graph Report - repo.md"):
+        (cfg.vault / "Reference" / nome).write_text("---\ntitle: R\n---\nxilofonema\n")
+    assert busca_hibrida._indice(cfg).buscar("xilofonema") == []
 
 
 def test_sincronia_em_fundo_que_falha_nao_trava_a_seguinte(cfg, monkeypatch):

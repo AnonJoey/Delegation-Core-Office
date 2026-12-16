@@ -16,6 +16,8 @@ import json
 import threading
 from delegation_core.servidor_http import ServidorHTTP
 
+from types import SimpleNamespace
+
 import pytest
 
 from tests._dashboard_auth import AUTH
@@ -27,6 +29,8 @@ from delegation_core.tracker import ProcessTracker
 
 class FakeVault:
     def __init__(self):
+        # hybrid search off: these tests look at what the route asks of the vault
+        self.cfg = SimpleNamespace(busca_hibrida=False)
         self.list_notes_calls = []
         self.list_notes_in_calls = []
         self.find_calls = []
@@ -67,7 +71,7 @@ class FakeVault:
         self.find_calls.append((query, limit))
         return [{"title": query, "path": f"reference/{query}.md", "match_rank": 0}]
 
-    def search(self, query, limit=5, scope="all"):
+    def search(self, query, limit=5, scope="all", snippet_chars=800):
         self.search_calls.append((query, limit, scope))
         return [{"title": "hit", "path": "reference/hit.md", "similarity": 0.9}]
 
@@ -227,6 +231,20 @@ def test_vault_search_defaults_to_hand_written_notes(server):
     status, body = _get(port, "/api/vault/search?q=budget")
     assert body["scope"] == "notes"
     assert fake_vault.search_calls == [("budget", 5, "notes")]
+
+
+def test_vault_search_also_finds_by_words(server, monkeypatch):
+    """The panel used dense search alone and missed notes that search_vault finds."""
+    from delegation_core import busca_hibrida
+    port, _, fake_vault = server
+    pedidos = []
+    monkeypatch.setattr(busca_hibrida, "aplicavel", lambda *a: True)
+    monkeypatch.setattr(busca_hibrida, "buscar_com_modo", lambda vault, q, limit, scope, trecho, **kw: (
+        pedidos.append((vault, q, limit, scope, kw)) or [{"title": "w", "path": "Sessions/w.md", "similarity": 0.0}],
+        "hybrid"))
+    status, body = _get(port, "/api/vault/search?q=budget")
+    assert status == 200 and [r["path"] for r in body["results"]] == ["Sessions/w.md"]
+    assert pedidos == [(fake_vault, "budget", 5, "notes", {"reordenar": False})]
 
 
 def test_vault_search_missing_q_returns_400(server):

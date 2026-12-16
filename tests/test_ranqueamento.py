@@ -150,6 +150,13 @@ def test_combinar_sem_reordenador_e_so_a_fusao():
     assert combinar("q", ["a", "b"], ["b", "c"], limite=3) == ["b", "a", "c"]
 
 
+def test_combinar_com_reordenador_escolhe_os_candidatos_alternando():
+    """A RRF deixaria "so_densa" de fora dos 2 candidatos: x e y estao nas duas listas."""
+    r = combinar("q", ["so_densa", "x", "y"], ["x", "y"], limite=2, reordenador=Dublê(), profundidade_rerank=2,
+                 texto_de={"so_densa": "certo certo", "x": "certo", "y": ""}.get)
+    assert r == ["so_densa", "x"]
+
+
 def test_combinar_reordena_so_o_topo_e_preserva_o_resto():
     textos = {"a": "", "b": "", "c": "certo", "d": "certo certo"}
     d = Dublê()

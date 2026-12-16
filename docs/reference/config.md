@@ -282,19 +282,19 @@ Fraction of the notes in the index that must vanish from disk in one reindex for
 
 **Type:** `bool` · **Default:** `true`
 
-Hybrid search in `search_vault`: lexical (BM25) and dense results fused by reciprocal rank and reordered by a cross-encoder. Without the reordering model available, search stays dense, because fusion alone made paraphrased questions worse.
+Hybrid search in `search_vault`, the dashboard search, the status cards and the CLI: lexical (BM25) and dense results alternate, the dense one first, and a cross-encoder reorders them, except in the dashboard and in the CLI without the daemon. Without the reordering model available, or if it fails, they stay in the alternating order.
 
 ## busca_reordenar
 
 **Type:** `bool` · **Default:** `true`
 
-Reorders hybrid-search candidates with the cross-encoder. Off, fused results are returned in fusion order.
+Reorders hybrid-search candidates with the cross-encoder. Off, dense and lexical results alternate, the dense one first.
 
 ## busca_reordenador_modelo
 
 **Type:** `str` · **Default:** `""`
 
-Cross-encoder used to reorder results. Empty: `BAAI/bge-reranker-v2-m3`. The model is never downloaded during a search: if it is not in the local cache, search stays dense and `delegation-core doctor` says so.
+Cross-encoder used to reorder results. Empty: `BAAI/bge-reranker-v2-m3`. The model is never downloaded during a search: if it is not in the local cache, search runs without it and `delegation-core doctor` says so.
 
 ## busca_reordenador_dispositivo
 
@@ -306,19 +306,19 @@ Where the cross-encoder runs. `auto` uses CUDA when 1.5 GB is free at load time;
 
 **Type:** `int` · **Default:** `20`
 
-How many fused candidates the cross-encoder reorders.
+How many candidates, taken from the two lists alternating, the cross-encoder reorders.
 
 ## busca_caracteres_rerank
 
 **Type:** `int` · **Default:** `2000`
 
-Characters of each candidate the cross-encoder reads.
+Characters of each candidate the cross-encoder can read. A note that fits is read whole. From a longer one it gets the beginning (up to 350) and the passage with most of the query terms (up to 600), never more than this value. On Apple silicon `auto` uses at most 1,000.
 
 ## busca_reordenador_prazo_s
 
 **Type:** `float` · **Default:** `5.0`
 
-Seconds one search may spend scoring on the CPU with the reduced load that `auto` picks on Apple silicon (model load, note reads and the wait for another search's scoring excluded). Two searches in a row past it pause the cross-encoder, with the reason in the status: search is dense for 15 minutes, then it tries again. Each new pause with no search within the limit since the last one doubles, up to 4 hours. The second slow search still comes back reordered. An explicit `cpu` is never turned off. 0 turns the guard off.
+Seconds one search may spend scoring on the CPU with the reduced load that `auto` picks on Apple silicon (model load, note reads and the wait for another search's scoring excluded). Two searches in a row past it pause the cross-encoder, with the reason in the status: search runs without it for 15 minutes, then it tries again. Each new pause with no search within the limit since the last one doubles, up to 4 hours. The second slow search still comes back reordered. An explicit `cpu` is never turned off. 0 turns the guard off.
 
 ## busca_razao_lexico_dominante
 

@@ -64,12 +64,38 @@ This changelog is derived directly from the canonical versioning recorded across
   frontmatter and without the `Exported automatically at` line that the session hook writes in the body. It also
   covers the transcripts with nothing to summarize and the saved progress of a long one. State in the old format
   stays valid until the file is rewritten.
+- **Search by words no longer depends on the reranker or on the default scope.** A routine searched for the subject of
+  a session and got none of its notes in the first 10 results (reported on 16/12/2026). The BM25 results were dropped
+  in three cases: without the reranker (paused, off, not downloaded), when it failed in the middle of a search, and in
+  the scope `notes+external`, the default once more than half of the vault is generated articles. With the reranker,
+  it read only the beginning of each note, which in a transcript is the header, and reciprocal rank fusion left
+  dense-only hits out of the 10 candidates of the Mac profile. Now the candidates are the dense and the BM25 lists
+  alternating, the dense one first, in the scopes `notes`, `notes+external` and `all`; the reranker orders them, and
+  reads a note that fits whole, or its beginning plus the passage with most of the query terms. `quality.retrieval`
+  says `"hybrid"` when the results were not reordered. Measured on a copy of one vault (2,914 notes in the BM25
+  index), any note of the right session in the first 10, before and after, for 60 transcripts by two common words of
+  their subject: scope `notes`, 20 to 52 without the reranker, 47 to 52 in the Mac profile, 31 to 39 on the GPU; scope
+  `notes+external` without the reranker, 15 to 52. 36 questions written by people: 35 to 36, 33 to 36, 36 to 36 and 35
+  to 36. The costs, in `notes+external`: 60 sentences from ingested files went from 36 to 32 (35 with the reranker on
+  the GPU), because the BM25 list of that scope has only notes, and a search there now pays for the reranker. The
+  transcript queries were taken from the text itself, which favours the lexical side, and the Mac profile was run on
+  an NVIDIA GPU, not on a Mac: it measures the hits, not the time.
+- **The first search after a pause waits up to 1 second for the BM25 index of the notes to catch up.** It answered
+  with the outdated index and synchronized in the background, so a routine that writes notes and then searches did not
+  find them by words the first time. If the synchronization takes longer, the next search finds them.
+- **Old code graph reports no longer enter the BM25 index as handwritten notes.** Only the name says that they are
+  generated, as dense search already knew. They were 557 of the 3,471 notes with text in that index.
+- **Search no longer recreates a vault folder that is missing**, returns as many results as asked when the BM25 index
+  still has notes deleted from the disk, and says `"dense"` when that index fails instead of an empty word list.
+- **The dashboard search and `delegation-core search` without the daemon also search by words.** They used dense search
+  alone and missed notes that `search_vault` finds. They do not load the reranker. A result found only by its words has
+  no similarity: the dashboard shows "word match" and the CLI "words" instead of 0.
 - **`update --check` no longer reports a file that `update` cannot fix.** `versoes_entregues_docs.json` was in
   `src/delegation_core` but not in the package data, so pip never copied it and every check said the installed package
   differed; on that Mac each Claude Code session ran `update` and restarted the daemon because of it. A test now
   requires every data file of the package to be in `package-data`.
 - **On Apple silicon the search reranker pauses and comes back, instead of staying off until the daemon restarts.**
-  After two slow searches in a row (over `busca_reordenador_prazo_s`) search is dense for 15 minutes, then the reranker
+  After two slow searches in a row (over `busca_reordenador_prazo_s`) search runs without it for 15 minutes, then the reranker
   tries again; each new pause with no search within the limit since the last one doubles, up to 4 hours. On the CPU,
   searches now score one at a time: simultaneous ones shared the same cores. On a Ryzen 7 7700X with the reduced
   load, one search takes 3.0 s and two at once took 5.7 to 5.9 s each, enough to pass the 5 s limit twice; one at a

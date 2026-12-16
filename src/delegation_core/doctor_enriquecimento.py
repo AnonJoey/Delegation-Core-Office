@@ -1,7 +1,7 @@
 """Checagens do `doctor` para os sistemas do enriquecimento de 27/09.
 
-Cada sistema novo degrada em silencio por desenho: sem reordenador a busca fica
-densa, sem dados de OCR a imagem vira so metadado, sem daemon a agenda nao
+Cada sistema novo degrada em silencio por desenho: sem reordenador a busca sai
+sem reordenar, sem dados de OCR a imagem vira so metadado, sem daemon a agenda nao
 roda. Degradar em silencio e o certo para a ferramenta e o errado para quem
 administra, e o `doctor` e onde isso aparece. Mesmo formato das checagens de
 `doctor.py`: {check, status (ok/warn/error/skip), detail, fix}.
@@ -48,23 +48,23 @@ def check_busca_hibrida(cfg) -> dict:
                     "detail": f"daemon: hybrid + rerank active, {no_daemon.get('notas_no_indice_lexico')} notes in the lexical index"}
         if no_daemon.get("motivo_sem_reordenador"):
             return {"check": nome, "status": "warn",
-                    "detail": f"daemon: search stays dense ({no_daemon['motivo_sem_reordenador']})",
+                    "detail": f"daemon: search runs without the reranker ({no_daemon['motivo_sem_reordenador']})",
                     "fix": "see busca_reordenador_* in config.json; the reason above names what is missing"}
     if not getattr(cfg, "busca_reordenar", True):
         return {"check": nome, "status": "warn",
-                "detail": "reranker disabled, so search stays dense (fusion without it measured worse)",
+                "detail": "reranker disabled: dense and lexical results alternate, without reordering",
                 "fix": "set busca_reordenar=true"}
     modelo = getattr(cfg, "busca_reordenador_modelo", "") or MODELO_PADRAO
     if not busca_hibrida._modelo_no_cache(modelo):
         return {"check": nome, "status": "warn",
-                "detail": f"reranker {modelo} not downloaded: search stays dense",
+                "detail": f"reranker {modelo} not downloaded: search runs without it",
                 "fix": f"python -c \"from huggingface_hub import snapshot_download; snapshot_download('{modelo}')\""}
     disp = getattr(cfg, "busca_reordenador_dispositivo", "auto") or "auto"
     if disp == "auto":
         livre = busca_hibrida._gpu_livre_mb()
         if livre < 1500:
             return {"check": nome, "status": "warn",
-                    "detail": f"predicted from this process: only {livre} MiB free on the GPU (needs 1500), search would stay dense",
+                    "detail": f"predicted from this process: only {livre} MiB free on the GPU (needs 1500), search would run without the reranker",
                     "fix": "free GPU memory, or set busca_reordenador_dispositivo=cpu (about 6 s per search)"}
         return {"check": nome, "status": "ok",
                 "detail": f"predicted from this process: hybrid + rerank on GPU ({livre} MiB free), {modelo}"}

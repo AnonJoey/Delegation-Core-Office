@@ -1093,12 +1093,13 @@ function setupVectorSearch() {
 
       resultsPane.innerHTML = data.results
         .map((r) => {
-          const simPct = Math.round((r.similarity || 0) * 100);
+          // found by its words only: no similarity, and "0% match" would read as a bad result
+          const badge = r.similarity ? `${Math.round(r.similarity * 100)}% match` : "word match";
           return `
           <div class="search-result-card" data-path="${escapeHtml(r.path)}">
             <div class="search-card-header">
               <span class="search-card-title">${escapeHtml(r.title)}</span>
-              <span class="similarity-badge">${simPct}% match</span>
+              <span class="similarity-badge">${badge}</span>
             </div>
             <div class="search-card-caminho"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'></path></svg> ${escapeHtml(r.path)}</div>
             <div class="search-card-trecho">${escapeHtml(r.snippet || "Click to view note...")}</div>

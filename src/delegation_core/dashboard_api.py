@@ -28,7 +28,7 @@ Endpoints:
   GET  /api/vault/find?q=            literal title/path lookup (no embeddings)
   GET  /api/vault/backlinks?path=    inbound + outbound wikilinks for one note
   GET  /api/vault/note?path=...      one note's raw content
-  GET  /api/vault/search?q=...       BGE similarity search
+  GET  /api/vault/search?q=...       search by meaning and by words, no reranker
   GET  /api/vault/graph              {nodes, edges} from [[wikilinks]] across the vault
   GET  /api/graphs                   previously built code graphs (graphbridge registry)
   GET  /api/processes?status=&query= tracked processes (ProcessTracker.list_processes)
@@ -1283,8 +1283,9 @@ class _Handler(BaseHTTPRequestHandler):
         # Same default as the MCP tool: this vault is 95% generated articles,
         # so an unscoped search buries the user's own notes.
         scope = (query.get("scope") or ["notes"])[0]
+        from . import busca_hibrida
         self._send_json({"query": q, "scope": scope,
-                         "results": _vault.search(q, limit=limit, scope=scope)})
+                         "results": busca_hibrida.buscar_sem_modelo(_vault, q, limit=limit, scope=scope)})
 
     def _handle_cores_skills(self, query) -> None:
         q = (query.get("q") or [""])[0].strip()

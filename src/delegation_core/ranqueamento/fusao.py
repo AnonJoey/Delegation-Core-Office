@@ -14,6 +14,20 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 
+def alternar(primeira: Sequence[str], segunda: Sequence[str], limite: int) -> list[str]:
+    """Um de cada lista, comecando pela primeira, sem repetir.
+
+    E a ordem final quando nao ha reordenador, e a lista de candidatos quando ha. O RRF poe no topo o que as
+    duas listas trazem e piora a pergunta parafraseada; alternando, o primeiro lugar e o da primeira lista.
+    """
+    saida: list[str] = []
+    for i in range(max(len(primeira), len(segunda))):
+        for lista in (primeira, segunda):
+            if i < len(lista) and lista[i] not in saida:
+                saida.append(lista[i])
+    return saida[:limite]
+
+
 def rrf(
     listas: Sequence[Sequence[str]],
     k: int = 60,

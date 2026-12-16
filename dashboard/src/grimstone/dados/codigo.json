@@ -1429,11 +1429,11 @@
   {
    "arquivos": 140,
    "caminho": "",
-   "linhas": 35319,
+   "linhas": 35434,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 35319
+    "autoral": 35434
    }
   },
   {
@@ -1508,6 +1508,17 @@
    }
   },
   {
+   "arquivos": 6,
+   "caminho": "ranqueamento/",
+   "linhas": 492,
+   "nome": "ranqueamento",
+   "origem": "autoral",
+   "por_origem": {
+    "ai-memory": 122,
+    "autoral": 370
+   }
+  },
+  {
    "arquivos": 3,
    "caminho": "historico/",
    "linhas": 490,
@@ -1525,17 +1536,6 @@
    "origem": "ai-memory",
    "por_origem": {
     "ai-memory": 447
-   }
-  },
-  {
-   "arquivos": 5,
-   "caminho": "ranqueamento/",
-   "linhas": 430,
-   "nome": "ranqueamento",
-   "origem": "autoral",
-   "por_origem": {
-    "ai-memory": 122,
-    "autoral": 308
    }
   },
   {
@@ -1766,8 +1766,8 @@
     "portado"
    ],
    "modulos": [
-    "envelhecimento",
     "ranqueamento",
+    "envelhecimento",
     "passagem",
     "resumo_inicial"
    ],
@@ -1796,19 +1796,19 @@
   }
  ],
  "totais": {
-  "arquivos": 370,
+  "arquivos": 371,
   "ferramentas": 128,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 89772,
-  "linhas_autorais": 43278,
+  "linhas": 89949,
+  "linhas_autorais": 43455,
   "modulos": 26,
   "testes": {
-   "arquivos": 399,
-   "funcoes": 3850
+   "arquivos": 400,
+   "funcoes": 3878
   }
  },
  "versao": "0.17.0"

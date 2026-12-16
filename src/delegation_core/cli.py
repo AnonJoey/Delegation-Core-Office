@@ -10,7 +10,7 @@ Commands:
   dashboard-api  Run the local JSON API used by the Tauri dashboard (standalone/debug).
   ingest         Index files from an external folder without moving them.
   relink         Add wikilinks to notes in a vault subfolder.
-  search         Query the vault (BGE similarity search, no LLM required).
+  search         Query the vault (by meaning and by words, no LLM required).
   compress       Extract key facts/decisions/action items from text via llama.cpp.
   note           write / read / update / list / find-similar: direct vault note access.
   graph          build / list / report / affected / hook install|uninstall|status : 
@@ -272,7 +272,7 @@ def _resgate_no_update() -> dict:
 def _reordenador_no_update() -> dict:
     """Deixa o modelo do reordenador a caminho do cache; nunca levanta.
 
-    Sem ele no cache a busca fica densa, e ninguem roda um setup a mao. O
+    Sem ele no cache a busca sai sem reordenar, e ninguem roda um setup a mao. O
     download vai num processo destacado: o update-finish tem 300 s e o modelo
     pode levar mais que isso numa rede lenta.
     """
@@ -1196,7 +1196,8 @@ def cmd_search(args):
         hits = resposta.get("sources") or []
     else:
         vault = VaultManager(cfg)
-        hits = vault.search(args.query, limit=args.limit)
+        from .busca_hibrida import buscar_sem_modelo
+        hits = buscar_sem_modelo(vault, args.query, limit=args.limit)
     if hits and "error" in hits[0]:
         console.print(f"[red]Error:[/red] {hits[0]['error']}")
         sys.exit(1)
@@ -1205,7 +1206,9 @@ def cmd_search(args):
         return
 
     for h in hits:
-        console.print(f"[bold]{h['title']}[/bold]  [dim]({h['similarity']:.2f}) {h['path']}[/dim]")
+        # achada so pelas palavras nao tem similaridade: "0.00" pareceria um acerto ruim
+        nota = f"{h['similarity']:.2f}" if h.get("similarity") else "words"
+        console.print(f"[bold]{h['title']}[/bold]  [dim]({nota}) {h['path']}[/dim]")
         console.print(f"  {h['snippet'][:240].strip()}")
         console.print()
 
@@ -2405,7 +2408,7 @@ def construir_parser():
     p_relink.add_argument("--max-links",      dest="max_links",      type=int, default=8,
                           help="Maximum wikilinks per note (default 8)")
 
-    p_search = sub.add_parser("search", help="Query the vault (BGE similarity search, no LLM required)")
+    p_search = sub.add_parser("search", help="Query the vault (by meaning and by words, no LLM required)")
     _add_local_flag(p_search)
     p_search.add_argument("query", help="what to search for")
     p_search.add_argument("--limit", type=int, default=5, help="results to return")

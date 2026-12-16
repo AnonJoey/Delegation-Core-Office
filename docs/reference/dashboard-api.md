@@ -53,7 +53,7 @@ static page itself is served without it.
 | POST | `/api/vault/note/restore` | `` | Put a saved version of a note back and reindex it (counts as a read for memory aging). Body: `path`, `version` (1 = newest). |
 | POST | `/api/vault/note/save` | `_handle_note_save` | Overwrite a note's text and reindex it; the previous text is kept in the note history. Body: `path`, `content`. |
 | GET | `/api/vault/notes` | `_handle_vault_notes` | Notes in one directory, newest first. Query: `dir` (required), `offset`, `limit` (at most 500). |
-| GET | `/api/vault/search` | `_handle_vault_search` | Semantic search. Query: `q`, `limit` (default 5, clamped 1 to 100), `scope` (default `notes`). |
+| GET | `/api/vault/search` | `_handle_vault_search` | Search by meaning and by words, the two lists alternating, without the reranker. A result found only by its words has `similarity` 0. Query: `q`, `limit` (default 5, clamped 1 to 100), `scope` (default `notes`). |
 | GET | `/api/vault/tree` | `_handle_vault_tree` | The vault's directories (no notes); list each directory's notes with `/api/vault/notes`. |
 | GET | `/api/vigia` | `` | What the Vigia tab shows: open alerts, items needing attention, the schedule, search-recall statistics, and tool usage (by tool and by MCP client) over the last 7 days. |
 | POST | `/api/vigia/run` | `` | Run one scheduled task now. Body: `name`. |

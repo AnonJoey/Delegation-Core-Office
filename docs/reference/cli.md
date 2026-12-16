@@ -48,7 +48,7 @@ running daemon instead of opening a second copy of it.
 | [`repair-empty-source`](#delegation-core-repair-empty-source) | Find notes synthesised from files that had no extractable text |
 | [`rewrite`](#delegation-core-rewrite) | Rewrite a shell command to run through the output filters (exit 3) or not (exit 1) |
 | [`run`](#delegation-core-run) | Start the MCP server (used by Claude Desktop) |
-| [`search`](#delegation-core-search) | Query the vault (BGE similarity search, no LLM required) |
+| [`search`](#delegation-core-search) | Query the vault (by meaning and by words, no LLM required) |
 | [`service`](#delegation-core-service) | Install/remove/stop/start the daemon as a per-user background service |
 | [`session`](#delegation-core-session) | Configure raw Claude Code and Codex transcript capture |
 | [`setup`](#delegation-core-setup) | Interactive setup wizard (run once per machine) |
@@ -708,7 +708,7 @@ Start the MCP server (used by Claude Desktop)
 
 ## `delegation-core search`
 
-Query the vault (BGE similarity search, no LLM required)
+Query the vault (by meaning and by words, no LLM required)
 
 | Argument | Description |
 |---|---|
