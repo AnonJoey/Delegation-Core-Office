@@ -1227,8 +1227,6 @@ function setupProcesses() {
       alert(`Could not create process: ${err.message}`);
     }
   });
-
-  loadProcessList();
 }
 
 async function loadProcessList() {
@@ -2142,6 +2140,7 @@ async function main() {
   refreshStatus();
   refreshClients();
   loadNotesBrowser();
+  loadProcessList();
   initVaultGraph();
 
   setInterval(refreshStatus, 5000);
