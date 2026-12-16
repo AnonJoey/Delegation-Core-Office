@@ -9,23 +9,23 @@ sem volta ate a proxima hora cheia.
 
 from __future__ import annotations
 
-from . import historico_vault
+from . import erros, historico_vault
 
 
 def historia(cfg, rel: str, limite: int = 50) -> dict:
     h = historico_vault.abrir(cfg)
     if h is None:
-        return {"error": "note history is disabled (historico_enabled=false)"}
+        return erros.desligado("note history is disabled (historico_enabled=false)")
     return {"path": rel, "versions": h.versoes(rel, limite=limite)}
 
 
 def diff(cfg, rel: str, de: int = 2, para: int = 1) -> dict:
     h = historico_vault.abrir(cfg)
     if h is None:
-        return {"error": "note history is disabled (historico_enabled=false)"}
+        return erros.desligado("note history is disabled (historico_enabled=false)")
     d = h.diff(rel, de=de, para=para)
     if not d["ok"]:
-        return {"error": f"version {de} or {para} of {rel} not found", "versions": d["versoes"]}
+        return erros.nao_encontrado(f"version {de} or {para} of {rel} not found", versions=d["versoes"])
     return d
 
 

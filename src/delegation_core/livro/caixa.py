@@ -79,6 +79,16 @@ class LivroCaixa:
                  None if espera is None else float(espera)),
             )
 
+    def recentes(self, desde: float = 0.0, limite: int = 80) -> list[dict]:
+        """Return the latest `limite` calls finished since `desde`, oldest first."""
+        with self._trava:
+            linhas = self._con.execute(
+                "SELECT em, ferramenta, cliente, segundos, chars_saida, erro, espera FROM chamadas "
+                "WHERE em >= ? ORDER BY em DESC LIMIT ?", (float(desde), int(limite)),
+            ).fetchall()
+        chaves = ("em", "ferramenta", "cliente", "segundos", "chars_saida", "erro", "espera")
+        return [dict(zip(chaves, l)) for l in reversed(linhas)]
+
     def relatorio(self, desde: float = 0.0) -> dict:
         with self._trava:
             linhas = self._con.execute(
@@ -86,6 +96,7 @@ class LivroCaixa:
                 "FROM chamadas WHERE em >= ?", (desde,)).fetchall()
         por: dict[str, dict] = {}
         clientes: dict[str, int] = {}
+        por_cliente: dict[str, dict] = {}
         for f, cli, s, ce, cs, ca, e, esp in linhas:
             d = por.setdefault(f, {"ferramenta": f, "chamadas": 0, "erros": 0, "_seg": [], "_esp": [],
                                    "chars_entrada": 0, "chars_saida": 0, "chars_apontados": 0})
@@ -98,6 +109,10 @@ class LivroCaixa:
             d["chars_saida"] += cs
             d["chars_apontados"] += ca
             clientes[cli or "?"] = clientes.get(cli or "?", 0) + 1
+            c = por_cliente.setdefault(cli or "?", {"chamadas": 0, "chars_entrada": 0, "chars_saida": 0})
+            c["chamadas"] += 1
+            c["chars_entrada"] += ce
+            c["chars_saida"] += cs
         ferramentas = []
         for d in por.values():
             seg = sorted(d.pop("_seg"))
@@ -115,9 +130,12 @@ class LivroCaixa:
         ferramentas.sort(key=lambda d: (-d["chamadas"], d["ferramenta"]))
         tot_saida = sum(d["chars_saida"] for d in ferramentas)
         tot_apont = sum(d["chars_apontados"] for d in ferramentas)
+        for c in por_cliente.values():
+            c["tokens_entregues_estimados"] = c["chars_saida"] // CHARS_POR_TOKEN
         return {
             "chamadas": len(linhas),
             "clientes": clientes,
+            "por_cliente": por_cliente,
             "ferramentas": ferramentas,
             "tokens_entregues_estimados": tot_saida // CHARS_POR_TOKEN,
             "tokens_apontados_teto": tot_apont // CHARS_POR_TOKEN,

@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from .arquivos_json import ler_json
+from delegation_core import erros
 
 
 def _json(caminho: Path) -> dict:
@@ -53,7 +54,8 @@ def estado(cfg, config_dir: Path | None = None, dias: int = 7) -> dict:
             rel = lv.relatorio(desde=desde)
             uso = {"chamadas": rel["chamadas"], "ferramentas": rel["ferramentas"][:10],
                    "tokens_entregues_estimados": rel["tokens_entregues_estimados"],
-                   "tokens_apontados_teto": rel["tokens_apontados_teto"]}
+                   "tokens_apontados_teto": rel["tokens_apontados_teto"],
+                   "por_cliente": rel["por_cliente"]}
     except Exception as e:  # noqa: BLE001
         uso = {"erro": str(e)}
     # o mesmo arquivo que o hook de inicio de sessao le (atencao.py): o que o
@@ -69,5 +71,5 @@ def estado(cfg, config_dir: Path | None = None, dias: int = 7) -> dict:
 def rodar(nome: str) -> dict:
     vivo = _vigia_vivo()
     if vivo is None:
-        return {"error": "the scheduler runs inside the daemon; this dashboard is not attached to it"}
+        return erros.falha("the scheduler runs inside the daemon; this dashboard is not attached to it")
     return vivo.rodar(nome)

@@ -585,6 +585,11 @@ class Config:
     # itself. 0 disables it, and the sidecar entry point still works standalone
     # for a machine running no daemon.
     dashboard_port: int = 8788
+    # When true, the dashboard API binds only to 127.0.0.1 on dashboard_port and
+    # the MCP HTTP server forwards /api/*, static dashboard files, and /grimstone/*
+    # on server_port so a host can expose a single port. Bearer token and CORS checks
+    # remain enforced by the dashboard API.
+    dashboard_behind_mcp: bool = False
 
     # How long the local model may sit loaded with an empty task line before the
     # worker unloads it. A queued task pins ~11.5 GiB on this machine (gemma-12B

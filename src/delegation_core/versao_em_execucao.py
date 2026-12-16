@@ -28,7 +28,8 @@ def ler() -> dict:
              "editable": editavel}
     try:
         from . import installer
-        raiz = installer.source_root() or (origem.parents[1] if editavel and len(origem.parts) > 2 else None)
+        proprio = origem.parents[1] if editavel and len(origem.parts) > 2 else None
+        raiz = proprio if proprio is not None and installer.is_git_checkout(proprio) else installer.source_root()
         if raiz is not None and installer.is_git_checkout(raiz):
             codigo, commit = installer._git(raiz, "rev-parse", "--short", "HEAD")
             if codigo == 0 and commit.strip():

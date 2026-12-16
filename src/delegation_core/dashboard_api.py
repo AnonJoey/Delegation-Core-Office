@@ -161,6 +161,19 @@ def _find_llama_process():
 _VAULT_GRAPH_MAX_NODES = 1500
 
 
+def _titulo_da_nota(content: str, stem: str) -> str:
+    """Read `title:` from YAML frontmatter when present, falling back to the file stem."""
+    from .vault import yaml_unquote_scalar
+
+    if content.startswith("---\n"):
+        close = content.find("\n---\n", 4)
+        if close != -1:
+            for line in content[4:close].splitlines():
+                if line.startswith("title:"):
+                    return yaml_unquote_scalar(line.split(":", 1)[1])
+    return stem
+
+
 def _build_vault_graph(cfg, include_generated: bool = False,
                        max_nodes: int = _VAULT_GRAPH_MAX_NODES) -> dict:
     """Parse every vault note for [[wikilinks]] and return {nodes, edges}.
@@ -189,7 +202,7 @@ def _build_vault_graph(cfg, include_generated: bool = False,
     bounded answer is never mistaken for a complete one.
     """
     from .linker import existing_targets
-    from .vault import VaultManager, yaml_unquote_scalar
+    from .vault import VaultManager
 
     vault = cfg.vault
     notes: dict[str, dict] = {}   # lowercase stem -> {id, title, folder, path}
@@ -205,14 +218,7 @@ def _build_vault_graph(cfg, include_generated: bool = False,
                 content = f.read_text(encoding="utf-8")
             except OSError:
                 continue
-            title = f.stem
-            if content.startswith("---\n"):
-                close = content.find("\n---\n", 4)
-                if close != -1:
-                    for line in content[4:close].splitlines():
-                        if line.startswith("title:"):
-                            title = yaml_unquote_scalar(line.split(":", 1)[1])
-                            break
+            title = _titulo_da_nota(content, f.stem)
             rel = f.relative_to(vault).as_posix()
             if not include_generated and VaultManager.classify_path(rel)[0] == "generated":
                 generated_skipped += 1
@@ -294,6 +300,7 @@ def _status(cfg, vault) -> dict:
         "binary_ok": binary_ok,
         "llama_model": cfg.llama_model,
         "model_ok": model_ok,
+        "bge_model": cfg.bge_model,
         "vault_folders": cfg.vault_folders,
         "llama_url": cfg.llama_url,
         "llama_state": llama_state,
@@ -487,20 +494,22 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def _serve(self, route) -> None:
-        """Run one request's routing under the error handling every verb shares.
-
-        do_GET and do_POST carried byte-identical except: clauses. Both needed
-        updating when the disconnect case was split out of the 500 path, and a
-        third verb would have had to remember to copy them a third time.
-        """
+        """Run one request's routing under the error handling every verb shares."""
         parsed = urlparse(self.path)
         if parsed.path in ("/", "/index.html", "/styles.css", "/main.js") or self._e_do_observatorio(parsed.path):
             self._serve_static(parsed.path)
             return
         if not self._authorized():
-            logger.warning("Rejected unauthenticated dashboard API request: %s", parsed.path)
+            ua = "".join(c if 32 <= ord(c) < 127 else "?" for c in (self.headers.get("User-Agent") or ""))[:80]
+            logger.warning("Rejected unauthenticated dashboard API request: %s from %s (%s)",
+                           parsed.path, self.client_address[0], ua or "no User-Agent")
             self.close_connection = True
             self._send_json({"error": "missing or invalid bearer token"}, status=401)
+            return
+        if _modo == "primeira_abertura" and parsed.path != "/api/first-run":
+            from . import erros
+            self._send_json(erros.desligado(
+                "vault not configured yet; choose a folder on the first-open screen and restart the app"), status=503)
             return
         try:
             route(parsed)
@@ -512,8 +521,40 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _route_get(self, parsed) -> None:
         query = parse_qs(parsed.query)
-        if parsed.path == "/api/status":
+        if parsed.path == "/api/first-run":
+            from . import primeira_abertura
+            self._send_json(primeira_abertura.estado(_cfg))
+        elif parsed.path == "/api/status":
             self._send_json(_status(_cfg, _vault))
+        elif parsed.path == "/api/instancia":
+            self._send_json(_instancia())
+        elif parsed.path == "/api/logs":
+            r = _logs(query)
+            self._send_json(r, status=400 if "error" in r else 200)
+        elif parsed.path == "/api/vault/activity":
+            from . import erros
+            from . import painel_atividade
+            try:
+                semanas = int((query.get("weeks") or ["26"])[0])
+            except ValueError:
+                self._send_json(erros.entrada_invalida("weeks must be an integer"), status=400)
+                return
+            r = painel_atividade.atividade(_cfg, semanas=semanas)
+            self._send_json(r, status=400 if "error" in r else 200)
+        elif parsed.path == "/api/calls":
+            from . import erros
+            from . import painel_chamadas
+            try:
+                minutos = int((query.get("minutes") or ["30"])[0])
+                limite = int((query.get("limit") or ["80"])[0])
+            except ValueError:
+                self._send_json(erros.entrada_invalida("minutes and limit must be integers"), status=400)
+                return
+            r = painel_chamadas.chamadas(_cfg, minutos=minutos, limite=limite)
+            self._send_json(r, status=400 if "error" in r else 200)
+        elif parsed.path == "/api/approvals":
+            r = _aprovacoes((query.get("status") or ["pending"])[0])
+            self._send_json(r, status=400 if "error" in r else 200)
         elif parsed.path == "/api/clients":
             from .client_tracking import list_connected_clients
             self._send_json({"clients": list_connected_clients()})
@@ -537,20 +578,6 @@ class _Handler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/vault/search":
             self._handle_vault_search(query)
         elif parsed.path == "/api/vault/graph":
-            # Defaults to excluding generated articles, which is what
-            # _build_vault_graph's own signature, its docstring and the
-            # frontend all already assumed. This line said ["1"] and was the
-            # only one that disagreed, and since the frontend sends no
-            # `generated` param it decided every graph the dashboard drew.
-            #
-            # The effect was not subtle. Nodes are capped at the 1500 most
-            # recent, and 3427 of this vault's 3629 notes are graph_build
-            # articles — so the cap filled with generated articles, which
-            # carry no wikilinks between them, and crowded out the
-            # hand-written notes that hold all of them. Measured on the live
-            # vault: 238 nodes / 2962 edges excluded, against 1500 nodes /
-            # **13** edges included. The dashboard rendered the latter: a
-            # near-empty canvas, which is what sent us looking.
             include_generated = (query.get("generated") or ["0"])[0] != "0"
             self._send_json(_build_vault_graph(_cfg, include_generated=include_generated))
         elif parsed.path == "/api/graphs":
@@ -600,6 +627,10 @@ class _Handler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/cores/hardware":
             from .cores.unified_facade import get_cores_bridge
             self._send_json(get_cores_bridge().get_hardware_metrics())
+        elif parsed.path == "/api/cores/selfhosted":
+            from .cores.unified_facade import get_cores_bridge
+            cat = (query.get("category") or [None])[0] or None
+            self._send_json(get_cores_bridge().list_homelab_services(domain=cat))
         else:
             self._send_json({"error": f"not found: {parsed.path}"}, status=404)
 
@@ -650,9 +681,13 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _read_json_body(self, limite: int | None = None) -> dict | None:
         """Parse the request body as JSON. Returns None (and has already sent an
-        error response) if the body is missing, oversized, or not valid JSON —
+        error response) if the body is missing, oversized, or not valid JSON;
         callers should return immediately when this returns None."""
-        length = int(self.headers.get("Content-Length", 0))
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            self._send_json({"error": "invalid Content-Length header"}, status=400)
+            return None
         if length <= 0:
             self._send_json({"error": "missing request body"}, status=400)
             return None
@@ -737,7 +772,14 @@ class _Handler(BaseHTTPRequestHandler):
         if parsed.path.startswith(("/api/saidas/", "/api/filtros/")):
             self._rota_saidas(parsed.path)
             return
-        if parsed.path == "/api/vault/note/rename":
+        if parsed.path == "/api/first-run":
+            from . import primeira_abertura
+            data = self._read_json_body()
+            if data is None:
+                return
+            r = primeira_abertura.configurar(_cfg, str(data.get("vault_path", "")))
+            self._send_json(r, status=400 if "error" in r else 200)
+        elif parsed.path == "/api/vault/note/rename":
             self._handle_note_rename()
         elif parsed.path == "/api/vault/note/create":
             self._handle_note_create()
@@ -1175,23 +1217,20 @@ class _Handler(BaseHTTPRequestHandler):
         if not rel_path:
             self._send_json({"error": "missing path parameter"}, status=400)
             return
-        # resolve_in_vault e o unico lugar da contencao (relative_to, nunca
-        # prefixo de string) e devolve None tambem para o que nem chega a ser
-        # caminho. Esta rota repetia a checagem com o resolve() fora do try:
-        # medido em 16/11/2026, `path=a%00b` devolvia 500 com a mensagem do lstat.
         from .notes import resolve_in_vault
         target = resolve_in_vault(_cfg.vault, rel_path)
         if target is None:
             self._send_json({"error": "path escapes vault root"}, status=400)
             return
-        if not target.exists():
+        if not target.is_file():
             self._send_json({"error": f"not found: {rel_path}"}, status=404)
             return
-        self._send_json({"path": rel_path, "content": target.read_text(encoding="utf-8")})
+        content = target.read_text(encoding="utf-8")
+        self._send_json({"path": rel_path, "title": _titulo_da_nota(content, target.stem), "content": content})
 
     def _handle_vault_search(self, query) -> None:
         q = (query.get("q") or [""])[0]
-        limit = int((query.get("limit") or ["5"])[0])
+        limit = min(max(int((query.get("limit") or ["5"])[0]), 1), 100)
         if not q:
             self._send_json({"error": "missing q parameter"}, status=400)
             return
@@ -1302,28 +1341,64 @@ def _start_parent_watchdog(parent_pid: int, server: ThreadingHTTPServer) -> None
     threading.Thread(target=_watch, daemon=True, name="parent-watchdog").start()
 
 
+# "daemon" when served inside the daemon (serve_in_process), "so_painel" when this process serves only
+# the dashboard API (run()), or "primeira_abertura" when no vault is configured yet.
+_modo = "so_painel"
+_porta_painel: int | None = None
+
+
+def _instancia() -> dict:
+    from . import instancia
+    try:
+        from .client_tracking import list_connected_clients
+        clientes = len(list_connected_clients())
+    except Exception:  # noqa: BLE001 - count is advisory; the rest of the snapshot still renders
+        clientes = 0
+    return instancia.descrever(_cfg, _modo, _porta_painel, clientes, servicos=None)
+
+
+def _logs(query: dict) -> dict:
+    """Read this instance's own log files with secrets covered (including the server token)."""
+    from . import erros, registros
+    from .config import CONFIG_DIR
+
+    def um(nome: str, padrao: str) -> str:
+        return (query.get(nome) or [padrao])[0]
+
+    try:
+        linhas = int(um("lines", "200"))
+    except ValueError:
+        return erros.entrada_invalida("lines must be an integer")
+    r = registros.ler(CONFIG_DIR, um("source", "server"), linhas, um("grep", ""), um("level", ""),
+                      um("noise", "0") in ("1", "true"), segredos_extras=(_token,) if _token else ())
+    if "erro" in r:
+        return erros.entrada_invalida(r["erro"], sources=sorted(registros.FONTES))
+    return {**r, "fontes": sorted(registros.FONTES)}
+
+
+def _aprovacoes(status: str) -> dict:
+    """Read-only view of human approval requests. Approving stays CLI-only because this API uses the MCP token."""
+    from . import erros
+    from .config import CONFIG_DIR
+    from .governanca import Aprovacoes
+    from .governanca.aprovacoes import ESTADOS
+
+    if status not in ESTADOS + ("all",):
+        return erros.entrada_invalida(f"status must be one of {', '.join(ESTADOS)}, all")
+    pedidos = Aprovacoes(CONFIG_DIR / "approvals.json",
+                         validade_h=getattr(_cfg, "approval_ttl_hours", 24.0)).listar(status)
+    return {"status": status, "count": len(pedidos), "requests": pedidos}
+
+
 def serve_in_process(cfg, vault, tracker, host: str = "127.0.0.1",
                      port: int = 0) -> ThreadingHTTPServer:
-    """Serve these same routes from inside the daemon, on the daemon's objects.
-
-    The handlers below read `_cfg`/`_vault`/`_tracker` as module globals, so the
-    only difference between this and run() is where those three come from: run()
-    builds its own, and this one is handed the daemon's already-warm instances.
-    That is the whole point — a VaultManager is a resident copy of BGE-m3 (2314
-    MiB on this machine, measured) plus a writer against ChromaDB, and the
-    dashboard was opening a second one of each while the daemon held the first.
-
-    Returns the server so the caller can shut it down; serving happens on a
-    daemon thread, since the caller's main thread goes on to run the MCP
-    transport. Binding failures propagate rather than being swallowed: a port
-    already in use usually means a second daemon, which is worth failing loudly
-    over.
-    """
-    global _cfg, _vault, _tracker, _token
+    """Serve these same routes from inside the daemon, on the daemon's objects."""
+    global _cfg, _vault, _tracker, _token, _modo, _porta_painel
     _cfg, _vault, _tracker = cfg, vault, tracker
     _token = cfg.ensure_server_token()
 
     server = ServidorHTTP((host, port), _Handler)
+    _modo, _porta_painel = "daemon", server.server_address[1]
     threading.Thread(
         target=server.serve_forever,
         daemon=True,
@@ -1339,35 +1414,28 @@ def run(port: int = 0, host: str = "127.0.0.1", parent_pid: int | None = None) -
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s",
                         stream=sys.stderr)
 
-    global _cfg, _vault, _tracker, _token
+    global _cfg, _vault, _tracker, _token, _modo, _porta_painel
     _cfg = Config.load()
     # Generated here if missing, exactly as the daemon does: the Tauri app reads
     # it back out of config.json after this process prints its port line.
     _token = _cfg.ensure_server_token()
 
-    # Matches cli.py's cmd_run(): skip the HF Hub round-trip once the weights are
-    # cached. Deliberately after Config.load(), because the decision depends on
-    # which model is configured — and it must stay conditional, or a machine that
-    # never downloaded the model can never start.
     from .embeddings import prefer_offline
     prefer_offline(getattr(_cfg, "bge_model", ""))
-    if not _cfg.is_configured():
-        sys.stderr.write("delegation-core is not configured.\nRun: delegation-core setup\n")
-        sys.exit(1)
+    primeira = not _cfg.is_configured()
+    if primeira:
+        sys.stderr.write("delegation-core is not configured: serving the first-open screen only.\n")
+    else:
+        from .vault import VaultManager
+        _vault = VaultManager(_cfg)
+        _vault._init()  # blocking: BGE + index ready before serving, once, not per-request
 
-    from .vault import VaultManager
-    _vault = VaultManager(_cfg)
-    _vault._init()  # blocking — BGE + ChromaDB ready before serving, once, not per-request
+        from .tracker import ProcessTracker
+        _tracker = ProcessTracker(_cfg.processes_path)
 
-    from .tracker import ProcessTracker
-    _tracker = ProcessTracker(_cfg.processes_path)
-
-    # Bind directly instead of test-binding a throwaway socket to pick a port
-    # and then binding a second socket at that number for the real server —
-    # that TOCTOU gap lets another process grab the port in between and crash
-    # startup. ThreadingHTTPServer's own bind is the only bind that matters.
     server = ServidorHTTP((host, port), _Handler)
     actual_port = server.server_address[1]
+    _modo, _porta_painel = ("primeira_abertura" if primeira else "so_painel"), actual_port
     if parent_pid is not None:
         _start_parent_watchdog(parent_pid, server)
     # Printed as the first line so a spawning parent (the Tauri sidecar) can

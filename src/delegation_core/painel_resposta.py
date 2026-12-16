@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+from . import erros
 from .ligacao_painel import servidor as _srv
 
 
@@ -28,9 +29,9 @@ def _rodar(r):
 
 def perguntar(pergunta: str) -> dict:
     if not (pergunta or "").strip():
-        return {"error": "question is required"}
+        return erros.entrada_invalida("question is required")
     if _vault() is None:
-        return {"error": "the vault is not loaded in this process (ask works only inside the daemon)"}
+        return erros.falha("the vault is not loaded in this process (ask works only inside the daemon)")
     return json.loads(_rodar(_srv().ask_vault(question=pergunta.strip())))
 
 
@@ -40,10 +41,10 @@ def fatos(consulta: str = "", divergentes: bool = False, limite: int = 30) -> di
 
     cfg = getattr(_vault(), "cfg", None)
     if cfg is None:
-        return {"error": "the vault is not loaded in this process (facts work only inside the daemon)"}
+        return erros.falha("the vault is not loaded in this process (facts work only inside the daemon)")
     arm = fatos_vault.armazem(cfg)
     if arm is None:
-        return {"error": "fact extraction is disabled (fatos_enabled=false)"}
+        return erros.desligado("fact extraction is disabled (fatos_enabled=false)")
     grupos = arm.divergencias(limite) if divergentes else arm.buscar(consulta, limite=limite)
     return {"stats": arm.estatisticas(), "groups": grupos}
 
@@ -51,8 +52,8 @@ def fatos(consulta: str = "", divergentes: bool = False, limite: int = 30) -> di
 def achado(velha: str, nova: str, acao: str) -> dict:
     """Aplicar ou descartar um achado do sonho pelo painel: as mesmas ferramentas do agente."""
     if _vault() is None:
-        return {"error": "the vault is not loaded in this process (works only inside the daemon)"}
+        return erros.falha("the vault is not loaded in this process (works only inside the daemon)")
     if acao not in ("apply", "dismiss") or not velha or not nova:
-        return {"error": "action must be apply or dismiss, with old and new"}
+        return erros.entrada_invalida("action must be apply or dismiss, with old and new")
     f = _srv().dream_apply if acao == "apply" else _srv().dream_dismiss
     return json.loads(_rodar(f(old=velha, new=nova)))
