@@ -10,19 +10,39 @@ Medido no vault real (ENRIQUECIMENTO.md, item 1), 60 perguntas parafraseadas:
 | hibrido RRF sem reordenador | 0,250 | 0,420 |
 | hibrido RRF + reordenador | 0,717 | 0,762 |
 
-A fusao sozinha **piora** a pergunta de gente: o ruido lexico empurra o acerto
-denso para baixo. Por isso hibrido e reordenador andam juntos. Quando o
-reordenador nao esta disponivel (modelo nao baixado, placa sem espaco, config
-desligada), a busca continua exatamente densa, como antes.
+A fusao RRF sozinha **piora** a pergunta de gente: o ruido lexico empurra o
+acerto denso para baixo. Por isso ela nao e usada. Sem o reordenador (modelo
+nao baixado, placa sem espaco, config desligada, em pausa na CPU do Mac, ou com erro no
+meio da busca), as duas listas se alternam, a densa primeiro: o primeiro lugar e
+sempre o da densa. Com ele, os candidatos saem dessa mesma lista alternada.
+
+Antes a busca ficava so densa nesse caso. Medido em 16/12/2026 numa copia do vault
+do gss, resposta certa entre os 10 primeiros, sem reordenador:
+
+| pergunta | so densa | RRF | alternada |
+|---|---|---|---|
+| 36 perguntas de gente | 35 | 33 | 36 |
+| 60 transcricoes, duas palavras comuns do assunto | 20 | 47 | 52 |
+| 60 transcricoes, frase do meio | 30 | 55 | 54 |
+
+As perguntas sobre transcricao foram tiradas do proprio texto, o que favorece o
+lexico; as de gente, nao.
+
+O reordenador ordena os candidatos e, quando ha mais candidatos que o limite,
+decide tambem quais saem: na GPU (20 candidatos) a pergunta de duas palavras
+comuns acha 39 das 60 transcricoes, e nao 52.
 
 ## Onde vale
 
-Escopo `all` ou `notes`, sem `graph` e sem `client`. O indice lexico so conhece
-as notas do vault; arquivo ingerido de fora e cliente nao estao nele, e fundir
-uma lista filtrada com outra sem filtro devolveria o que o filtro existe para
-tirar.
+Escopos `all`, `notes`, `notes+external` e `external` (este com o seu proprio
+indice), sem `graph` e sem `client`: fundir uma lista filtrada com outra sem
+filtro devolveria o que o filtro existe para tirar. Em `all` e `notes+external`
+a lista lexica so tem notas do vault, entao o arquivo ingerido divide o lugar com
+elas. Medido em 16/12/2026, `notes+external` sem reordenador, 10 primeiros: 60
+frases de arquivos ingeridos caem de 36 para 32, e 60 transcricoes por duas
+palavras comuns sobem de 15 para 52.
 
-So `search_vault` (e a CLI) passam por aqui. `VaultManager.search` continua
+Passam por aqui `search_vault`, os cartoes, a CLI e a busca do painel. `VaultManager.search` continua
 densa para quem a usa por dentro: o merger decide fusao de notas pela
 similaridade, e um acerto so lexico nao tem similaridade.
 
@@ -31,7 +51,10 @@ similaridade, e um acerto so lexico nao tem similaridade.
 `busca_reordenador_dispositivo`: "auto" usa a GPU se houver 1,5 GB livres na
 hora de carregar, e senao desliga a reordenacao (em CPU ela custou 5,8 s por
 consulta). "cuda" ou "cpu" forcam. O modelo nunca e baixado no meio de uma
-busca: se nao estiver no cache local, a busca fica densa e o `doctor` diz.
+busca: se nao estiver no cache local, a busca sai sem ele e o `doctor` diz.
+
+De uma nota longa ele le o comeco e o trecho que casou com a pergunta
+(`ranqueamento.trecho`), e nao so o comeco.
 """
 
 from __future__ import annotations
@@ -51,6 +74,8 @@ _RELATED = re.compile(r"\n## Related\n(?:.*\n?)*?(?=\n## |\Z)")
 
 #: Nao reescanear o disco a cada busca: 10 mil stats custam ~0,1 s.
 INTERVALO_SINCRONIA = 30.0
+#: Quanto uma busca espera a sincronia vencida antes de responder com o indice que tem.
+ESPERA_SINCRONIA = 1.0
 
 _estado = {"indice": None, "sincronizado_em": 0.0, "reordenador": None, "motivo_sem_reordenador": ""}
 _trava = threading.Lock()
@@ -81,7 +106,7 @@ def ligado(cfg) -> bool:
 
 
 def aplicavel(cfg, scope: str, graph: str, client: str) -> bool:
-    return ligado(cfg) and not graph and not client and (scope or "all") in ("all", "notes", "external")
+    return ligado(cfg) and not graph and not client and (scope or "all") in ("all", "notes", "external", "notes+external")
 
 
 def _e_gerada(caminho: Path) -> bool:
@@ -99,10 +124,12 @@ def _abrir(cfg):
     sincronizava por conta propria, e a primeira sincronia rodava duas vezes
     (pego pelo teste da sincronia externa, que conta o que foi gravado).
     """
+    from . import raiz_vault
     from .ranqueamento import IndiceLexico
 
     with _trava:
         if _estado["indice"] is None:
+            raiz_vault.garantir(cfg.vault)  # abrir cria .lexico/ com os pais: recriaria um vault ausente
             _estado["indice"] = IndiceLexico(Path(cfg.vault) / ".lexico" / "indice.sqlite3")
         return _estado["indice"]
 
@@ -118,6 +145,10 @@ def _indice(cfg):
     sincronia esperava o passe inteiro: 12,9 s numa busca as 00:55:26, que
     terminou junto com o passe. So a primeira sincronia do processo (o
     aquecimento da partida, ou a primeira busca) e feita na hora.
+
+    A busca espera a sincronia em fundo por no maximo `ESPERA_SINCRONIA`: sem espera nenhuma, a nota gravada
+    depois da ultima busca nao aparecia pelas palavras na primeira busca seguinte, que e a de uma rotina diaria
+    que grava e confere.
     """
     idx = _abrir(cfg)
     with _trava:
@@ -126,16 +157,23 @@ def _indice(cfg):
     if precisa:
         if ja_sincronizou:
             _sincronizar_em_fundo(cfg, idx)
+            fio, desde = _sincronia_atual
+            if fio is not None:
+                # contado do inicio da sincronia: varias buscas seguidas (os cartoes) nao somam a espera
+                fio.join(timeout=max(0.0, desde + ESPERA_SINCRONIA - time.monotonic()))
         else:
             sincronizar(cfg, idx)
     return idx
 
 
 _sincronizando = threading.Lock()
+#: (thread, inicio) da ultima sincronia em fundo: a busca simultanea espera a que ja esta andando.
+_sincronia_atual: tuple[threading.Thread | None, float] = (None, 0.0)
 
 
 def _sincronizar_em_fundo(cfg, idx) -> bool:
     """Uma sincronia por vez numa thread; False se ja ha uma andando."""
+    global _sincronia_atual
     if not _sincronizando.acquire(blocking=False):
         return False
 
@@ -147,13 +185,16 @@ def _sincronizar_em_fundo(cfg, idx) -> bool:
         finally:
             _sincronizando.release()
 
-    threading.Thread(target=roda, name="lexico-em-fundo", daemon=True).start()
+    fio = threading.Thread(target=roda, name="lexico-em-fundo", daemon=True)
+    fio.start()
+    _sincronia_atual = (fio, time.monotonic())
     return True
 
 
 def sincronizar(cfg, idx=None) -> dict:
     """Poe o indice lexico em dia com as notas escritas a mao (gerada fica de fora)."""
     from .listagem_vault import notas_do_vault
+    from .notes import classificar_caminho
 
     # `is None`, e nao `or`: IndiceLexico tem __len__, entao um indice VAZIO e
     # falso, e `idx or _indice(cfg)` recursava _indice -> sincronizar -> _indice
@@ -165,7 +206,10 @@ def sincronizar(cfg, idx=None) -> dict:
     docs = []
     for rel in notas_do_vault(cfg):
         p = raiz / rel
-        if "/graphs/" in f"/{rel}":
+        # A mesma regra da densa. Os relatorios antigos do graph_build nao tem a marca que `_e_gerada` procura:
+        # 557 das 3.471 notas com texto no indice do gss (16/12/2026) eram deles, e `notes+external` existe para
+        # deixar o gerado de fora.
+        if "/graphs/" in f"/{rel}" or classificar_caminho(rel)[0] == "generated":
             continue
         try:
             m = p.stat().st_mtime
@@ -217,10 +261,12 @@ def _versao(meta: dict) -> float:
 
 
 def _abrir_externo(vault):
+    from . import raiz_vault
     from .ranqueamento import IndiceLexico
 
     with _trava:
         if _estado.get("indice_externo") is None:
+            raiz_vault.garantir(vault.cfg.vault)
             _estado["indice_externo"] = IndiceLexico(Path(vault.cfg.vault) / ".lexico" / "externo.sqlite3")
         return _estado["indice_externo"]
 
@@ -394,7 +440,7 @@ PROFUNDIDADE_CPU = 10
 CARACTERES_CPU = 1000
 
 
-#: Depois de duas buscas lentas seguidas no perfil reduzido, quanto tempo a busca fica densa antes de o
+#: Depois de duas buscas lentas seguidas no perfil reduzido, quanto tempo a busca sai sem reordenar antes de o
 #: reordenador tentar de novo. Dobra a cada pausa sem uma busca no prazo desde a anterior, ate o teto.
 #: Antes ele ficava desligado ate o daemon reiniciar: num Mac de 12 a 15/12/2026, so funcionou nas
 #: horas seguintes a cada reinicio.
@@ -499,25 +545,83 @@ def situacao(cfg) -> dict:
     }
 
 
+def _reordenada(cfg, reord, query: str, densos: list[str], pontuados: list[tuple[str, float]],
+                texto_de) -> list[str] | None:
+    """A ordem final com o reordenador, ou None se ele falhar (a busca sai sem ele). Cuida tambem do prazo na CPU."""
+    from .ranqueamento import combinar
+
+    profundidade = int(getattr(cfg, "busca_profundidade_rerank", 20))
+    if getattr(reord, "profundidade_max", None):
+        profundidade = min(profundidade, int(reord.profundidade_max))
+    # guarda da CPU: so conta quando o modelo ja estava carregado (a carga nao e a
+    # busca), e so o tempo da pontuacao: ler as notas do disco fica de fora, porque
+    # uma nota que a nuvem demora a entregar nao e culpa do reordenador
+    na_cpu_carregado = getattr(reord, "dispositivo", None) == "cpu" and getattr(reord, "_ce", None) is not None
+    cronometro = _Cronometrado(reord)
+    try:
+        ordem = combinar(query, densos, [p for p, _ in pontuados], limite=len(densos) + len(pontuados),
+                         reordenador=cronometro, texto_de=texto_de,
+                         profundidade_rerank=profundidade,
+                         pontos_lexicos=[s for _, s in pontuados],
+                         razao_dominante=float(getattr(cfg, "busca_razao_lexico_dominante", 1.5)) or None)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("reordenacao falhou, esta busca saiu sem reordenar: %s", e)
+        return None
+    prazo = float(getattr(cfg, "busca_reordenador_prazo_s", 5.0) or 0)
+    gasto = cronometro.gasto
+    # So no perfil reduzido (CPU por escolha nossa): quem pediu `cpu` aceitou o
+    # custo. E so com duas buscas lentas seguidas: uma busca lenta pode ser a
+    # maquina ocupada com outra coisa (um reindex, duas sessoes buscando juntas).
+    reduzido = bool(getattr(reord, "profundidade_max", None))
+    lenta = na_cpu_carregado and reduzido and prazo > 0 and gasto > prazo
+    with _trava:
+        _estado["buscas_lentas_seguidas"] = (_estado.get("buscas_lentas_seguidas", 0) + 1) if lenta else 0
+        if na_cpu_carregado and reduzido and not lenta:
+            _estado["reordenador_pausa_s"] = 0
+        # ja em pausa: esta busca tinha comecado antes dela, e nao a estica
+        pausar = _estado["buscas_lentas_seguidas"] >= 2 and not _estado.get("reordenador_desligado")
+        if pausar:
+            # Esta busca ja saiu reordenada; as proximas saem sem reordenar durante a pausa, em vez de cada uma
+            # levar o mesmo tempo. O modelo sai da memoria e e carregado de novo na volta.
+            pausa = min(_estado.get("reordenador_pausa_s", 0) * 2 or PAUSA_S, PAUSA_MAX_S)
+            motivo = (f"na CPU duas buscas seguidas passaram do limite, a ultima com {gasto:.1f} s "
+                      f"(busca_reordenador_prazo_s = {prazo:g} s); busca sem reordenar por {pausa // 60} min, "
+                      "depois tenta de novo")
+            _estado.update(reordenador=None, reordenador_desligado=motivo, motivo_sem_reordenador=motivo,
+                           reordenador_pausa_s=pausa, reordenador_volta_em=time.monotonic() + pausa,
+                           buscas_lentas_seguidas=0)
+    if pausar:
+        logger.warning("reordenador em pausa: %s", motivo)
+    return ordem
+
+
 def buscar(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars: int = 800,
            folder: str = "") -> list[dict] | None:
     """A lista de acertos no mesmo formato de `VaultManager.search`, ou None para cair no denso."""
-    from .ranqueamento import combinar
+    return buscar_com_modo(vault, query, limit, scope, snippet_chars, folder)[0]
+
+
+def buscar_com_modo(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars: int = 800,
+                    folder: str = "", reordenar: bool = True) -> tuple[list[dict] | None, str]:
+    """(acertos, modo): "hybrid+rerank", "hybrid" sem o reordenador, ou (None, "dense") para cair no denso.
+
+    `reordenar=False` nem carrega o reordenador.
+    """
+    from .ranqueamento import alternar, trecho_para_ler
 
     cfg = vault.cfg
-    reord = reordenador(cfg)
-    if reord is None:
-        return None
+    reord = reordenador(cfg) if reordenar else None
+    sem_hibrida = (None, "dense")
     try:
         densos = vault.search(query, limit=max(limit, 30), scope=scope, snippet_chars=snippet_chars,
                               **({"folder": folder} if folder else {}))
         if densos and "error" in densos[0]:
-            return None
+            return sem_hibrida
         pedaco_de: dict[str, str] = {}
         if scope == "external":
             ext = buscar_externo_lexico(vault, query, 30)
             if not ext and len(_abrir_externo(vault)) == 0:
-                return None  # indice externo ainda sendo montado: fica densa
+                return sem_hibrida  # indice externo ainda sendo montado: fica densa
             pontuados = [(c, sc) for c, sc, _ in ext]
             pedaco_de = {c: pid for c, _, pid in ext}
         else:
@@ -528,7 +632,7 @@ def buscar(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars:
         lexicos = [p for p, _ in pontuados]
     except Exception as e:  # noqa: BLE001
         logger.warning("busca hibrida caiu para densa: %s", e)
-        return None
+        return sem_hibrida
 
     por_caminho = {h["path"]: h for h in densos}
     raiz = Path(cfg.vault)
@@ -550,51 +654,22 @@ def buscar(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars:
                 textos[rel] = por_caminho.get(rel, {}).get("snippet", "")
         return textos[rel]
 
-    profundidade = int(getattr(cfg, "busca_profundidade_rerank", 20))
-    if getattr(reord, "profundidade_max", None):
-        profundidade = min(profundidade, int(reord.profundidade_max))
-    # guarda da CPU: so conta quando o modelo ja estava carregado (a carga nao e a
-    # busca), e so o tempo da pontuacao: ler as notas do disco fica de fora, porque
-    # uma nota que a nuvem demora a entregar nao e culpa do reordenador
-    na_cpu_carregado = getattr(reord, "dispositivo", None) == "cpu" and getattr(reord, "_ce", None) is not None
-    cronometro = _Cronometrado(reord)
-    try:
-        ordem = combinar(query, [h["path"] for h in densos], lexicos, limite=limit,
-                         reordenador=cronometro, texto_de=texto_de,
-                         profundidade_rerank=profundidade,
-                         pontos_lexicos=[s for _, s in pontuados],
-                         razao_dominante=float(getattr(cfg, "busca_razao_lexico_dominante", 1.5)) or None)
-    except Exception as e:  # noqa: BLE001
-        logger.warning("reordenacao falhou, busca caiu para densa: %s", e)
-        return None
-    prazo = float(getattr(cfg, "busca_reordenador_prazo_s", 5.0) or 0)
-    gasto = cronometro.gasto
-    # So no perfil reduzido (CPU por escolha nossa): quem pediu `cpu` aceitou o
-    # custo. E so com duas buscas lentas seguidas: uma busca lenta pode ser a
-    # maquina ocupada com outra coisa (um reindex, duas sessoes buscando juntas).
-    reduzido = bool(getattr(reord, "profundidade_max", None))
-    lenta = na_cpu_carregado and reduzido and prazo > 0 and gasto > prazo
-    with _trava:
-        _estado["buscas_lentas_seguidas"] = (_estado.get("buscas_lentas_seguidas", 0) + 1) if lenta else 0
-        if na_cpu_carregado and reduzido and not lenta:
-            _estado["reordenador_pausa_s"] = 0
-        # ja em pausa: esta busca tinha comecado antes dela, e nao a estica
-        pausar = _estado["buscas_lentas_seguidas"] >= 2 and not _estado.get("reordenador_desligado")
-        if pausar:
-            # Esta busca ja saiu reordenada; as proximas ficam densas durante a pausa, em vez de cada uma
-            # levar o mesmo tempo. O modelo sai da memoria e e carregado de novo na volta.
-            pausa = min(_estado.get("reordenador_pausa_s", 0) * 2 or PAUSA_S, PAUSA_MAX_S)
-            motivo = (f"na CPU duas buscas seguidas passaram do limite, a ultima com {gasto:.1f} s "
-                      f"(busca_reordenador_prazo_s = {prazo:g} s); busca densa por {pausa // 60} min, "
-                      "depois tenta de novo")
-            _estado.update(reordenador=None, reordenador_desligado=motivo, motivo_sem_reordenador=motivo,
-                           reordenador_pausa_s=pausa, reordenador_volta_em=time.monotonic() + pausa,
-                           buscas_lentas_seguidas=0)
-    if pausar:
-        logger.warning("reordenador em pausa: %s", motivo)
+    caminhos_densos = [h["path"] for h in densos]
+    ordem = None
+    if reord is not None:
+        cabe = int(getattr(reord, "max_caracteres", 0) or getattr(cfg, "busca_caracteres_rerank", 2000))
+        ordem = _reordenada(cfg, reord, query, caminhos_densos, pontuados,
+                            lambda rel: trecho_para_ler(query, texto_de(rel), cabe))
+    modo = "hybrid" if ordem is None else "hybrid+rerank"
+    if ordem is None:
+        ordem = alternar(caminhos_densos, lexicos, len(densos) + len(lexicos))
 
+    # A ordem vem inteira e o corte no limite e aqui: a nota que o indice lexico ainda tem e o disco nao sai da
+    # lista, e a seguinte ocupa o lugar dela.
     saida = []
     for rel in ordem:
+        if len(saida) >= limit:
+            break
         if rel in por_caminho:
             h = dict(por_caminho[rel])
             h["fonte"] = "denso+lexico" if rel in lexicos else "denso"
@@ -621,4 +696,17 @@ def buscar(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars:
                  # confianca do search_vault vir so de evidencia densa.
                  "similarity": 0.0, "fonte": "lexico"}
         saida.append(h)
-    return saida
+    return saida, modo
+
+
+def buscar_sem_modelo(vault, query: str, limit: int = 5, scope: str = "all", snippet_chars: int = 800) -> list[dict]:
+    """A mesma busca do `search_vault` sem o reordenador: para o painel e a CLI sem daemon.
+
+    Os dois usavam so a densa e nao achavam o que o `search_vault` acha. Sem reordenador porque o painel responde
+    na hora e a CLI e outro processo: carregar ali uma segunda copia do modelo custa memoria e segundos.
+    """
+    if aplicavel(vault.cfg, scope, "", ""):
+        hits, _ = buscar_com_modo(vault, query, limit, scope, snippet_chars, reordenar=False)
+        if hits is not None:
+            return hits
+    return vault.search(query, limit=limit, scope=scope, snippet_chars=snippet_chars)

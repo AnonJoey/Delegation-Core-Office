@@ -44,7 +44,7 @@ description = "Notes that link to this one and notes this one links to. Query: `
 description = "Literal title or path match, not semantic search. Query: `q`, `limit` (at most 100)."
 
 ["GET /api/vault/search"]
-description = "Semantic search. Query: `q`, `limit` (default 5, clamped 1 to 100), `scope` (default `notes`)."
+description = "Search by meaning and by words, the two lists alternating, without the reranker. A result found only by its words has `similarity` 0. Query: `q`, `limit` (default 5, clamped 1 to 100), `scope` (default `notes`)."
 
 ["GET /api/vault/graph"]
 description = "Nodes and links of the vault's wikilink graph, at most 1,500 nodes. Query: `generated=1` includes generated code-graph articles."

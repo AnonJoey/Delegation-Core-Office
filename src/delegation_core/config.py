@@ -220,9 +220,9 @@ class Config:
     reindex_sumico_fracao: float = 0.10
 
     # ── busca hibrida (busca_hibrida.py) ─────────────────────────────────────
-    # Lexico BM25 + denso fundidos por RRF e reordenados por cross-encoder,
-    # so no search_vault. Sem reordenador disponivel a busca fica densa, porque
-    # a fusao sem ele PIOROU a pergunta parafraseada (R@1 0,433 -> 0,250).
+    # Lexico BM25 + denso alternados, a densa primeiro, e reordenados por
+    # cross-encoder no search_vault. Sem ele ficam na ordem alternada: a RRF
+    # PIOROU a pergunta parafraseada (R@1 0,433 -> 0,250).
     busca_hibrida: bool = True
     busca_reordenar: bool = True
     busca_reordenador_modelo: str = ""

@@ -208,6 +208,24 @@ def test_search_pede_search_vault_ao_daemon(delegacao):
     assert delegacao[0][1]["query"] == "alguma coisa"
 
 
+def test_search_sem_daemon_acha_tambem_pelas_palavras(monkeypatch, capsys):
+    """Sem daemon a CLI usava so a densa; e "0.00" ao lado de um acerto por palavra pareceria um acerto ruim."""
+    import delegation_core.busca_hibrida as busca_hibrida
+    import delegation_core.cli as cli
+    import delegation_core.config as config_mod
+    import delegation_core.vault as vault_mod
+    monkeypatch.setattr(config_mod.Config, "load", classmethod(
+        lambda c: types.SimpleNamespace(is_configured=lambda: True)))
+    monkeypatch.setattr(cli, "_delegate", lambda *a, **k: None)
+    monkeypatch.setattr(vault_mod, "VaultManager", lambda c: "vault")
+    monkeypatch.setattr(busca_hibrida, "buscar_sem_modelo", lambda v, q, limit: [
+        {"title": "Densa", "path": "a.md", "similarity": 0.71, "snippet": "x"},
+        {"title": "Palavra", "path": "b.md", "similarity": 0.0, "snippet": "y"}])
+    cli.cmd_search(_args(query="alguma coisa", limit=3))
+    saida = capsys.readouterr().out
+    assert "(0.71) a.md" in saida and "(words) b.md" in saida and "0.00" not in saida
+
+
 def test_find_similar_pede_vault_find_similar_ao_daemon(delegacao):
     import delegation_core.cli as cli
     cli.cmd_note_find_similar(_args(name="alguma", threshold=0.8, limit=5))

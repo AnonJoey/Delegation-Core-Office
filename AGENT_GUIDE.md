@@ -1021,10 +1021,12 @@ missing; `delegation-core doctor` says what is on and why not.
 
 ### `search_vault(query, limit=5, use_local=False, scope='', graph='', snippet_chars=0, client='', folder='', since='', until='')`
 Search is now **hybrid**: BM25 over the notes (and over ingested files for
-`scope="external"`) fused with the dense results and reordered by a
-cross-encoder. Measured on this vault: paraphrased questions R@1 0.333 -> 0.600.
-`quality.retrieval` says `"hybrid+rerank"` or `"dense"` (dense when the reranker
-is not available). `folder` filters inside the index; `since`/`until`
+`scope="external"`) alternating with the dense results and reordered by a
+cross-encoder. `quality.retrieval` says `"hybrid+rerank"`, `"hybrid"` (the
+reranker is not available or failed: the two lists stay alternating, the dense
+one first) or `"dense"` (hybrid search off, not applicable to the call, as with
+`graph`, `client` or `scope="generated"`, the lexical index failed, or the one
+of ingested files is still being built). `folder` filters inside the index; `since`/`until`
 (`2026-09-20`) filter by the date the note says it has.
 
 ### `graph_query(name, question, depth=2, budget=6000)`

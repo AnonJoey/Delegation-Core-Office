@@ -436,8 +436,8 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     force the local model to write the summary (hybrid mode).
     Cite 'sources' titles when referencing notes. Flat token cost regardless of vault size.
     Sources come best first. 'similarity' is the dense (BGE) score and stays 0.0
-    for a source only the lexical index found (fonte='lexico'); with the reranker
-    on, the order does not follow it. Read the order, not that number.
+    for a source only the lexical index found (fonte='lexico'); with hybrid
+    search, the order does not follow it. Read the order, not that number.
 
     scope narrows what is searched — 'notes' (hand-written only),
     'generated' (graph_build wiki articles), 'external' (ingest_folder'd files),
@@ -500,10 +500,8 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     hits = None
     modo_busca = "dense"
     if busca_hibrida.aplicavel(_vault.cfg, scope, graph, client):
-        hits = await asyncio.to_thread(busca_hibrida.buscar, _vault, query, pedir, scope,
-                                       snippet_chars or 800, folder)
-        if hits is not None:
-            modo_busca = "hybrid+rerank"
+        hits, modo_busca = await asyncio.to_thread(busca_hibrida.buscar_com_modo, _vault, query, pedir, scope,
+                                                   snippet_chars or 800, folder)
     if hits is None:
         hits = await asyncio.to_thread(_vault.search, query, limit=pedir, scope=scope,
                                        graph=graph, snippet_chars=snippet_chars or 800,
