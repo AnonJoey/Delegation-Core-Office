@@ -78,6 +78,49 @@ def test_convert_html(tmp_path: Path):
     assert "- Item 1" in res
 
 
+def _html(tmp_path: Path, corpo: str) -> str:
+    arq = tmp_path / "pagina.html"
+    arq.write_text(f"<html><head><title>T</title></head><body>{corpo}</body></html>", encoding="utf-8")
+    return convert_document(arq)
+
+
+def test_html_tabela_vira_tabela_markdown(tmp_path: Path):
+    # "table" estava na lista de tags e nenhum ramo a escrevia: a tabela inteira sumia.
+    res = _html(tmp_path, """<p>Antes</p>
+        <table><caption>Vendas</caption>
+          <thead><tr><th>Produto</th><th>Qtd</th></tr></thead>
+          <tbody><tr><td>Caneta</td><td>10</td></tr><tr><td>a | b</td></tr></tbody>
+        </table><p>Depois</p>""")
+    linhas = res.split("\n")
+    assert "| Produto | Qtd |" in linhas, res
+    i = linhas.index("| Produto | Qtd |")
+    assert linhas[i - 1] == "" and linhas[i + 1:i + 5] == ["| --- | --- |", "| Caneta | 10 |", "| a \\| b |  |", ""]
+    assert "Vendas" in res and res.index("Antes") < res.index("Vendas") < res.index("| Produto") < res.index("Depois")
+
+
+def test_html_texto_em_div_e_h4_nao_somem(tmp_path: Path):
+    res = _html(tmp_path, """<div>Texto solto no div, com <b>negrito</b> e <a href="x">link</a>.</div>
+        <section><div><span>Outro bloco</span></div></section><h4>Subtitulo</h4><p>Paragrafo</p>""")
+    assert "Texto solto no div, com negrito e link ." in res or "Texto solto no div, com negrito e link." in res
+    assert "Outro bloco" in res and "#### Subtitulo" in res and "Paragrafo" in res
+    assert res.index("Texto solto") < res.index("Outro bloco") < res.index("Subtitulo") < res.index("Paragrafo")
+
+
+def test_html_lista_aninhada_nao_duplica(tmp_path: Path):
+    # O item de fora saia como "- Fruta Maca Pera" e os de dentro de novo, um por linha.
+    res = _html(tmp_path, "<ul><li>Fruta<ul><li>Maca</li><li>Pera</li></ul></li><li>Legume</li></ul>")
+    itens = [l for l in res.split("\n") if l.lstrip().startswith("- ")]
+    assert itens == ["- Fruta", "  - Maca", "  - Pera", "- Legume"]
+    assert res.count("Maca") == 1 and res.count("Pera") == 1
+
+
+def test_html_paragrafo_dentro_de_item_e_de_celula_sai_uma_vez(tmp_path: Path):
+    res = _html(tmp_path, "<ul><li><p>Item com paragrafo</p></li></ul>"
+                          "<table><tr><td><p>Celula</p></td></tr></table>")
+    assert res.count("Item com paragrafo") == 1 and "- Item com paragrafo" in res
+    assert res.count("Celula") == 1 and "| Celula |" in res
+
+
 def test_convert_code_block(tmp_path: Path):
     json_file = tmp_path / "config.json"
     json_file.write_text('{"key": "value"}', encoding="utf-8")

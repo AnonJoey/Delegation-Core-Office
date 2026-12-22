@@ -212,25 +212,120 @@ class MarkItDown:
         if title_tag and title_tag.text.strip():
             lines.append(f"**Título**: {title_tag.text.strip()}\n")
 
-        for el in soup.find_all(["h1", "h2", "h3", "h4", "p", "li", "pre", "table"]):
-            tag_name = el.name.lower()
-            text = el.get_text(separator=" ", strip=True)
-            if not text:
-                continue
-            if tag_name == "h1":
-                lines.append(f"# {text}\n")
-            elif tag_name == "h2":
-                lines.append(f"## {text}\n")
-            elif tag_name == "h3":
-                lines.append(f"### {text}\n")
-            elif tag_name == "li":
-                lines.append(f"- {text}")
-            elif tag_name == "pre":
-                lines.append(f"```\n{text}\n```\n")
-            elif tag_name == "p":
-                lines.append(f"{text}\n")
-
+        # Percorre a arvore na ordem do documento. A versao anterior pegava uma lista fixa de tags
+        # (`find_all`): tabela e texto solto em <div> sumiam, <h4> tambem, e item de lista aninhada ou
+        # com <p> dentro saia duas vezes.
+        self._html_blocos(soup, lines)
         return "\n".join(lines)
+
+    # Tags de linha: o texto delas entra no paragrafo em volta. Tag que nao esta aqui nem tem ramo
+    # proprio em `_html_bloco` e tratada como recipiente (div, section, td solto), e o texto de dentro sai.
+    _HTML_DE_LINHA = frozenset((
+        "a", "abbr", "b", "bdi", "bdo", "big", "br", "button", "cite", "code", "data", "del", "dfn", "em",
+        "font", "i", "img", "input", "ins", "kbd", "label", "mark", "q", "s", "samp", "select", "small",
+        "span", "strike", "strong", "sub", "sup", "textarea", "time", "tt", "u", "var", "wbr"))
+    _HTML_BLOCO_EM_ITEM = ("ul", "ol", "table", "pre")
+
+    def _html_blocos(self, no, lines: list) -> None:
+        """Escreve os filhos de `no`. Texto solto e tags de linha em sequencia formam um paragrafo."""
+        from bs4 import NavigableString, Tag
+        solto: list[str] = []
+
+        def fechar() -> None:
+            texto = " ".join(" ".join(solto).split())
+            solto.clear()
+            if texto:
+                lines.append(f"{texto}\n")
+
+        for filho in no.children:
+            if not isinstance(filho, Tag):
+                if type(filho) is NavigableString:  # comentario, doctype e CDATA sao subclasses: ficam de fora
+                    solto.append(str(filho))
+                continue
+            nome = filho.name.lower()
+            if nome in ("head", "title"):
+                continue
+            if nome in self._HTML_DE_LINHA:
+                solto.append(filho.get_text(separator=" ", strip=True))
+                continue
+            fechar()
+            self._html_bloco(filho, nome, lines)
+        fechar()
+
+    def _html_bloco(self, el, nome: str, lines: list) -> None:
+        texto = el.get_text(separator=" ", strip=True)
+        if not texto:
+            return
+        if nome in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            lines.append(f"{'#' * int(nome[1])} {texto}\n")
+        elif nome == "pre":
+            lines.append(f"```\n{texto}\n```\n")
+        elif nome == "p" and el.find(self._HTML_BLOCO_EM_ITEM) is None:
+            lines.append(f"{texto}\n")
+        elif nome in ("ul", "ol"):
+            self._html_lista(el, lines, 0)
+        elif nome == "li":
+            self._html_item(el, lines, 0)
+        elif nome == "table":
+            self._html_tabela(el, lines)
+        else:
+            self._html_blocos(el, lines)
+
+    def _html_lista(self, lista, lines: list, nivel: int) -> None:
+        from bs4 import NavigableString, Tag
+        for filho in lista.children:
+            if isinstance(filho, Tag):
+                if filho.name.lower() in ("ul", "ol"):
+                    self._html_lista(filho, lines, nivel + 1)
+                else:
+                    self._html_item(filho, lines, nivel)
+            elif type(filho) is NavigableString and filho.strip():
+                lines.append(f"{'  ' * nivel}- {' '.join(filho.split())}")
+
+    def _html_item(self, item, lines: list, nivel: int) -> None:
+        """Um `- texto` com o texto do item, e depois as listas, tabelas e blocos de codigo de dentro dele."""
+        from bs4 import NavigableString, Tag
+        partes, blocos = [], []
+        for filho in item.children:
+            if isinstance(filho, Tag):
+                if filho.name.lower() in self._HTML_BLOCO_EM_ITEM:
+                    blocos.append(filho)
+                else:
+                    partes.append(filho.get_text(separator=" ", strip=True))
+            elif type(filho) is NavigableString:
+                partes.append(str(filho))
+        texto = " ".join(" ".join(partes).split())
+        if texto:
+            lines.append(f"{'  ' * nivel}- {texto}")
+        for bloco in blocos:
+            if bloco.name.lower() in ("ul", "ol"):
+                self._html_lista(bloco, lines, nivel + 1)
+            else:
+                self._html_bloco(bloco, bloco.name.lower(), lines)
+
+    def _html_tabela(self, tabela, lines: list) -> None:
+        linhas = []
+        for tr in tabela.find_all("tr"):
+            if tr.find_parent("table") is not tabela:
+                continue  # linha de tabela aninhada: o texto dela ja sai na celula da tabela de fora
+            celulas = [self._celula(c.get_text(separator=" ", strip=True))
+                       for c in tr.find_all(["th", "td"], recursive=False)]
+            if any(celulas):
+                linhas.append(celulas)
+        if not linhas:
+            self._html_blocos(tabela, lines)  # sem linha de celulas: o texto sai como paragrafo
+            return
+        if lines and lines[-1] and not lines[-1].endswith("\n"):
+            lines.append("")  # depois de item de lista: a tabela precisa de uma linha em branco antes
+        legenda = tabela.find("caption")
+        if legenda is not None and legenda.get_text(strip=True):
+            lines.append(f"{legenda.get_text(separator=' ', strip=True)}\n")
+        largura = max(len(c) for c in linhas)
+        for i, celulas in enumerate(linhas):
+            lines.append("| " + " | ".join(celulas + [""] * (largura - len(celulas))) + " |")
+            if i == 0:
+                lines.append("| " + " | ".join(["---"] * largura) + " |")
+        lines.append("")
 
     def _convert_code_block(self, path: Path, lang: str) -> str:
         content = path.read_text(encoding="utf-8", errors="replace")
