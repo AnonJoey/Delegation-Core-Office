@@ -232,6 +232,7 @@ class MarkItDown:
         "font", "i", "img", "input", "ins", "kbd", "label", "mark", "q", "s", "samp", "select", "small",
         "span", "strike", "strong", "sub", "sup", "textarea", "time", "tt", "u", "var", "wbr"))
     _HTML_BLOCO_EM_ITEM = ("ul", "ol", "table", "pre")
+    _HTML_COM_TEXTO = ("h1", "h2", "h3", "h4", "h5", "h6", "pre")
 
     def _html_blocos(self, no, lines: list) -> None:
         """Escreve os filhos de `no`. Texto solto e tags de linha em sequencia formam um paragrafo."""
@@ -260,21 +261,25 @@ class MarkItDown:
         fechar()
 
     def _html_bloco(self, el, nome: str, lines: list) -> None:
-        texto = el.get_text(separator=" ", strip=True)
-        if not texto:
-            return
-        if nome in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            lines.append(f"{'#' * int(nome[1])} {texto}\n")
-        elif nome == "pre":
-            lines.append(f"```\n{texto}\n```\n")
-        elif nome == "p" and el.find(self._HTML_BLOCO_EM_ITEM) is None:
-            lines.append(f"{texto}\n")
-        elif nome in ("ul", "ol"):
+        # O texto so e extraido nos ramos que o escrevem (titulo, <pre>, paragrafo). Extrair de todo bloco,
+        # recipiente inclusive, relia a subarvore inteira a cada nivel de <div>: o custo crescia com a
+        # profundidade. Lista, item, tabela e recipiente sem texto ja nao escrevem nada por conta propria.
+        if nome in ("ul", "ol"):
             self._html_lista(el, lines, 0)
         elif nome == "li":
             self._html_item(el, lines, 0)
         elif nome == "table":
             self._html_tabela(el, lines)
+        elif nome in self._HTML_COM_TEXTO or (nome == "p" and el.find(self._HTML_BLOCO_EM_ITEM) is None):
+            texto = el.get_text(separator=" ", strip=True)
+            if not texto:
+                return
+            if nome == "pre":
+                lines.append(f"```\n{texto}\n```\n")
+            elif nome == "p":
+                lines.append(f"{texto}\n")
+            else:
+                lines.append(f"{'#' * int(nome[1])} {texto}\n")
         else:
             self._html_blocos(el, lines)
 
