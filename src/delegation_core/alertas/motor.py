@@ -32,6 +32,7 @@ Quem avisa e quem liga isto ao sistema recebe os eventos.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -63,7 +64,12 @@ class Regra:
 
 
 class MotorDeAlertas:
-    def __init__(self, caminho_estado: str | Path, regras: list[Regra]):
+    def __init__(self, caminho_estado: str | Path, regras: list[Regra],
+                 substituir: Callable[[Path, Path], object] | None = None):
+        """`substituir(origem, alvo)`: a troca atomica de quem monta o motor. O daemon passa a do
+        nucleo, que insiste enquanto o destino esta aberto no Windows; este pacote nao importa o
+        nucleo, e sozinho fica com o `os.replace` (o mesmo arranjo da `agenda.Agenda`)."""
+        self._substituir = substituir
         self.caminho = Path(caminho_estado)
         self.regras = {r.nome: r for r in regras}
         self._trava = threading.Lock()
@@ -79,7 +85,10 @@ class MotorDeAlertas:
         self.caminho.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.caminho.with_name(self.caminho.name + f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(self._estado, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.caminho)
+        if self._substituir is not None:
+            self._substituir(tmp, self.caminho)
+        else:
+            os.replace(tmp, self.caminho)
 
     def avaliar(self, contexto: object, agora: float | None = None,
                 manter_eventos: int = 200) -> dict:
@@ -111,6 +120,7 @@ class MotorDeAlertas:
 
         eventos = []
         with self._trava:
+            antes = copy.deepcopy(self._estado)
             alertas = self._estado["alertas"]
             for chave, (r, d) in vistos.items():
                 a = alertas.get(chave)
@@ -129,7 +139,15 @@ class MotorDeAlertas:
                                     **_publico(a)})
             self._estado["eventos"] = (self._estado["eventos"] + eventos)[-manter_eventos:]
             self._estado["avaliado_em"] = agora
-            self._gravar()
+            try:
+                self._gravar()
+            except BaseException:
+                # A rodada nao chegou ao disco e quem chamou nao recebe os eventos dela. Sem desfazer,
+                # o alerta ficava "disparando" so na memoria e a rodada seguinte nao tinha transicao
+                # para avisar: o "aberto" nao saia nunca mais. Com o estado de volta, a proxima rodada
+                # refaz a transicao e avisa.
+                self._estado = antes
+                raise
             abertos = [_publico(a) for a in alertas.values() if a["estado"] == "disparando"]
             pendentes = [_publico(a) for a in alertas.values() if a["estado"] == "pendente"]
         ordem = {s: i for i, s in enumerate(reversed(SEVERIDADES))}

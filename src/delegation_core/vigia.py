@@ -419,7 +419,7 @@ class Vigia:
         tarefas, self.erros_de_config = tarefas_de_config(TAREFAS_PADRAO if lista is None else lista)
         self.agenda = Agenda(self.config_dir / "agenda.json", tarefas, substituir=substituir)
         self.agenda.destravar_orfas()
-        self.alertas = MotorDeAlertas(self.config_dir / "alertas.json", regras_padrao())
+        self.alertas = MotorDeAlertas(self.config_dir / "alertas.json", regras_padrao(), substituir=substituir)
         self._parar = threading.Event()
         self._thread: threading.Thread | None = None
 

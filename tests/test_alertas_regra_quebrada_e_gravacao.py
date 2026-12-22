@@ -8,11 +8,26 @@ novo, com a contagem de tempo zerada.
 
 Agora a regra que quebrou vira o alerta `regra_quebrada` (como ja virava) e os
 alertas dela ficam como estavam ate ela conseguir responder de novo.
+
+A segunda metade do arquivo e a gravacao do estado. `avaliar` muda o estado na
+memoria, grava, e so entao devolve os eventos da rodada. Com a troca do
+alertas.json negada (PermissionError no Windows com o arquivo aberto por um
+leitor) a excecao saia antes de os eventos chegarem a quem avisa, e o alerta ja
+estava "disparando" na memoria: a rodada seguinte nao tinha transicao nenhuma
+para avisar, e o "aberto" nao saia nunca mais. A troca era `os.replace` cru, uma
+tentativa so; o pacote `alertas` nao importa o nucleo (test_agenda_alertas
+guarda isso), entao o ajudante chega por parametro, como na `Agenda`.
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
+from types import SimpleNamespace
 
+import pytest
+
+from delegation_core import arquivos_json, vigia
 from delegation_core.alertas import Disparo, MotorDeAlertas, Regra
 
 
@@ -125,3 +140,66 @@ def test_a_quebra_fica_no_log_com_o_nome_da_regra(tmp_path, caplog):
         m.avaliar(None, agora=700.0)
 
     assert any("disco_cheio" in r.getMessage() and "statvfs falhou" in r.getMessage() for r in caplog.records)
+
+
+# ── gravacao do estado ───────────────────────────────────────────────────────
+
+def _negada(origem, alvo):
+    raise PermissionError(13, "Acesso negado", str(alvo))
+
+
+def test_gravacao_negada_na_rodada_que_abre_nao_perde_o_aviso(tmp_path, monkeypatch):
+    m = _motor(tmp_path, _Disco())
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "replace", _negada)
+        with pytest.raises(PermissionError):
+            m.avaliar(None, agora=100.0)
+
+    na_memoria = (m.abertos(), m.eventos())
+
+    r = m.avaliar(None, agora=700.0)
+    assert _tipos(r) == [("aberto", "disco_cheio", "/")], "o aviso da abertura se perdeu"
+    # A rodada negada nao valeu: nada ficou "disparando" na memoria sem o aviso ter saido.
+    assert na_memoria == ([], [])
+    assert json.loads((tmp_path / "alertas.json").read_text(encoding="utf-8"))["alertas"]["disco_cheio|/"]["estado"] \
+        == "disparando"
+
+
+def test_gravacao_negada_na_rodada_que_resolve_nao_perde_o_resolvido(tmp_path, monkeypatch):
+    disco = _Disco()
+    m = _motor(tmp_path, disco)
+    m.avaliar(None, agora=100.0)
+    disco.cheios.clear()
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "replace", _negada)
+        with pytest.raises(PermissionError):
+            m.avaliar(None, agora=400.0)
+
+    na_memoria = [(a["regra"], a["sujeito"]) for a in m.abertos()]
+
+    r = m.avaliar(None, agora=700.0)
+    assert _tipos(r) == [("resolvido", "disco_cheio", "/")], "o aviso de resolvido se perdeu"
+    assert r["eventos"][0]["durou_s"] == 600
+    assert na_memoria == [("disco_cheio", "/")]
+
+
+def test_o_motor_troca_pelo_ajudante_que_recebe(tmp_path):
+    trocas = []
+
+    def ajudante(origem, alvo):
+        trocas.append(os.fspath(alvo))
+        os.replace(origem, alvo)
+
+    m = MotorDeAlertas(tmp_path / "alertas.json", [Regra("disco_cheio", _Disco(), "critico", 0.0)],
+                       substituir=ajudante)
+    m.avaliar(None, agora=100.0)
+
+    assert trocas == [str(tmp_path / "alertas.json")]
+    assert "disco_cheio|/" in json.loads((tmp_path / "alertas.json").read_text(encoding="utf-8"))["alertas"]
+
+
+def test_o_vigia_monta_o_motor_com_o_ajudante_do_nucleo(tmp_path):
+    cfg = SimpleNamespace(vault=tmp_path / "vault", vault_folders=[], historico_enabled=False,
+                          alertas_desktop=False, agenda_tarefas=[])
+    v = vigia.Vigia(cfg, SimpleNamespace(cfg=cfg), config_dir=tmp_path)
+    assert v.alertas._substituir is arquivos_json.substituir
