@@ -1,6 +1,11 @@
 """Compressor de diff portado do Headroom. Medicao de 05/10/2026 contra o nucleo
 compilado do mesmo codigo: 218 de 218 diffs reais deste repositorio identicos,
-com cortes de arquivo, de hunk e marca CCR cobertos."""
+com cortes de arquivo, de hunk e marca CCR cobertos.
+
+Desde 22/12/2026 ha um desvio declarado no cabecalho de `compressao/diff.py`: o diff
+com mais de `max_files` arquivos lista os cortados e conta todos no resumo. Nesses
+casos a saida deixou de ser a do Headroom, de proposito, e a medicao acima nao foi
+refeita depois do desvio. Diff com ate `max_files` arquivos segue igual."""
 
 from __future__ import annotations
 
