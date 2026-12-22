@@ -70,7 +70,8 @@ def test_rodar_entrega_ao_runner_um_filtro_de_um_argumento(tmp_path, monkeypatch
     amb, visto = _amb_com_saida(tmp_path, monkeypatch, bruto)
     assert find.rodar([".", "-name", "*.py"], amb, comando=comando) == 0
     saida, erro = (b.decode() for b in amb.saida_gravada())
-    assert saida.startswith("12F 2D:\n") and "src/pacote/ mod_0.py mod_1.py" in saida and erro == ""
+    # A pasta sai com o separador da plataforma (`src\pacote/` no Windows): a assercao nao depende dele.
+    assert saida.startswith("12F 2D:\n") and "pacote/ mod_0.py mod_1.py" in saida and erro == ""
     assert visto == [[comando, ".", "-name", "*.py"]]
 
 
