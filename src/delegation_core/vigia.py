@@ -34,6 +34,7 @@ from types import SimpleNamespace
 
 from .agenda import Agenda, tarefas_de_config
 from .alertas import Disparo, MotorDeAlertas, Regra
+from .arquivos_json import substituir
 from .procs import sem_janela
 from . import raiz_vault
 
@@ -416,7 +417,7 @@ class Vigia:
         self.submeter = submeter  # jobs.submit, para acoes que ja tem exclusividade la
         lista = getattr(cfg, "agenda_tarefas", None)
         tarefas, self.erros_de_config = tarefas_de_config(TAREFAS_PADRAO if lista is None else lista)
-        self.agenda = Agenda(self.config_dir / "agenda.json", tarefas)
+        self.agenda = Agenda(self.config_dir / "agenda.json", tarefas, substituir=substituir)
         self.agenda.destravar_orfas()
         self.alertas = MotorDeAlertas(self.config_dir / "alertas.json", regras_padrao())
         self._parar = threading.Event()
