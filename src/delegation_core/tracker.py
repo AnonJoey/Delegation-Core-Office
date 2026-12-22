@@ -87,7 +87,12 @@ class ProcessTracker:
         self._lock = threading.Lock()
         if not self.store_path.exists():
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
-            self._write([])
+            try:
+                self._write([])
+            except OSError:
+                # O arquivo vazio inicial e conveniencia: ausente ja e lista vazia.
+                # O daemon sobe; a falha esta no log e volta na primeira gravacao.
+                pass
 
     # ── public API ────────────────────────────────────────────────────────────
 
@@ -380,13 +385,23 @@ class ProcessTracker:
         return dados
 
     def _write(self, processes: list):
+        """Grava a lista inteira, ou levanta: quem chamou nao pode responder sucesso sem o disco.
+
+        Ate 22/12/2026 a falha ficava so no log e o `create` devolvia o processo
+        montado na memoria: `process_create` respondia um id e `active` de um
+        processo que nao existia em lugar nenhum.
+        """
         tmp = self.store_path.with_suffix(".tmp")
         try:
             tmp.write_text(json.dumps(processes, indent=2), encoding="utf-8")
             substituir(tmp, self.store_path)  # atomic on POSIX and Windows
         except Exception as e:
             logger.error("Could not write processes store: %s", e)
-            tmp.unlink(missing_ok=True)
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
 
 def _now() -> str:
