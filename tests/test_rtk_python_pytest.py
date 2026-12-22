@@ -192,3 +192,71 @@ collected 3 items
     result = filter_pytest_output(output)
     assert "No tests collected" not in result, f"Should not say 'No tests collected' when tests were skipped. Got: {result}"
 
+
+
+# Desvio declarado no cabecalho do modulo: `error` (setup, teardown, coleta) conta no resumo.
+# As duas saidas abaixo sao do pytest 9.2.0 sobre um arquivo com dois testes que passam e um
+# cuja fixture levanta RuntimeError (codigo de saida 1).
+
+_ERRO_DE_SETUP = """============================= test session starts ==============================
+platform linux -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0
+rootdir: /tmp/x
+collected 3 items
+
+tests/test_x.py ..E                                                      [100%]
+
+==================================== ERRORS ====================================
+___________________________ ERROR at setup of test_c ___________________________
+
+    @pytest.fixture
+    def quebrada():
+>       raise RuntimeError("boom")
+E       RuntimeError: boom
+
+tests/test_x.py:5: RuntimeError
+=========================== short test summary info ============================
+ERROR tests/test_x.py::test_c - RuntimeError: boom
+========================== 2 passed, 1 error in 0.02s ==========================
+"""
+
+# Com as flags que o RTK acrescenta (--tb=short -q -rxX): sem "short test summary", resumo sem "===".
+_ERRO_DE_SETUP_QUIETO = """..E                                                                      [100%]
+==================================== ERRORS ====================================
+___________________________ ERROR at setup of test_c ___________________________
+tests/test_x.py:5: in quebrada
+    raise RuntimeError("boom")
+E   RuntimeError: boom
+2 passed, 1 error in 0.01s
+"""
+
+
+def test_parse_summary_line_conta_error_e_errors():
+    assert parse_summary_line("=== 2 passed, 1 error in 0.02s ===").errors == 1
+    assert parse_summary_line("1 failed, 3 passed, 2 errors in 1.50s").errors == 2
+    assert parse_summary_line("=== 5 passed in 0.50s ===").errors == 0
+
+
+def test_erro_de_setup_nao_vira_so_passed():
+    # Antes: "Pytest: 2 passed in 0.02s", com codigo de saida 1.
+    result = filtrar(_ERRO_DE_SETUP, 1)
+    assert result.splitlines()[0] == "Pytest: 2 passed, 0 failed, 1 error in 0.02s", f"got: {result}"
+    assert "[FAIL] ERROR at setup of test_c" in result and "RuntimeError: boom" in result
+    assert "[ERROR] tests/test_x.py::test_c" in result, f"got: {result}"
+
+
+def test_erro_de_setup_no_modo_quieto_do_rtk():
+    result = filtrar(_ERRO_DE_SETUP_QUIETO, 1)
+    assert result.splitlines()[0] == "Pytest: 2 passed, 0 failed, 1 error in 0.01s", f"got: {result}"
+    assert "1. [FAIL] ERROR at setup of test_c" in result and "E   RuntimeError: boom" in result
+
+
+def test_dois_errors_com_falha_levam_o_plural_e_a_linha_de_cada_um():
+    output = """=== short test summary info ===
+FAILED tests/test_x.py::test_d - assert 1 == 2
+ERROR tests/test_x.py::test_c - RuntimeError: boom
+ERROR tests/test_y.py - ModuleNotFoundError: No module named 'nao_existe'
+1 failed, 3 passed, 2 errors in 1.50s"""
+    result = filtrar(output, 1)
+    assert result.splitlines()[0] == "Pytest: 3 passed, 1 failed, 2 errors in 1.50s", f"got: {result}"
+    assert "2. [ERROR] tests/test_x.py::test_c\n     RuntimeError: boom" in result, f"got: {result}"
+    assert "3. [ERROR] tests/test_y.py\n     ModuleNotFoundError" in result, f"got: {result}"
