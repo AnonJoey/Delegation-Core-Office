@@ -73,6 +73,41 @@ def test_guarda_nunca_pior_e_falha_guardada():
     assert r["output"].startswith("erro fatal\n[full output: delegation-core recall ")
 
 
+def test_resposta_pronta_do_filtro_nao_vale_para_comando_que_falhou():
+    """Desvio declarado do RTK (cabecalho de `execucao.py`): com codigo de saida diferente de 0, a mensagem
+    de `on_empty` ou de `match_output` ("make: ok", "no changes detected") da lugar a saida original e ao codigo."""
+    make = motor.achar("make all")
+    bruto = ("make[1]: Entering directory '/x'\nmake[1]: *** [Makefile:3: foo.o] Error 1\n"
+             "make[1]: Leaving directory '/x'\n")
+    assert execucao.exibir(make, bruto, "make all")["output"] == "make: ok", "com codigo 0 fica como no RTK"
+    r = execucao.exibir(make, bruto, "make all", codigo=2)
+    assert r["output"] == bruto.rstrip("\n") + "\n[exit code 2]" and not r["lossy"]
+    assert execucao.exibir(make, "", "make -q", codigo=1)["output"] == "[exit code 1]", "sem saida: so o codigo"
+    # 40 linhas de ruido (mais de 500 bytes): a original inteira, nao "make: ok" com a dica de recuperacao.
+    grande = "make[1]: Entering directory '/x'\n" * 40
+    assert execucao.exibir(make, grande, "make all", codigo=2)["output"] == grande.rstrip("\n") + "\n[exit code 2]"
+
+    plan = motor.achar("terraform plan")
+    assert execucao.exibir(plan, "Refreshing state... [id=vpc-abc]\n", "terraform plan")["output"] == \
+        "terraform plan: no changes detected"
+    r = execucao.exibir(plan, "Refreshing state... [id=vpc-abc]\n", "terraform plan", codigo=1)
+    assert r["output"] == "Refreshing state... [id=vpc-abc]\n[exit code 1]"
+
+    valida = motor.achar("tofu validate")
+    bruto = "Success! The configuration is valid, but there were some validation warnings.\nError: provider failed"
+    assert execucao.exibir(valida, bruto, "tofu validate")["output"].startswith("ok (valid)\n[full output: ")
+    assert execucao.exibir(valida, bruto, "tofu validate", codigo=1)["output"] == bruto + "\n[exit code 1]"
+
+
+def test_comando_que_falhou_sem_resposta_pronta_fica_como_estava():
+    # O desvio so troca a resposta pronta: saida filtrada de comando que falhou segue igual a do RTK.
+    make = motor.achar("make all")
+    bruto = ("make[1]: Entering directory '/x'\ncc -c foo.c\nfoo.c:1:1: error: x\n"
+             "make: *** [Makefile:2: all] Error 2\n")
+    assert execucao.exibir(make, bruto, "make all", codigo=2)["output"] == \
+        "cc -c foo.c\nfoo.c:1:1: error: x\nmake: *** [Makefile:2: all] Error 2"
+
+
 def test_hook_so_reescreve_comando_simples_e_nunca_concede_permissao():
     r = reescrever({"tool_name": "Bash", "tool_input": {"command": "terraform plan -out x", "description": "d"}})
     out = r["hookSpecificOutput"]
