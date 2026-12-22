@@ -181,15 +181,21 @@ class MarkItDown:
             rows = [r for r in reader if any(cell.strip() for cell in r)]
             if not rows:
                 return f"# {path.stem}\n\n*Arquivo vazio.*"
-            headers = [c.replace("\n", " ").strip() for c in rows[0]]
-            lines.append("| " + " | ".join(headers) + " |")
-            lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
-            for r in rows[1:]:
-                clean_r = [c.replace("\n", " ").strip() for c in r]
-                while len(clean_r) < len(headers):
-                    clean_r.append("")
-                lines.append("| " + " | ".join(clean_r[:len(headers)]) + " |")
+            # A largura e a da linha mais larga, nao a da primeira: um CSV que abre com uma linha de titulo
+            # ("Relatorio de vendas", uma celula so) perdia todas as outras colunas.
+            largura = max(len(r) for r in rows)
+            for i, r in enumerate(rows):
+                clean_r = [self._celula(c) for c in r]
+                clean_r += [""] * (largura - len(clean_r))
+                lines.append("| " + " | ".join(clean_r) + " |")
+                if i == 0:
+                    lines.append("| " + " | ".join(["---"] * largura) + " |")
         return "\n".join(lines)
+
+    @staticmethod
+    def _celula(texto: str) -> str:
+        """Texto de uma celula de tabela markdown: numa linha so e com a barra vertical escapada."""
+        return texto.replace("\n", " ").strip().replace("|", "\\|")
 
     def _convert_html(self, path: Path) -> str:
         try:

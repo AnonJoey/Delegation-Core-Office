@@ -30,6 +30,32 @@ def test_convert_csv(tmp_path: Path):
     assert "| Bruno | 25 | Analista |" in res
 
 
+def test_csv_com_linha_de_titulo_mantem_as_colunas(tmp_path: Path):
+    # A primeira linha tem uma celula so ("Relatorio de vendas"): a tabela ficava com UMA coluna e as
+    # outras duas de todas as linhas sumiam.
+    csv_file = tmp_path / "vendas.csv"
+    csv_file.write_text("Relatorio de vendas\nProduto,Qtd,Total\nCaneta,10,25.00\nLapis,3,4.50\n", encoding="utf-8")
+    res = convert_document(csv_file)
+    assert "| Relatorio de vendas |  |  |" in res
+    assert "| --- | --- | --- |" in res
+    assert "| Produto | Qtd | Total |" in res
+    assert "| Caneta | 10 | 25.00 |" in res and "| Lapis | 3 | 4.50 |" in res
+
+
+def test_csv_linha_mais_larga_que_o_cabecalho_nao_perde_celula(tmp_path: Path):
+    csv_file = tmp_path / "torto.csv"
+    csv_file.write_text("a,b\n1,2,3\n4\n", encoding="utf-8")
+    res = convert_document(csv_file)
+    assert "| a | b |  |" in res and "| 1 | 2 | 3 |" in res and "| 4 |  |  |" in res
+
+
+def test_csv_escapa_a_barra_vertical_da_celula(tmp_path: Path):
+    csv_file = tmp_path / "barra.csv"
+    csv_file.write_text("Comando,Uso\n\"a | b\",pipe\n", encoding="utf-8")
+    res = convert_document(csv_file)
+    assert "| a \\| b | pipe |" in res
+
+
 def test_convert_html(tmp_path: Path):
     html_file = tmp_path / "pagina.html"
     html_file.write_text("""
