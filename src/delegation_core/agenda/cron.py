@@ -27,6 +27,8 @@ _ATALHOS = {
 
 _LIMITES = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]
 _NOMES = ["minuto", "hora", "dia do mes", "mes", "dia da semana"]
+#: O maior dia que cada mes pode ter (fevereiro com 29: o bissexto existe).
+_DIAS_NO_MES = {1: 31, 2: 29, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
 
 
 class CronInvalido(ValueError):
@@ -83,8 +85,15 @@ class Cron:
             raise CronInvalido(f"cron precisa de 5 campos, veio {len(partes)}: '{texto}'")
         campos = [_campo(p, a, b, n) for p, (a, b), n in zip(partes, _LIMITES, _NOMES)]
         semana = frozenset(0 if d == 7 else d for d in campos[4])
-        return cls(bruto, campos[0], campos[1], campos[2], campos[3], semana,
-                   partes[2] != "*", partes[4] != "*")
+        dia_restrito, semana_restrita = partes[2] != "*", partes[4] != "*"
+        # Dia que nenhum dos meses pedidos tem (31 de fevereiro) passava aqui e so
+        # `proxima` descobria, levantando dentro do laco da agenda: uma tarefa
+        # assim parava todas. Com a semana tambem restrita vale o OU, e dia da
+        # semana existe em todo mes.
+        if dia_restrito and not semana_restrita and min(campos[2]) > max(_DIAS_NO_MES[m] for m in campos[3]):
+            raise CronInvalido(f"dia do mes: '{partes[2]}' nao existe em nenhum mes de '{partes[3]}', "
+                               f"'{texto}' nunca dispara")
+        return cls(bruto, campos[0], campos[1], campos[2], campos[3], semana, dia_restrito, semana_restrita)
 
     def casa(self, t: datetime) -> bool:
         if t.minute not in self.minutos or t.hour not in self.horas or t.month not in self.meses:

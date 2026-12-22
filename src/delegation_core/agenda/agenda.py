@@ -121,7 +121,14 @@ class Agenda:
                 if e.get("rodando"):
                     continue
                 ancora = datetime.fromisoformat(e["ancora"])
-                if t.expressao().proxima(ancora) <= agora:
+                try:
+                    devida = t.expressao().proxima(ancora) <= agora
+                except CronInvalido:
+                    # A tarefa cujo cron nao da para calcular fica de fora sozinha.
+                    # A excecao saindo deste laco parava TODAS as tarefas; o erro
+                    # dela aparece em `proximas`.
+                    continue
+                if devida:
                     saida.append(t)
             if mudou:
                 self._gravar()
@@ -134,10 +141,17 @@ class Agenda:
             for t in self.tarefas.values():
                 e = self._estado.get(t.nome, {})
                 base = datetime.fromisoformat(e["ancora"]) if "ancora" in e else agora
+                proxima, erro = None, {}
+                if t.ligada:
+                    try:
+                        proxima = t.expressao().proxima(base).isoformat(timespec="minutes")
+                    except CronInvalido as ex:
+                        erro = {"erro": str(ex)}  # a listagem responde, e diz qual tarefa nao roda
                 saida.append({
                     **asdict(t),
-                    "proxima": t.expressao().proxima(base).isoformat(timespec="minutes") if t.ligada else None,
+                    "proxima": proxima,
                     **{k: v for k, v in e.items() if k != "ancora"},
+                    **erro,
                 })
         return sorted(saida, key=lambda d: d["proxima"] or "9999")
 
