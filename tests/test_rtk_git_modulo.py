@@ -496,3 +496,15 @@ def test_filter_output_usa_o_modulo_quando_sabe_reduzir():
     assert r["rtk_module"] == "git/git_cmd" and r["ported"] and r["output"] == "On branch x"
     assert modulos.aplicar("git log", "qualquer", 0) is None            # cai no compressor anotado
     assert modulos.aplicar("git status && ls", "x", 0) is None
+
+
+def test_filtrar_de_git_que_falhou_devolve_a_mensagem_do_git():
+    # filter_output: o agente ja rodou o git, ele falhou, e so ha o texto e o codigo de saida.
+    fatal = "fatal: ambiguous argument 'HEAD~99': unknown revision or path not in the working tree.\n"
+    assert g.filtrar(fatal, 128, ["diff", "HEAD~99"]) == fatal, "o compact_diff nao acha diff e devolvia vazio"
+    assert modulos.aplicar("git diff HEAD~99", fatal, 128)["output"] == fatal
+    assert g.filtrar("", 128, ["status"]) == "", "devolvia 'ok'"
+    assert g.filtrar("", 129, ["diff"]) == "", "devolvia 'No diff'"
+    # `git diff --exit-code` sai com 1 quando HA diferenca: o diff segue compactado.
+    d = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-a\n+b\n"
+    assert "+1 -1" in g.filtrar(d, 1, ["diff", "--exit-code"])

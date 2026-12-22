@@ -407,6 +407,10 @@ def filtrar(bruto: str, codigo: int, args=(), injetado: bool = False) -> str:
     args = list(args)
     sub = args[1] if len(args) > 1 else ""
     if sub == "checks":
+        # `gh pr checks` sai com 1 (check vermelho) ou 8 (pendente) e ainda imprime a tabela. Sem nenhuma
+        # linha de check e com codigo diferente de 0, o texto e o erro do gh: segue como veio, sem resumo.
+        if codigo != 0 and not any(parse_pr_check_line(l) is not None for l in linhas(bruto)):
+            return bruto
         return format_pr_checks(bruto)
     if codigo != 0:
         return bruto
