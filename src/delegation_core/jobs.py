@@ -318,9 +318,17 @@ def submit(task_name: str, fn, *args, **kwargs) -> str:
         try:
             result = fn(*args, **kwargs)
             update = {"status": "done", "result": result, "finished": datetime.now().isoformat()}
-        except Exception as e:
-            logger.error("Background job %s (%s) failed: %s", job_id, task_name, e)
-            update = {"status": "error", "error": str(e), "finished": datetime.now().isoformat()}
+        except BaseException as e:  # noqa: BLE001
+            # BaseException, e nao so Exception: o trabalho que sai por SystemExit
+            # (graph/callflow_html.py e graph/extract.py levantam, com a mensagem
+            # dentro) matava a thread calado. O job ficava em "running" para
+            # sempre e a trava da familia, pega ali em cima, nunca era solta: o
+            # proximo da familia esperava em "queued" sem fim.
+            erro = str(e)
+            if not isinstance(e, Exception):
+                erro = f"{type(e).__name__}: {erro}" if erro else type(e).__name__
+            logger.error("Background job %s (%s) failed: %s", job_id, task_name, erro)
+            update = {"status": "error", "error": erro, "finished": datetime.now().isoformat()}
         # Recorded before the status flip so that a caller observing "done"
         # always sees the run already reflected in typical_seconds(). Only
         # successful runs shape the estimate: a job that raised after 2s says
