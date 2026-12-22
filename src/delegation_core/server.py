@@ -2979,6 +2979,8 @@ def status_card_save(name: str, query: str, scope: str = "", limit: int = 5, fol
         return json.dumps({"status": "ok", "card": cartoes.salvar(name, query, scope.strip().lower(), limit, folder)})
     except ValueError as e:
         return json.dumps(erros.entrada_invalida(str(e)))
+    except OSError as e:  # o status_cards.json nao pode ser lido ou trocado: nada foi gravado
+        return json.dumps(_erro_do_armazem_de_processos(e))
 
 
 @mcp.tool()
@@ -2986,7 +2988,11 @@ def status_card_save(name: str, query: str, scope: str = "", limit: int = 5, fol
 def status_card_delete(name: str) -> str:
     """Delete a saved status card."""
     from . import cartoes
-    if not cartoes.apagar(name):
+    try:
+        apagou = cartoes.apagar(name)
+    except OSError as e:
+        return json.dumps(_erro_do_armazem_de_processos(e))
+    if not apagou:
         return json.dumps(erros.nao_encontrado(f"card not found: {name}"))
     return json.dumps({"status": "ok", "deleted": name})
 
@@ -2999,8 +3005,11 @@ async def status_cards(name: str = "") -> str:
     """
     from . import cartoes
     from .client_tracking import current_client_name
-    return json.dumps(await asyncio.to_thread(
-        cartoes.atualizar, _buscar_cartao, _vault.cfg.vault, current_client_name(), name))
+    try:
+        return json.dumps(await asyncio.to_thread(
+            cartoes.atualizar, _buscar_cartao, _vault.cfg.vault, current_client_name(), name))
+    except OSError as e:
+        return json.dumps(_erro_do_armazem_de_processos(e))
 
 
 @mcp.tool()
