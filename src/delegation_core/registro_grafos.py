@@ -10,12 +10,37 @@ from . import locking
 logger = logging.getLogger("graphbridge")
 
 
-def _load_registry(cfg) -> dict:
+class RegistroIlegivel(OSError):
+    """O graphs_registry.json existe e nao deu para ler. Quem ia gravar para aqui.
+
+    Ate 22/12/2026 o `atualizar_registro` lia com a mesma leitura de quem so consulta, que devolve
+    `{}` em qualquer falha: com UMA leitura negada no fim de um build, o registro de todos os grafos
+    era trocado por um so com o grafo novo. A mesma classe do `ArmazemIlegivel` do tracker.py;
+    `transitorio` separa a leitura negada agora do conteudo que nao se le.
+    """
+
+    def __init__(self, mensagem: str, transitorio: bool):
+        super().__init__(mensagem)
+        self.transitorio = transitorio
+
+
+def _load_registry(cfg, para_gravar: bool = False) -> dict:
+    """O registro, ou `{}` quando o arquivo nao serve. `para_gravar`: quem vai gravar de volta; para
+    esse, arquivo que existe e nao da para ler levanta `RegistroIlegivel`. Ausente ou em branco e `{}`."""
     path = cfg.graphs_registry_path
     try:
-        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if not path.exists():
+            return {}
+        texto = path.read_text(encoding="utf-8")
+        return json.loads(texto) if texto.strip() or not para_gravar else {}
     except Exception as e:
         logger.warning("Could not load graphs registry: %s", e)
+        if para_gravar:
+            transitorio = isinstance(e, OSError)
+            raise RegistroIlegivel(
+                f"graphs registry at {path} exists but could not be read ({e}); nothing was written. "
+                + ("Try again." if transitorio else "Fix the file or move it aside, then try again."),
+                transitorio) from e
         return {}
 
 
@@ -44,7 +69,7 @@ def atualizar_registro(cfg, modificar) -> dict:
 
     return locking.ler_modificar_escrever(
         cfg.graphs_registry_path,
-        lambda: _load_registry(cfg),
+        lambda: _load_registry(cfg, para_gravar=True),
         lambda registro: _save_registry(cfg, registro),
         _modificar,
     )
