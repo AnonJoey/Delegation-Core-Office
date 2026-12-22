@@ -19,6 +19,22 @@ logger = logging.getLogger("tracker")
 VALID_STATUSES = {"active", "paused", "done", "cancelled"}
 
 
+class ArmazemIlegivel(OSError):
+    """O processes.json existe e nao deu para ler. Quem ia gravar para aqui.
+
+    Uma lista montada em cima de uma leitura que falhou seria gravada por cima do
+    arquivo de verdade: medido em 22/12/2026, com JSON quebrado ou com UMA leitura
+    negada, o `create` seguinte deixava 1 processo onde havia 25. A mesma classe
+    do `LeituraNegada` do localqueue.py. `transitorio` separa a leitura negada
+    agora (tentar de novo resolve) do conteudo que nao se le (alguem tem de
+    consertar ou tirar o arquivo do caminho).
+    """
+
+    def __init__(self, mensagem: str, transitorio: bool):
+        super().__init__(mensagem)
+        self.transitorio = transitorio
+
+
 def _find_process(processes: list, process_id: str) -> dict | None:
     """Find a process by exact ID, falling back to a prefix match.
 
@@ -88,7 +104,7 @@ class ProcessTracker:
     def create(self, name: str, description: str = "", steps: list | None = None,
                parent: str = "", blocked_by: list | None = None) -> dict:
         with self._travado():
-            processes = self._read()
+            processes = self._read(para_gravar=True)
             proc = {
                 "id": "proc_" + uuid.uuid4().hex[:6],
                 "name": name,
@@ -138,7 +154,7 @@ class ProcessTracker:
         blocked_by: list | None = None,
     ) -> dict | None:
         with self._travado():
-            processes = self._read()
+            processes = self._read(para_gravar=True)
             proc = _find_process(processes, process_id)
             if proc is None:
                 return None
@@ -200,7 +216,7 @@ class ProcessTracker:
         """
         from datetime import timedelta
         with self._travado():
-            processes = self._read()
+            processes = self._read(para_gravar=True)
             proc = _find_process(processes, process_id)
             if proc is None:
                 return {"error": f"Process not found: {process_id}"}
@@ -227,7 +243,7 @@ class ProcessTracker:
 
     def release(self, process_id: str, owner: str) -> dict:
         with self._travado():
-            processes = self._read()
+            processes = self._read(para_gravar=True)
             proc = _find_process(processes, process_id)
             if proc is None:
                 return {"error": f"Process not found: {process_id}"}
@@ -316,8 +332,13 @@ class ProcessTracker:
 
     # ── internals ─────────────────────────────────────────────────────────────
 
-    def _read(self) -> list:
+    def _read(self, para_gravar: bool = False) -> list:
         """Os processos gravados, ou lista vazia quando o arquivo nao serve.
+
+        `para_gravar`: quem vai gravar a lista de volta. Para esse, arquivo que
+        existe e nao da para ler levanta `ArmazemIlegivel` no lugar de virar
+        lista vazia. Arquivo ausente ou em branco nao guarda processo nenhum e
+        segue como lista vazia para todo mundo.
 
         A checagem de TIPO existe porque tratar so "nao parseia" deixa passar o
         caso pior: um JSON valido do tipo errado. Medido com o arquivo contendo
@@ -336,11 +357,19 @@ class ProcessTracker:
         aparecia.
         """
         try:
-            dados = json.loads(self.store_path.read_text(encoding="utf-8"))
+            texto = self.store_path.read_text(encoding="utf-8")
+            dados = json.loads(texto) if texto.strip() else []
         except FileNotFoundError:
             return []
         except Exception as e:
             logger.error("Could not read processes store: %s", e)
+            if para_gravar:
+                transitorio = isinstance(e, OSError)
+                raise ArmazemIlegivel(
+                    f"processes store at {self.store_path} exists but could not be read ({e}); nothing was "
+                    "written. " + ("Try again." if transitorio else
+                                   "Fix the file or move it aside, then try again."),
+                    transitorio) from e
             return []
         if not isinstance(dados, list):
             logger.error(

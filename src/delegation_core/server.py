@@ -2642,8 +2642,22 @@ def process_create(name: str, description: str = "", steps: str = "",
     parent: id of a parent process. blocked_by: comma-separated ids it waits on.
     """
     step_list = separar(steps)
-    return json.dumps(_tracker.create(name=name, description=description, steps=step_list,
-                                      parent=parent, blocked_by=separar(blocked_by)))
+    try:
+        return json.dumps(_tracker.create(name=name, description=description, steps=step_list,
+                                          parent=parent, blocked_by=separar(blocked_by)))
+    except OSError as e:
+        return json.dumps(_erro_do_armazem_de_processos(e))
+
+
+def _erro_do_armazem_de_processos(e: OSError) -> dict:
+    """O processes.json nao pode ser lido ou trocado: nada foi gravado, e a resposta diz isso.
+
+    Sem isto a ferramenta devolvia um processo com id e `active` montado em cima de uma leitura que
+    falhou. So o conteudo que nao se le (JSON quebrado) nao adianta tentar de novo.
+    """
+    if getattr(e, "transitorio", True):
+        return erros.indisponivel(str(e))
+    return erros.falha(str(e))
 
 
 @mcp.tool()
@@ -2722,9 +2736,12 @@ def _atualizar_processo(process_id: str, note: str, step_done: int, status: str,
             "and status='paused' to stop work on it")
     if status not in {"", "active", "paused", "done", "cancelled"}:
         return erros.entrada_invalida(f"Invalid status '{status}'. Valid: active, paused, done, cancelled")
-    proc = _tracker.update(process_id=process_id, note=note, step_done=step_done, status=status,
-                           evidence=evidence,
-                           blocked_by=None if blocked_by is None else separar(blocked_by))
+    try:
+        proc = _tracker.update(process_id=process_id, note=note, step_done=step_done, status=status,
+                               evidence=evidence,
+                               blocked_by=None if blocked_by is None else separar(blocked_by))
+    except OSError as e:
+        return _erro_do_armazem_de_processos(e)
     if proc is None:
         return erros.nao_encontrado(f"Process not found: {process_id}")
     return proc
@@ -2741,7 +2758,10 @@ def process_claim(process_id: str, release: bool = False, force: bool = False) -
     """
     from .client_tracking import current_client_name
     dono = current_client_name()
-    r = _tracker.release(process_id, dono) if release else _tracker.claim(process_id, dono, force=force)
+    try:
+        r = _tracker.release(process_id, dono) if release else _tracker.claim(process_id, dono, force=force)
+    except OSError as e:
+        r = _erro_do_armazem_de_processos(e)
     return json.dumps(r)
 
 
