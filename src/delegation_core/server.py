@@ -1206,6 +1206,8 @@ async def run_maintenance(ctx: Context | None = None) -> str:
     Run vault maintenance synchronously. Classify inbox notes, merge near-duplicates,
     add wikilinks, write weekly summary, then heal low-quality notes.
     Use run_maintenance_bg for large inboxes.
+    Refused with `unavailable` (carrying the `job_id` and `status` of the job in the
+    way) while a maintenance job is running or queued: follow that one with task_status.
     """
     # Routed through the same worker-thread path as run_maintenance_bg (fresh
     # DelegationEngine + its own event loop) rather than awaited directly on the
@@ -1612,7 +1614,8 @@ def _familia_ocupada(e: jobs.FamiliaOcupada, ferramenta: str) -> dict:
     return erros.indisponivel(
         f"{ferramenta} did not run: {e}. Two runs of this task at the same time write "
         f"over each other, so this call was refused. Call task_status('{e.job_id}') for "
-        f"the one in progress, or use {ferramenta}_bg to queue behind it.",
+        f"the one in progress, or use {ferramenta}_bg, which queues behind it or joins it "
+        f"when the arguments are the same.",
         job_id=e.job_id, status=e.status, task=e.task)
 
 
@@ -1714,6 +1717,9 @@ async def ingest_folder(source_path: str, recursive: bool = True, force: bool = 
     Original files are NEVER moved or modified. Results are tagged folder='_external'.
     Re-running is safe, files are upserted, not duplicated.
     For large directories, prefer ingest_folder_bg().
+    Refused with `unavailable` and the `job_id` of the ingest_folder job in the way
+    while one is running or queued; ingest_folder_bg queues behind it, or joins it
+    when the arguments are the same.
 
     force: re-index even if file mtime and size are unchanged (default False).
     exclude: glob patterns to leave out, matched against the path relative to
@@ -1754,6 +1760,9 @@ async def ingest_configured(name: str = "", force: bool = False, ctx: Context | 
     Configure `ingest_sources` and `ingest_exclude_patterns` in config.json first.
     This is the declarative route: the configured path, recursion setting and
     source-specific exclusions are used as recorded, rather than supplied again.
+    Refused with `unavailable` and the `job_id` of the ingest_configured job in the
+    way while one is running or queued; ingest_configured_bg queues behind it, or
+    joins it when the arguments are the same.
     """
     loop = asyncio.get_running_loop()
     try:
@@ -2747,6 +2756,9 @@ def process_update(process_id: str, note: str = "", step_done: int = -1, status:
     blocked_by: comma-separated ids; an empty string clears the blockers.
     The receipt has status, step and note counts, and a warning when step_done
     is out of range. For the whole process use process_get, or process_update_full.
+    process_id: the full id, or a prefix only one process has. A prefix several
+    processes share returns `invalid_input` with `candidates` and changes nothing
+    (the same in process_get and process_claim); an empty id is `not_found`.
     """
     proc = _atualizar_processo(process_id, note, step_done, status, evidence, blocked_by)
     return json.dumps(proc if "error" in proc else recibo_processo(proc, step_done))
@@ -2806,6 +2818,8 @@ def process_claim(process_id: str, release: bool = False, force: bool = False) -
     across clients). Refused when another client holds a fresh claim or a
     blocker is not done; a claim idle for 24h can be taken. release=True gives
     it back. Claim before starting work on a shared process.
+    process_id may be a prefix only one process has; a prefix several share
+    returns `invalid_input` with `candidates` and claims nothing.
     """
     from .client_tracking import current_client_name
     dono = current_client_name()
@@ -2835,6 +2849,8 @@ def process_get(process_id: str, last_notes: int = 0) -> str:
     last_notes > 0 keeps only the newest N notes and N evidence items, and adds
     notes_total / evidence_total: enough to resume work without reading a
     month of notes. 0 (the default) returns everything.
+    process_id may be a prefix only one process has; a prefix several share
+    returns `invalid_input` with `candidates`.
     """
     try:
         proc = _tracker.get(process_id)
@@ -3232,6 +3248,10 @@ async def filter_output(command: str, output: str, exit_code: int = 0) -> str:
     (62 tools: terraform, helm, make, uv, brew, ps, df, systemctl...). If lines
     are cut, the original is saved and the result ends with a recall hint;
     get it back with recall_output. No matching filter returns the output as is.
+    exit_code: the command's real exit code. With a non-zero code the git, gh, ruff
+    and TOML-declared filters (make, terraform...) return the command's own text
+    instead of a ready-made "ok" (kept: `git diff` exiting 1 with a diff printed,
+    and `gh pr checks` with its table).
     """
     pronta, m = await asyncio.to_thread(_filtrar_saida, command, output, exit_code)
     if pronta is not None:
