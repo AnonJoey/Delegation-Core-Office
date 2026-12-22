@@ -33,12 +33,15 @@ Quem avisa e quem liga isto ao sistema recebe os eventos.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+logger = logging.getLogger("alertas")
 
 SEVERIDADES = ("info", "aviso", "critico")
 
@@ -85,13 +88,22 @@ class MotorDeAlertas:
         Regra que levanta excecao vira um alerta dela mesma (`regra_quebrada`),
         em vez de derrubar a avaliacao das outras: uma regra quebrada e um
         problema real, e calado seria o pior jeito de tratar.
+
+        Os alertas que a regra quebrada ja tinha ficam como estavam. Ela nao
+        respondeu, entao nao disse que o problema passou: antes, o alerta
+        aberto dela saia como "resolvido" com o disco ainda cheio, e abria de
+        novo, do zero, quando a regra voltava.
         """
         agora = time.time() if agora is None else agora
         vistos: dict[str, Disparo] = {}
+        quebradas: set[str] = set()
         for r in self.regras.values():
             try:
                 disparos = r.avaliar(contexto) or []
             except Exception as e:  # noqa: BLE001
+                logger.warning("a regra %s quebrou (%s: %s); os alertas dela ficam como estavam",
+                               r.nome, type(e).__name__, e)
+                quebradas.add(r.nome)
                 disparos = [Disparo(f"regra:{r.nome}", f"a regra {r.nome} quebrou: {type(e).__name__}: {e}")]
                 r = Regra("regra_quebrada", r.avaliar, "aviso", 0.0)
             for d in disparos:
@@ -110,7 +122,7 @@ class MotorDeAlertas:
                     a["estado"] = "disparando"
                     a["disparou_em"] = agora
                     eventos.append({"tipo": "aberto", "em": agora, **_publico(a)})
-            for chave in [c for c in alertas if c not in vistos]:
+            for chave in [c for c in alertas if c not in vistos and alertas[c].get("regra") not in quebradas]:
                 a = alertas.pop(chave)
                 if a["estado"] == "disparando":
                     eventos.append({"tipo": "resolvido", "em": agora, "durou_s": round(agora - a["disparou_em"]),
