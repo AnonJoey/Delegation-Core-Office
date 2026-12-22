@@ -209,3 +209,10 @@ class LocalTaskWorker:
             # failure. The submitter reads the reason off the record.
             self._finish(task["id"], error=f"{type(e).__name__}: {e}")
             logger.warning("local task %s failed: %s", task["id"], e)
+        except BaseException as e:
+            # asyncio.CancelledError and SystemExit are not Exception: until 2026-12-22 they left
+            # here with the task still `running`. They are not ours to swallow, so the task
+            # reaches its terminal state first and the same exception goes on up.
+            self._finish(task["id"], error=f"{type(e).__name__}: {e}")
+            logger.warning("local task %s interrupted by %s", task["id"], type(e).__name__)
+            raise
