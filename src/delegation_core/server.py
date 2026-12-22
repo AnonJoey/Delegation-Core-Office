@@ -1591,6 +1591,11 @@ async def _bg_maintenance_wrapper() -> dict:
 
 
 
+def _manutencao_em_fundo() -> dict:
+    """O trabalho do `run_maintenance_bg`: cria a corrotina dentro da thread do job, em laco proprio."""
+    return asyncio.run(_bg_maintenance_wrapper())
+
+
 def _estado_job(job_id: str) -> str:
     """running ou queued: um job exclusivo com outro da familia em curso espera a vez."""
     j = jobs.get(job_id)
@@ -1614,7 +1619,11 @@ def _familia_ocupada(e: jobs.FamiliaOcupada, ferramenta: str) -> dict:
 @mcp.tool()
 def run_maintenance_bg() -> str:
     """Start vault maintenance (inbox + heal pass) in the background. Returns a job_id immediately."""
-    job_id = jobs.submit("run_maintenance", asyncio.run, _bg_maintenance_wrapper())
+    # A funcao, e nao `asyncio.run` com a corrotina ja criada: a chave de argumentos do `submit`
+    # levava o `str` da corrotina, com o endereco dela, e dois pedidos iguais nunca se juntavam
+    # (a manutencao rodava de novo depois da primeira). Assim o pedido absorvido tambem nao deixa
+    # corrotina sem `await`.
+    job_id = jobs.submit("run_maintenance", _manutencao_em_fundo)
     return json.dumps({"job_id": job_id, "status": _estado_job(job_id),
                        "message": "Maintenance + heal pass started. Call task_status(job_id) to check progress."})
 

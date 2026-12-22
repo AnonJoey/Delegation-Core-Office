@@ -110,7 +110,10 @@ def test_sincrona_recusa_com_job_da_familia_rodando(boneco, familia):
     assert jobs.get(bg["job_id"])["status"] == "done"
 
 
-@pytest.mark.parametrize("familia", sorted(CASOS))
+# Sem `run_maintenance`: ela nao tem argumentos, entao todo pedido e o mesmo pedido e se junta a
+# chamada sincrona (test_run_maintenance_bg_junta_pedidos.py). Ate 22/12/2026 este caso passava
+# porque a chave do `run_maintenance_bg` levava o endereco da corrotina e nunca era igual a outra.
+@pytest.mark.parametrize("familia", sorted(f for f in CASOS if f != "run_maintenance"))
 def test_job_pedido_durante_a_sincrona_espera_a_vez(boneco, familia):
     em_bg, sincrona, um, dois = CASOS[familia]
     boneco.segurar = {um}
