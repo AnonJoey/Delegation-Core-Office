@@ -7,6 +7,12 @@ prioridade como error/security/todo), corta contexto a `max_context_lines` em
 volta de cada `+`/`-`, e acrescenta o resumo `[N files changed, +A -D lines,
 H hunks omitted]`. Se sobrar menos de 80% das linhas, o original vai para a
 guarda CCR e o resultado termina com `Retrieve full diff: hash=<chave>`.
+
+Desvio declarado: no Headroom o arquivo cortado por `max_files` some sem aviso, o resumo conta so os
+que ficaram ("[20 files changed, ...]" num diff de 54) e, se a saida passa de 80% das linhas, nao ha
+nem a dica de recuperacao. Aqui, quando ha arquivo cortado: o resumo conta todos os arquivos e todas
+as linhas e ganha ", K files omitted"; cada cortado sai numa linha `[omitted file: <nome>, +A -D lines]`;
+e o original vai sempre para a guarda CCR, com a dica. Diff com ate `max_files` arquivos fica igual.
 """
 
 from __future__ import annotations
@@ -147,6 +153,15 @@ def parse_diff(linhas: list[str]):
     return antes, arquivos
 
 
+def _nome(f: _Arquivo) -> str:
+    """O caminho do arquivo (o lado novo), tirado do cabecalho `diff --git a/x b/x`."""
+    for r in _CAB:
+        m = r.match(f.header)
+        if m:
+            return m.group(m.lastindex)
+    return f.header
+
+
 def _pontuar(arquivos: list[_Arquivo], contexto: str) -> None:
     ctx = contexto.lower()
     palavras = ctx.split()
@@ -223,8 +238,10 @@ class DiffCompressor:
         if not arquivos:
             return DiffCompressionResult(content, total, total)
         _pontuar(arquivos, context)
+        omitidos: list[_Arquivo] = []
         if len(arquivos) > cfg.max_files:
-            arquivos = sorted(arquivos, key=lambda f: -f.mudancas())[:cfg.max_files]
+            ordenados = sorted(arquivos, key=lambda f: -f.mudancas())
+            arquivos, omitidos = ordenados[:cfg.max_files], ordenados[cfg.max_files:]
         adicoes = delecoes = mantidos = removidos = 0
         saida_arquivos = []
         for f in arquivos:
@@ -255,16 +272,24 @@ class DiffCompressor:
             for h in f.hunks:
                 out.append(h.header)
                 out.extend(h.lines)
-        n_arquivos = len(saida_arquivos)
+        # Desvio declarado (cabecalho): os arquivos cortados contam no total e saem listados.
+        contagem = [(_nome(f), sum(h.additions for h in f.hunks), sum(h.deletions for h in f.hunks))
+                    for f in omitidos]
+        adicoes += sum(a for _, a, _ in contagem)
+        delecoes += sum(d for _, _, d in contagem)
+        n_arquivos = len(saida_arquivos) + len(omitidos)
         if removidos > 0 or n_arquivos > 0:
             partes = [f"{n_arquivos} files changed", f"+{adicoes} -{delecoes} lines"]
             if removidos > 0:
                 partes.append(f"{removidos} hunks omitted")
+            if omitidos:
+                partes.append(f"{len(omitidos)} files omitted")
             out.append(f"[{', '.join(partes)}]")
+            out.extend(f"[omitted file: {nome}, +{a} -{d} lines]" for nome, a, d in contagem)
         comprimido = "\n".join(out)
         n_comprimido = len(comprimido.split("\n"))
         chave = None
-        if cfg.enable_ccr and n_comprimido < total * cfg.min_compression_ratio_for_ccr:
+        if cfg.enable_ccr and (omitidos or n_comprimido < total * cfg.min_compression_ratio_for_ccr):
             chave = hashlib.md5(content.encode("utf-8")).hexdigest()[:24]
             comprimido += f"\n[{total} lines compressed to {n_comprimido}. Retrieve full diff: hash={chave}]"
             if store is not None:
