@@ -1217,7 +1217,14 @@ async def run_maintenance(ctx: Context | None = None) -> str:
     # multi-file inbox pass would otherwise stall it until the whole cycle
     # finished. This keeps run_maintenance()'s own contract (blocks until the
     # full result is ready) while freeing the loop for everything else.
-    results = await _progresso.com_progresso(ctx, asyncio.to_thread(asyncio.run, _bg_maintenance_wrapper()), 'run_maintenance')
+    # O lambda, e nao a corrotina ja criada: se a familia estiver ocupada, nada e
+    # criado e nao sobra corrotina sem `await`.
+    try:
+        results = await _progresso.com_progresso(ctx, asyncio.to_thread(
+            jobs.rodar_exclusivo, "run_maintenance", lambda: asyncio.run(_bg_maintenance_wrapper())),
+            'run_maintenance')
+    except jobs.FamiliaOcupada as e:
+        return json.dumps(_familia_ocupada(e, "run_maintenance"))
     return json.dumps(results)
 
 
@@ -1589,6 +1596,21 @@ def _estado_job(job_id: str) -> str:
     j = jobs.get(job_id)
     return j["status"] if j else "running"
 
+
+def _familia_ocupada(e: jobs.FamiliaOcupada, ferramenta: str) -> dict:
+    """A recusa da ferramenta sincrona quando a familia dela ja tem job em curso.
+
+    Leva `job_id` e `status` do job que esta no caminho, os mesmos campos que as
+    `_bg` devolvem, para quem chamou acompanhar aquele em vez de tentar de novo
+    as cegas.
+    """
+    return erros.indisponivel(
+        f"{ferramenta} did not run: {e}. Two runs of this task at the same time write "
+        f"over each other, so this call was refused. Call task_status('{e.job_id}') for "
+        f"the one in progress, or use {ferramenta}_bg to queue behind it.",
+        job_id=e.job_id, status=e.status, task=e.task)
+
+
 @mcp.tool()
 def run_maintenance_bg() -> str:
     """Start vault maintenance (inbox + heal pass) in the background. Returns a job_id immediately."""
@@ -1693,8 +1715,14 @@ async def ingest_folder(source_path: str, recursive: bool = True, force: bool = 
     nothing. The count comes back as `excluded`.
     """
     loop = asyncio.get_running_loop()
-    result = await _progresso.com_progresso(ctx, loop.run_in_executor(
-        None, lambda: _ingest.ingest(source_path, recursive=recursive, force=force, exclude=exclude)), 'ingest_folder')
+    # Os argumentos na mesma ordem do ingest_folder_bg: a chave que junta pedidos
+    # iguais e feita deles.
+    try:
+        result = await _progresso.com_progresso(ctx, loop.run_in_executor(
+            None, lambda: jobs.rodar_exclusivo("ingest_folder", _ingest.ingest, source_path, recursive, force,
+                                               exclude)), 'ingest_folder')
+    except jobs.FamiliaOcupada as e:
+        return json.dumps(_familia_ocupada(e, "ingest_folder"))
     return json.dumps(result)
 
 
@@ -1719,7 +1747,12 @@ async def ingest_configured(name: str = "", force: bool = False, ctx: Context | 
     source-specific exclusions are used as recorded, rather than supplied again.
     """
     loop = asyncio.get_running_loop()
-    result = await _progresso.com_progresso(ctx, loop.run_in_executor(None, lambda: _ingest.ingest_configured(name, force)), 'ingest_configured')
+    try:
+        result = await _progresso.com_progresso(ctx, loop.run_in_executor(
+            None, lambda: jobs.rodar_exclusivo("ingest_configured", _ingest.ingest_configured, name, force)),
+            'ingest_configured')
+    except jobs.FamiliaOcupada as e:
+        return json.dumps(_familia_ocupada(e, "ingest_configured"))
     return json.dumps(result)
 
 

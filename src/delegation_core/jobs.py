@@ -345,6 +345,84 @@ def submit(task_name: str, fn, *args, **kwargs) -> str:
     return job_id
 
 
+class FamiliaOcupada(RuntimeError):
+    """Ja ha um job da mesma familia exclusiva rodando ou na fila.
+
+    `job_id`, `task` e `status` sao os do job que esta no caminho, para quem
+    recusa poder dizer qual consultar.
+    """
+
+    def __init__(self, job_id: str, task: str, status: str):
+        super().__init__(f"{_familia(task)} is already {status} as job {job_id}")
+        self.job_id = job_id
+        self.task = task
+        self.status = status
+
+
+def rodar_exclusivo(task_name: str, fn, *args, **kwargs):
+    """Roda fn(*args, **kwargs) NESTA thread, como job da familia. Devolve o resultado.
+
+    E o `submit` de quem precisa da resposta na mesma chamada: as ferramentas
+    sincronas `run_maintenance`, `ingest_folder` e `ingest_configured`. Elas
+    chamavam o trabalho direto, por fora do registro, e rodavam junto com o
+    `_bg` da mesma familia (o gancho de inicio de sessao dispara um
+    `run_maintenance_bg` quando o `_inbox` muda): 3 arquivos viraram 6 notas e
+    3 erros na prova de 19/12/2026.
+
+    Com um job da familia rodando ou na fila, levanta `FamiliaOcupada` sem
+    chamar `fn`: a chamada sincrona tem o prazo do cliente em cima e nao pode
+    esperar a vez como o `submit` espera. Sem nenhum, registra a chamada como
+    job `running` e segura a trava da familia, entao um `submit` que chegue no
+    meio entra em `queued` (ou se junta, se os argumentos forem os mesmos) em
+    vez de comecar junto.
+
+    Chame de dentro da thread que faz o trabalho, e nao em volta de um `await`:
+    um `await` cancelado solta quem espera e deixa a thread trabalhando, e a
+    familia ficaria livre com o trabalho ainda em curso.
+
+    Tarefa fora de `TAREFAS_EXCLUSIVAS` roda direto, sem registro.
+    """
+    familia = _familia(task_name)
+    if familia not in TAREFAS_EXCLUSIVAS:
+        return fn(*args, **kwargs)
+    job_id = uuid.uuid4().hex[:8]
+    with _lock:
+        for jid, j in _jobs.items():
+            if j["status"] in ("running", "queued") and _familia(j["task"]) == familia:
+                raise FamiliaOcupada(jid, j["task"], j["status"])
+        trava = _TRAVAS_FAMILIA.setdefault(familia, threading.Lock())
+        # Dentro do `_lock`: sem job da familia em curso, quem ainda segura a
+        # trava e so um `_worker` que ja gravou o estado final e vai solta-la na
+        # linha seguinte, sem precisar do `_lock`. A espera e de um instante, e
+        # nenhum `submit` consegue registrar um job entre a conferencia e a trava.
+        trava.acquire()
+        _jobs[job_id] = {
+            "job_id": job_id,
+            "task": task_name,
+            "args_key": _chave_args(args, kwargs),
+            "status": "running",
+            "started": datetime.now().isoformat(),
+            "finished": None,
+            "result": None,
+            "error": None,
+        }
+    try:
+        result = fn(*args, **kwargs)
+        update = {"status": "done", "result": result}
+        return result
+    except BaseException as e:  # noqa: BLE001 - fecha o estado e deixa subir
+        erro = str(e)
+        if not isinstance(e, Exception):
+            erro = f"{type(e).__name__}: {erro}" if erro else type(e).__name__
+        update = {"status": "error", "error": erro}
+        raise
+    finally:
+        update["finished"] = datetime.now().isoformat()
+        with _lock:
+            _jobs[job_id].update(update)
+        trava.release()
+
+
 def get(job_id: str) -> dict | None:
     """Return a snapshot of a job dict, or None if not found."""
     with _lock:
