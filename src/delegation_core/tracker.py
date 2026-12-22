@@ -35,28 +35,51 @@ class ArmazemIlegivel(OSError):
         self.transitorio = transitorio
 
 
+class IdAmbiguo(ValueError):
+    """Um pedaco de id que casa com mais de um processo. Ninguem e escolhido e nada e alterado.
+
+    `candidatos` traz id, nome e status de cada um (ate 10), para a resposta dizer quais.
+    """
+
+    def __init__(self, process_id: str, achados: list):
+        super().__init__(f"'{process_id}' matches {len(achados)} processes; pass the full id")
+        self.candidatos = [{"id": p.get("id"), "name": p.get("name"), "status": p.get("status")}
+                           for p in achados[:10]]
+
+
 def _find_process(processes: list, process_id: str) -> dict | None:
-    """Find a process by exact ID, falling back to a prefix match.
+    """Find a process by exact ID, falling back to a prefix match that only one process has.
 
     An exact match always wins. The fallback is prefix-only: IDs are minted as
     "proc_" + a random hex tail, so callers naturally abbreviate from the front
     (e.g. "proc_a1b2"). A suffix match added nothing a prefix match couldn't do
-    and actively caused collisions — every "proc_*" id ends in hex, so a bare
+    and actively caused collisions: every "proc_*" id ends in hex, so a bare
     hex fragment could match unrelated processes. v5.1 patch: dropped the
     endswith() arm that the 2026-06-11 fix had removed and v5 reintroduced.
+
+    An empty id finds nothing: every id starts with "", and until 22/12/2026 the
+    first process of the file was the one returned. A prefix that several
+    processes share raises `IdAmbiguo` with the candidates instead of using the
+    first one, which let `update("proc_", status="cancelled")` cancel a process
+    nobody named. Same rule as an ambiguous note name in `read_note`.
     """
+    if not process_id:
+        return None
     for p in processes:
         if p["id"] == process_id:
             return p
     matches = [p for p in processes if p["id"].startswith(process_id)]
     if len(matches) > 1:
-        logger.warning(
-            "Ambiguous process id '%s' matches %d processes: %s — using %s",
-            process_id, len(matches),
-            ", ".join(p["id"] for p in matches),
-            matches[0]["id"],
-        )
+        raise IdAmbiguo(process_id, matches)
     return matches[0] if matches else None
+
+
+def _achar_sem_levantar(processes: list, process_id: str) -> dict | None:
+    """`_find_process` para referencia ja GRAVADA (um `blocked_by` antigo): ambigua conta como nao achada."""
+    try:
+        return _find_process(processes, process_id)
+    except IdAmbiguo:
+        return None
 
 
 def recibo(proc: dict, step_done: int = -1) -> dict:
@@ -237,7 +260,7 @@ class ProcessTracker:
                     return {"error": f"already claimed by {dono}", "owner": dono, "claimed_at": proc.get("claimed_at")}
                 proc["notes"].append({"text": f"claim taken from {dono} (stale) by {owner}", "timestamp": _now()})
             abertos = [b for b in proc.get("blocked_by", [])
-                       if (_find_process(processes, b) or {}).get("status") != "done"]
+                       if (_achar_sem_levantar(processes, b) or {}).get("status") != "done"]
             if abertos and not force:
                 return {"error": "blocked", "blocked_by": abertos}
             proc["owner"] = owner

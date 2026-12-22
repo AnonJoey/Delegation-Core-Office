@@ -5,7 +5,7 @@ so no monkeypatching of global config state is needed here.
 
 import pytest
 
-from delegation_core.tracker import ProcessTracker, _find_process
+from delegation_core.tracker import IdAmbiguo, ProcessTracker, _find_process
 
 
 @pytest.fixture
@@ -142,18 +142,19 @@ def test_summary_caps_active_list_at_five(tracker):
     assert len(summary["active"]) == 5
 
 
-def test_find_process_ambiguous_prefix_uses_first_match_and_logs_warning(caplog):
+def test_find_process_ambiguous_prefix_raises_with_candidates():
     """Two ids sharing a prefix (possible since ids are only 6 hex chars) must
-    resolve deterministically (first match) rather than raise or pick randomly,
-    per the documented fallback behavior in _find_process's docstring."""
+    not resolve to either one: until 22/12/2026 the first match was used (with a
+    log warning), so an update through an ambiguous prefix changed a process
+    nobody named. Now it raises with the candidates, per _find_process's docstring."""
     processes = [
         {"id": "proc_aaaa11", "name": "first"},
         {"id": "proc_aaaa22", "name": "second"},
     ]
-    with caplog.at_level("WARNING"):
-        result = _find_process(processes, "proc_aaaa")
-    assert result["name"] == "first"
-    assert "Ambiguous" in caplog.text
+    with pytest.raises(IdAmbiguo) as e:
+        _find_process(processes, "proc_aaaa")
+    assert [c["id"] for c in e.value.candidatos] == ["proc_aaaa11", "proc_aaaa22"]
+    assert "proc_aaaa" in str(e.value)
 
 
 def test_find_process_no_match_returns_none():

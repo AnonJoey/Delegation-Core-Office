@@ -139,7 +139,7 @@ from .localworker import LocalTaskWorker
 from .organizer import heal as _heal_notes
 from .organizer import relink_folder as _relink_folder
 from .organizer import run as _run_maintenance
-from .tracker import VALID_STATUSES as _STATUS_DE_PROCESSO, ProcessTracker, recibo as recibo_processo
+from .tracker import VALID_STATUSES as _STATUS_DE_PROCESSO, IdAmbiguo, ProcessTracker, recibo as recibo_processo
 from fastmcp import Context
 from . import progresso as _progresso
 from .vault import VaultManager, resolve_vault_folder
@@ -2645,8 +2645,15 @@ def process_create(name: str, description: str = "", steps: str = "",
     try:
         return json.dumps(_tracker.create(name=name, description=description, steps=step_list,
                                           parent=parent, blocked_by=separar(blocked_by)))
+    except IdAmbiguo as e:
+        return json.dumps(_erro_de_id_ambiguo(e))
     except OSError as e:
         return json.dumps(_erro_do_armazem_de_processos(e))
+
+
+def _erro_de_id_ambiguo(e: IdAmbiguo) -> dict:
+    """Pedaco de id que casa com mais de um processo: nada foi alterado, e a resposta diz quais sao."""
+    return erros.entrada_invalida(str(e), candidates=e.candidatos)
 
 
 def _erro_do_armazem_de_processos(e: OSError) -> dict:
@@ -2740,6 +2747,8 @@ def _atualizar_processo(process_id: str, note: str, step_done: int, status: str,
         proc = _tracker.update(process_id=process_id, note=note, step_done=step_done, status=status,
                                evidence=evidence,
                                blocked_by=None if blocked_by is None else separar(blocked_by))
+    except IdAmbiguo as e:
+        return _erro_de_id_ambiguo(e)
     except OSError as e:
         return _erro_do_armazem_de_processos(e)
     if proc is None:
@@ -2760,6 +2769,8 @@ def process_claim(process_id: str, release: bool = False, force: bool = False) -
     dono = current_client_name()
     try:
         r = _tracker.release(process_id, dono) if release else _tracker.claim(process_id, dono, force=force)
+    except IdAmbiguo as e:
+        r = _erro_de_id_ambiguo(e)
     except OSError as e:
         r = _erro_do_armazem_de_processos(e)
     return json.dumps(r)
@@ -2783,7 +2794,10 @@ def process_get(process_id: str, last_notes: int = 0) -> str:
     notes_total / evidence_total: enough to resume work without reading a
     month of notes. 0 (the default) returns everything.
     """
-    proc = _tracker.get(process_id)
+    try:
+        proc = _tracker.get(process_id)
+    except IdAmbiguo as e:
+        return json.dumps(_erro_de_id_ambiguo(e))
     if proc is None:
         return json.dumps(erros.nao_encontrado(f"Process not found: {process_id}"))
     if last_notes > 0:
