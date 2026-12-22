@@ -407,7 +407,7 @@ def test_forget_de_subpasta_com_separador_do_windows_tira_os_carimbos_de_dentro(
     gravado = {}
     monkeypatch.setattr(ingest, "arquivo_travado", lambda caminho: contextlib.nullcontext())
     monkeypatch.setattr(ingest.os, "sep", "\\")
-    monkeypatch.setattr(ingest, "_load_registry", lambda: registro)
+    monkeypatch.setattr(ingest, "_load_registry", lambda para_gravar=False: registro)
     monkeypatch.setattr(ingest, "_atomic_write_registry", lambda r: gravado.update(r))
     assert ingest._remove_file_entries({"C:\\v\\fonte\\sub"}) == 2
     assert list(gravado["C:\\v\\fonte"]["files"]) == ["C:\\v\\fonte\\subir.md"]
