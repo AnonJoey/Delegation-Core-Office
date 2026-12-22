@@ -1929,7 +1929,7 @@ async def graph_build(path: str, name: str = "", force: bool = False,
         # tool's own "block until built" contract while freeing the loop.
         result = await _progresso.com_progresso(ctx, asyncio.to_thread(
             asyncio.run,
-            graphbridge.build_graph(_vault.cfg, _vault, path, name=name or None, force=force),
+            graphbridge.build_graph(_vault.cfg, _vault, path, name=name or None, force=force, exclude=exclude),
         ), 'graph_build')
     except ModuleNotFoundError as e:
         return json.dumps(erros.dependencia_ausente(f"code-graph pipeline not installed: {e}. "
