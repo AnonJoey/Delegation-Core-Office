@@ -121,6 +121,14 @@ def test_html_paragrafo_dentro_de_item_e_de_celula_sai_uma_vez(tmp_path: Path):
     assert res.count("Celula") == 1 and "| Celula |" in res
 
 
+def test_html_aninhado_demais_sai_como_texto_e_nao_quebra(tmp_path: Path):
+    # O percurso da arvore e recursivo. Com 3000 <div> um dentro do outro ele estourava a pilha
+    # (RecursionError) e a conversao falhava; a versao antiga, de lista fixa de tags, convertia.
+    fundo = "<div>" * 3000 + "<p>texto no fundo</p><table><tr><td>celula</td></tr></table>" + "</div>" * 3000
+    res = _html(tmp_path, "<h1>Topo</h1>" + fundo)
+    assert "Topo" in res and "texto no fundo" in res and "celula" in res
+
+
 def test_convert_code_block(tmp_path: Path):
     json_file = tmp_path / "config.json"
     json_file.write_text('{"key": "value"}', encoding="utf-8")

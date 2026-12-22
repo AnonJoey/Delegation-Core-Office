@@ -215,7 +215,14 @@ class MarkItDown:
         # Percorre a arvore na ordem do documento. A versao anterior pegava uma lista fixa de tags
         # (`find_all`): tabela e texto solto em <div> sumiam, <h4> tambem, e item de lista aninhada ou
         # com <p> dentro saia duas vezes.
-        self._html_blocos(soup, lines)
+        inicio = len(lines)
+        try:
+            self._html_blocos(soup, lines)
+        except RecursionError:
+            # Aninhamento fundo demais para o percurso recursivo (centenas de niveis): sai o texto
+            # corrido do corpo, sem estrutura, em vez de a conversao falhar.
+            del lines[inicio:]
+            lines.append((soup.body or soup).get_text(separator="\n", strip=True))
         return "\n".join(lines)
 
     # Tags de linha: o texto delas entra no paragrafo em volta. Tag que nao esta aqui nem tem ramo
