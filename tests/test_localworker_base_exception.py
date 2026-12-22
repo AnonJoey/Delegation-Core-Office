@@ -6,8 +6,10 @@ sao `Exception`: saiam do `_run_one` sem fechar nada, a tarefa ficava `running`
 e o proximo inicio do worker a devolvia para a fila, para a mesma falha (e o
 que o proprio comentario do `except Exception` diz querer evitar).
 
-Agora a tarefa chega a um estado final antes de a excecao seguir. O worker nao
-engole: a mesma classe de excecao continua subindo.
+Agora a tarefa chega a um estado final antes de a excecao seguir. O `_run_one`
+nao engole: a mesma classe de excecao continua subindo ate o laco da thread
+(`_run`), que registra e segue para a proxima tarefa
+(test_localworker_thread_segue.py).
 
 Sem thread e sem espera: `_run_one` e chamado direto, com um laco de eventos
 do proprio teste.

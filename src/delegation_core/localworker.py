@@ -114,7 +114,15 @@ class LocalTaskWorker:
                     self._stop.wait(self._poll)
                     continue
                 self._idle_since = None
-                self._run_one(loop, task)
+                try:
+                    self._run_one(loop, task)
+                except KeyboardInterrupt:
+                    raise
+                except BaseException as e:  # noqa: BLE001 - the line must outlive one task
+                    # _run_one already closed the task as an error before letting SystemExit or
+                    # CancelledError up. Until 2026-12-22 it went on through the finally below and
+                    # ended this thread: the next task stayed queued until somebody called start().
+                    logger.warning("local worker goes on after %s in task %s", type(e).__name__, task["id"])
                 # Start the idle clock from when the line went quiet, not from
                 # the last claim attempt — otherwise polling keeps resetting it
                 # and the model never unloads.
