@@ -185,6 +185,7 @@ class Agenda:
                 e.update(antes)
                 raise
         t0 = time.monotonic()
+        subindo: BaseException | None = None
         try:
             resultado = executor(dict(tarefa.argumentos))
             erro = None
@@ -192,6 +193,14 @@ class Agenda:
             resultado = None
             erro = f"{type(ex).__name__}: {ex}"
             detalhe = traceback.format_exc(limit=3)
+        except BaseException as ex:
+            # SystemExit, KeyboardInterrupt, CancelledError: a agenda nao engole, mas fecha o estado
+            # antes de deixar subir. Ate 22/12/2026 a excecao saia daqui sem passar pelo fechamento:
+            # "rodando" ficava gravado e `devidas` pulava a tarefa ate o daemon reiniciar.
+            resultado = None
+            erro = f"{type(ex).__name__}: {ex}"
+            detalhe = traceback.format_exc(limit=3)
+            subindo = ex
         dur = round(time.monotonic() - t0, 2)
         with self._trava:
             e = self._estado.setdefault(tarefa.nome, {})
@@ -210,7 +219,16 @@ class Agenda:
                 e["falhas_seguidas"] = int(e.get("falhas_seguidas", 0)) + 1
                 e["ultimo_erro"] = erro
                 e["ultimo_detalhe"] = detalhe
-            self._gravar()
+            try:
+                self._gravar()
+            except Exception as ex:
+                if subindo is None:
+                    raise
+                # A gravacao que falha nao troca a excecao que esta subindo. Na memoria o estado
+                # ja fechou, e a proxima gravacao leva tudo para o disco.
+                subindo.add_note(f"agenda: estado de '{tarefa.nome}' nao gravado ({type(ex).__name__}: {ex})")
+            if subindo is not None:
+                raise subindo
             return dict(e)
 
     def destravar_orfas(self) -> list[str]:
