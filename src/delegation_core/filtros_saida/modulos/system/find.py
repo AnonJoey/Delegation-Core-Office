@@ -142,5 +142,6 @@ def rodar(args: list[str], amb: Ambiente, comando: str = "find") -> int:
             clean_args.append(args[i])
             i += 1
     max_res, explicit = parse_max_args(args)
-    filtro_fn = lambda out, code: filter_find_output(out, max_results=max_res, max_explicit=explicit)
+    # O `run_filtered` chama o filtro com um argumento so (o texto); o codigo de saida fica com o runner.
+    filtro_fn = lambda out: filter_find_output(out, max_results=max_res, max_explicit=explicit)
     return run_filtered(amb, [cmd_bin, *clean_args], comando, filtro_fn, stdout_only=True)
