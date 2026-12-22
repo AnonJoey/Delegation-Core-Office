@@ -461,14 +461,26 @@ def main():
     # Backstop reindex: new/updated notes (e.g. session transcripts) may not be
     # in ChromaDB yet if the writing surface's own reindex trigger didn't fire.
     reindex_triggered = False
-    if new_notes and (now - last_reindex) > REINDEX_COOLDOWN:
-        reindex_triggered = _trigger_reindex()
-        if reindex_triggered:
-            state["last_reindex_trigger"] = now
+    reindex_em_espera = False
+    if new_notes:
+        if (now - last_reindex) > REINDEX_COOLDOWN:
+            reindex_triggered = _trigger_reindex()
+            if reindex_triggered:
+                state["last_reindex_trigger"] = now
+        else:
+            reindex_em_espera = True
 
     atencao = _atencao(state, now)
-    state["inbox_marca"] = inbox_marca
-    state["last_check"] = now
+    # A marca e o `last_check` dizem "isto ja foi visto", e ate 22/12/2026 eram gravados em toda
+    # sessao, inclusive quando o disparo tinha sido pulado pela espera. O arquivo que chegou ao
+    # inbox e foi visto dentro da espera ficava com a marca gravada e a manutencao nao disparava
+    # mais para ele; a nota nova vista dentro da espera do reindex deixava de ser nova. A marca
+    # so e gravada quando a manutencao saiu de verdade (ou nao ha o que processar: inbox vazio);
+    # o `last_check` fica onde estava enquanto ha nota nova esperando a vez do reindex.
+    if maintenance_triggered or not inbox_count:
+        state["inbox_marca"] = inbox_marca
+    if not reindex_em_espera:
+        state["last_check"] = now
     try:
         STATE_PATH.write_text(json.dumps(state), encoding="utf-8")
     except Exception:
