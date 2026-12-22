@@ -54,6 +54,61 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **A process id that is empty, or a prefix that matches more than one process, no longer changes the first process
+  (`process_get`, `process_update`, `process_update_full`, `process_claim`).** An ambiguous prefix now returns
+  `invalid_input` with `candidates` and nothing is changed (before, the first match won). An empty id no longer
+  matches the first process: it comes back as not found and nothing is changed.
+- **A `processes.json` that exists and cannot be read is no longer overwritten.** `process_create`, `process_update`,
+  `process_update_full` and `process_claim` (and the release of a claim) answer an error and nothing is written
+  (before, the next `process_create` wrote a list with a single process over it); `process_get` and `process_list`
+  behave as before. A write that fails is no longer reported as success. A file that parses as JSON but is not a
+  list still counts as empty and is replaced by the next write, as before.
+- **`delegation-core process ...` and the dashboard show the process tracker's error.** In the CLI the error is one
+  line on stderr with exit code 1 (before, a traceback). In the dashboard, 400 with candidates, 503 or 500 depending
+  on the case (before, a generic 500).
+- **`run_maintenance`, `ingest_folder` and `ingest_configured` (the synchronous tools) refuse when a job of the same
+  family is already running or queued.** They answer `unavailable` with the `job_id` of the job in the way. The `_bg`
+  tools do not refuse: they queue, or join the job in progress when the arguments are the same.
+- **Two identical `run_maintenance_bg` requests now join instead of running maintenance twice.** The second request
+  returns the first one's job. A `run_maintenance_bg` requested while the synchronous `run_maintenance` runs also
+  joins it, instead of queueing and running afterwards.
+- **A background job that exits with `SystemExit` ends as an error and frees its family.** Before, the job stayed
+  `running` forever and the next job of the same exclusive family never ran.
+- **Scheduler: a task with an impossible cron date does not stop the others, and an interrupted run does not stay
+  "rodando".** A cron expression whose day no requested month has (February 31), with the weekday left as `*`, is
+  refused when read; a run interrupted by `SystemExit` or `CancelledError` closes its state as a failure; and when
+  the write of the start is denied, the task is due again in the next cycle instead of staying stuck until the
+  daemon restarts.
+- **The scheduler thread no longer ends on `SystemExit`.** An exception that is not `Exception` leaving a cycle is
+  logged and the loop moves on to the next cycle; `KeyboardInterrupt` still rises. Before, the thread ended and the
+  scheduler stopped until the daemon restarted.
+- **Alerts: a rule that raises no longer "resolves" its open alert, and a denied state write no longer loses the
+  notice.** With the write denied, the round is undone and the notice goes out in the next round that writes.
+- **Session-start hook: the inbox mark is written only after maintenance really started (or the inbox is empty).**
+  `last_check` stays where it was while a new note waits for its reindex turn, so the same note can show up in two
+  briefs in a row.
+- **The synchronous `graph_build` honours `exclude`.** The `_bg` tool already did.
+- **Local queue: a task interrupted by `CancelledError` or `SystemExit` ends as an error, and the queue thread goes
+  on to the next task.** Before, the task stayed `running` and the thread ended, leaving the next tasks queued.
+- **`status_cards.json`, `graphs_registry.json` and `ingested_sources.json` are no longer written over after a failed
+  read.** A file that exists and cannot be read counted as empty, and the next write replaced it. `status_card_save`,
+  `status_card_delete` and `status_cards` now answer an error (`unavailable` for a denied read, `failure` for
+  content that cannot be read), and so do ingest and forget, which stop before embedding or before deleting from
+  the index. `graph_build` answers that the graph was built but the registry could not be updated. Not covered: the
+  rebuild of the ingest registry from the index (`delegation-core ingest-registry` and the index recovery) still
+  starts from an empty registry when the file cannot be read.
+- **Output filters no longer report success for a command that failed.** The pytest summary counts `error` (it said
+  only "passed" with exit 1); a TOML filter's ready answer ("ok", "no changes detected") gives way to the original
+  output followed by `[exit code N]` when the exit code is not 0; `filter_output` for git and gh returns the error
+  text of a failed command; and a failed ruff no longer comes out as "All files formatted correctly" or "No issues
+  found".
+- **`find` and `fd` through the output filters no longer die with a `TypeError`.**
+- **Compression: a diff with more than 20 files and a search with a file left out now say so.** The diff summary
+  counts every file and lists each omitted one (", N files omitted"), and in both cases the original goes to the
+  store with the recovery hash.
+- **Document conversion: CSV and HTML no longer lose content.** A CSV with a title line keeps its columns and `|` in
+  a cell is escaped. HTML keeps tables, text directly in `<div>` and `<h4>`, and nested lists come out once and
+  indented. HTML nested too deeply for the tree walk comes out as running text, without structure.
 - **Transcripts that always fail now leave the digest queue even when nothing else is in it, and a rewrite with the
   same body does not bring them back.** On a Mac on 2026-12-15, 4 transcripts were tried every hour from 09:29 to
   13:27 and failed each time, with the failure count on disk unchanged since 09:36. A failure only counted when another transcript succeeded in
