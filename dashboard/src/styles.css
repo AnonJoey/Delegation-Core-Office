@@ -411,8 +411,17 @@ body {
   background: var(--laranja);
 }
 
+/* No escuro o laranja (#e86828) e o vermelho apagado (#e58b7a) ficam a 1,29:1 um do outro num quadrado de
+   7 px, entao a forma carrega o estado: cheio no ar, vazado quando falta, vazado e fino quando o modo
+   nao usa aquilo. */
 .dot.bad {
-  background: var(--perigo);
+  background: transparent;
+  border: 2px solid var(--perigo);
+}
+
+.dot.off {
+  background: transparent;
+  border: 1px solid var(--apagado);
 }
 
 .btn-llama {

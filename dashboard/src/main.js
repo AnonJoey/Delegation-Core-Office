@@ -274,12 +274,15 @@ function setupModalKeys() {
 
 // ── System Status & Telemetry ────────────────────────────────────────────────
 
-function dot(ok) {
-  return `<span class="dot ${ok ? "ok" : "bad"}"></span>`;
+// Filled when it is up, hollow when it is missing, hollow and thin when this mode does not use it:
+// the shape carries the state, because the two hues sit 1.29:1 apart on the dark theme.
+function dot(ok, unused = false) {
+  return `<span class="dot ${ok ? "ok" : unused ? "off" : "bad"}"></span>`;
 }
 
-function stat(label, valueHtml) {
-  return `<span class="stat"><span class="stat-label">${label}</span>${valueHtml}</span>`;
+function stat(label, valueHtml, hint = "") {
+  const title = hint ? ` title="${escapeHtml(hint)}"` : "";
+  return `<span class="stat"${title}><span class="stat-label">${label}</span>${valueHtml}</span>`;
 }
 
 let llamaTogglePending = false;
@@ -298,12 +301,17 @@ async function refreshStatus() {
   const el = document.getElementById("status-fields");
   try {
     const s = await apiGet("/api/status");
+    // Agent mode runs with no local model (Settings says so), so a missing binary, model or server is
+    // the expected state there: it is shown as a fact, without the fault mark.
+    const semLlama = s.engine_mode === "agent";
+    const dica = semLlama ? "Not used in agent mode: synthesis is delegated to the calling agent." : "";
     el.innerHTML = [
       stat("Vault", `${dot(s.vault_ok)}${s.vault_ok ? "ok" : "missing"}`),
-      stat("Binary", `${dot(s.binary_ok)}${s.binary_ok ? "ok" : "missing"}`),
-      stat("Model", `${dot(s.model_ok)}${s.model_ok ? "ok" : "missing"}`),
-      stat("llama.cpp", `${dot(s.llama_state === "online")}${escapeHtml(s.llama_state)}`),
-      stat("Notes", escapeHtml(s.indexed_notes ?? s.chroma_indexed_notes ?? "not reported")),
+      stat("Binary", `${dot(s.binary_ok, semLlama)}${s.binary_ok ? "ok" : "missing"}`, dica),
+      stat("Model", `${dot(s.model_ok, semLlama)}${s.model_ok ? "ok" : "missing"}`, dica),
+      stat("llama.cpp", `${dot(s.llama_state === "online", semLlama)}${escapeHtml(s.llama_state)}`, dica),
+      stat("Indexed", escapeHtml(s.indexed_notes ?? s.chroma_indexed_notes ?? "not reported"),
+        "Notes in the search index. The vault can hold more than this until a reindex runs."),
       stat("Mode", escapeHtml(s.engine_mode)),
       stat("Synth", s.synthesis_enabled ? "on" : "off"),
     ].join("");
@@ -329,7 +337,7 @@ async function refreshStatus() {
     }
     const sbNotes = document.getElementById("sb-notes-val");
     const nIndexed = s.indexed_notes ?? s.chroma_indexed_notes;
-    if (sbNotes && nIndexed != null) sbNotes.textContent = `${nIndexed} notes`;
+    if (sbNotes && nIndexed != null) sbNotes.textContent = `${nIndexed} indexed`;
     const sbModel = document.getElementById("sb-model-val");
     if (sbModel && s.bge_model) sbModel.textContent = s.bge_model;
     const sbEngine = document.getElementById("sb-engine-val");
