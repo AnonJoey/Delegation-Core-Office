@@ -142,6 +142,20 @@ button, input, select, textarea {
   font-family: inherit;
 }
 
+/* A control that is off has to look off. The buttons are disabled while their request runs (15 places
+   in main.js) and after the first-open setup, and with the colours set here they looked exactly as when
+   they work: only the llama buttons had a disabled style. */
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+input:disabled,
+textarea:disabled,
+select:disabled {
+  opacity: 0.6;
+}
+
 b, strong {
   font-weight: 600;
 }
