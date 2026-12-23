@@ -2,7 +2,7 @@
 
 What each one keeps from coming back, measured in the browser on 23/12/2026 before the fix:
 1. text that must be read drawn in the decoration gray (2.94:1 on the dark theme, 2.52:1 on the light one);
-2. form fields whose only name was their placeholder (eight of them);
+2. form fields with no name but their placeholder (seven), or with none at all (the note editor);
 3. the two status marks told apart by hue alone (1.29:1 between them on the dark theme);
 4. dialogs that did not declare themselves, and a close button named only by a multiplication sign;
 5. a vault tree in which every row was a tab stop and the arrow keys did nothing;

@@ -54,8 +54,9 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
-- **Office dashboard: keyboard, contrast and layout fixes, each measured in a browser before and after** (10 tabs,
-  both themes, 1280x800, 1100x760 and the app's own window sizes, a sample vault, 2026-12-23).
+- **Office dashboard: keyboard, contrast and layout fixes, measured in a browser before and after** (10 tabs, a sample
+  vault, 2026-12-23; contrast on both themes at 1280x800, keyboard and layout on the dark theme, also at 1100x760 and
+  at the app's own window sizes).
   - **Narrow window.** The app opens at 1100x750 and goes down to 900x600, and beside a fixed 260 px navigator and a
     fixed 380 px graph the content was 402 px wide in the first and 202 px in the second. It now keeps 480 px: the
     graph gives way first, then the navigator, and under 1018 px the graph starts closed (content 587 px at 900x600)
@@ -76,8 +77,9 @@ This changelog is derived directly from the canonical versioning recorded across
     search card, and the meta lines of a process were drawn in the decoration gray: 2.94:1 on the dark theme and
     2.52:1 on the light one. Eight rules now use the reading gray (5.56:1 to 7.8:1 on the three surfaces of both
     themes). The decoration gray stays on ornament, icons, a step already done and a broken link.
-  - **Field names.** Eight fields had a placeholder as their only name (vault search, skills search, sanitizer
-    input, document path, pruner input, facts search, log filter, note editor). Each has an `aria-label` now.
+  - **Field names.** Seven fields had a placeholder as their only name (vault search, skills search, sanitizer
+    input, document path, pruner input, facts search, log filter) and the note editor had none. Each has an
+    `aria-label` now.
   - **Empty dock column.** Vigia, Instance and Logs had no dock panel, so a 260 px column stood beside them with
     nothing but its title. Vigia and Instance now list their sections there (8 and 4), each a jump to its card; Logs
     gives the column to the log, which goes from 532 to 797 px wide at 1280x800.
