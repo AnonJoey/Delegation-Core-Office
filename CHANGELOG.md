@@ -74,8 +74,8 @@ This changelog is derived directly from the canonical versioning recorded across
     the focus back to the button that opened them. While one is open, the page behind does not answer Ctrl+1 to 9,
     Ctrl+Tab or Ctrl+\.
   - **Readable gray.** Status bar labels, placeholders, the folder under a filter result, the path and source of a
-    search card, and the meta lines of a process were drawn in the decoration gray: 2.55:1 to 2.94:1 on the dark
-    theme and 2.10:1 to 2.52:1 on the light one, by surface. Eight rules now use the reading gray (5.56:1 to 7.8:1 on
+    search card, and the meta lines of a process were drawn in the decoration gray: at most 2.94:1 on the dark
+    theme and 2.52:1 on the light one, by surface. Eight rules now use the reading gray (5.56:1 to 7.8:1 on
     the three surfaces of both themes). The decoration gray stays on ornament, icons, a step already done and a broken
     link.
   - **Field names.** Seven fields had a placeholder as their only name (vault search, skills search, sanitizer
