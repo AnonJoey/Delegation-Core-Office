@@ -648,6 +648,7 @@ body {
   border: 1px solid var(--linha);
   color: var(--apagado);
   padding: 3px 10px;
+  min-height: 24px;
   font: 500 11px/1.4 var(--mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -2304,7 +2305,9 @@ body {
 
 
 /* ── Vigia ───────────────────────────────────────────────────────────── */
-.vigia-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
+/* min(420px, 100%): a column never asks for more than the page has. At 1100x760 the page is 402 px wide
+   and a fixed 420px minimum pushed every card past its right edge, behind a horizontal scrollbar. */
+.vigia-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 14px; }
 .vigia-card { background: var(--superficie); border: 1px solid var(--linha);
   border-radius: 0; padding: 12px 14px; overflow: auto; }
 .vigia-card h3 { margin: 0 0 10px; }
@@ -2826,7 +2829,19 @@ body {
 
 /* Tela Logs (15/12/2026). */
 .logs-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
-.logs-filtros input[type="search"] { flex: 1; min-width: 220px; }
+/* The filter had no colours of its own and showed the browser's default field (#3b3b3b on the dark
+   theme): it now matches the two selects beside it. */
+.logs-filtros input[type="search"] {
+  flex: 1;
+  min-width: 220px;
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
+  padding: 3px 8px;
+  color: var(--tinta);
+  font: 400 12px/1.4 var(--mono);
+}
+.logs-filtros input[type="search"]:focus { border-color: var(--laranja); outline: none; }
 .logs-opcao { font-size: 12px; color: var(--fg-muted); display: inline-flex; gap: 4px; align-items: center; }
 .logs-saida { margin: 0; padding: 10px; max-height: calc(100vh - 260px); overflow: auto; font-size: 12px; line-height: 1.45;
   white-space: pre-wrap; word-break: break-all; background: var(--bg-card); border: 1px solid var(--border-subtle); }

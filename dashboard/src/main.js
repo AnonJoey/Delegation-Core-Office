@@ -3069,7 +3069,7 @@ async function refreshTelemetryStudio() {
     if (diskPath) diskPath.textContent = disk.path || "--";
     const host = document.getElementById("hw-host");
     if (host) host.textContent = data.host || "--";
-    if (glanceNvme) glanceNvme.textContent = disk.free_gb != null ? `${disk.free_gb} GB free (${diskPct ?? "--"}%)` : "--";
+    if (glanceNvme) glanceNvme.textContent = disk.free_gb != null ? `${disk.free_gb} GB free (${diskPct ?? "--"}% used)` : "--";
 
     const ramFill = document.getElementById("hw-ram-fill");
     const ramPctEl = document.getElementById("hw-ram-used-pct");
