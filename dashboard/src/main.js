@@ -259,16 +259,24 @@ function closeModal(modal) {
 
 function setupModalKeys() {
   document.addEventListener("keydown", (ev) => {
-    const modal = [...document.querySelectorAll(".modal-backdrop")].find((m) => !m.hidden);
+    const dialog = [...document.querySelectorAll(".modal-backdrop")].find((m) => !m.hidden);
+    // The first-open screen covers the whole page and is not something to dismiss: it keeps Tab, as
+    // a dialog does, and ignores Escape. Behind it sit the ribbon and the window buttons, hidden but
+    // still in the tab order (27 of the 29 stops on the page, measured on a computer with no vault).
+    const modal = dialog || document.querySelector(".primeira-abertura:not([hidden])");
     if (!modal) return;
     if (ev.key === "Escape") {
+      if (!dialog) return;
       ev.preventDefault();
       closeModal(modal);
       return;
     }
     if (ev.key !== "Tab" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const stops = modalFocusables(modal);
-    if (!stops.length) return;
+    if (!stops.length) {
+      ev.preventDefault();
+      return;
+    }
     const first = stops[0];
     const last = stops[stops.length - 1];
     const inside = modal.contains(document.activeElement);
@@ -2328,6 +2336,12 @@ function mostrarPrimeiraAbertura(estado) {
       saida.textContent = `Not saved: ${e.message}`;
       botao.disabled = false;
     }
+  });
+  // There is no form around the field and the button, so Enter in the field did nothing.
+  campo.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" || botao.disabled) return;
+    ev.preventDefault();
+    botao.click();
   });
 }
 
