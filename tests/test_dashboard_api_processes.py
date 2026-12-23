@@ -189,3 +189,16 @@ def test_post_oversized_body_returns_413(server):
 def test_unknown_post_route_returns_404(server):
     status, body = _post(server, "/api/nonexistent", {})
     assert status == 404
+
+
+def test_registro_desligado_recusa_criar_e_mudar_pelo_painel(server, monkeypatch, tmp_path):
+    """processos_enabled=false vale tambem para o painel: 403 e nada gravado; ler continua."""
+    from delegation_core.config import Config
+    monkeypatch.setattr(dashboard_api, "_cfg", Config(processos_enabled=False))
+    status, body = _post(server, "/api/processes/create", {"name": "x"})
+    assert status == 403 and "processos_enabled=false" in body["error"]
+    status, _ = _post(server, "/api/processes/update", {"process_id": "proc_x", "note": "n"})
+    assert status == 403
+    assert not (tmp_path / "processes.json").exists() or json.loads((tmp_path / "processes.json").read_text()) == []
+    status, _ = _get(server, "/api/processes")
+    assert status == 200
