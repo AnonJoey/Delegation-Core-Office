@@ -223,6 +223,55 @@ function setupServerControls() {
   }
 }
 
+// ── Modal dialogs ────────────────────────────────────────────────────────────
+// The two dialogs (new process, settings) were shown by clearing [hidden] and nothing else: the focus
+// stayed on the page behind, Tab walked out of the dialog, Escape did nothing and closing left the focus
+// on the page body. openModal and closeModal give them the behaviour that role="dialog" declares.
+let modalReturnFocus = null;
+
+function modalFocusables(modal) {
+  return [...modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter((e) => !e.disabled && e.getClientRects().length > 0);
+}
+
+function openModal(modal, first = null) {
+  modalReturnFocus = document.activeElement;
+  modal.hidden = false;
+  (first || modalFocusables(modal)[0])?.focus();
+}
+
+function closeModal(modal) {
+  if (modal.hidden) return;
+  modal.hidden = true;
+  if (modalReturnFocus?.isConnected) modalReturnFocus.focus();
+  modalReturnFocus = null;
+}
+
+function setupModalKeys() {
+  document.addEventListener("keydown", (ev) => {
+    const modal = [...document.querySelectorAll(".modal-backdrop")].find((m) => !m.hidden);
+    if (!modal) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      closeModal(modal);
+      return;
+    }
+    if (ev.key !== "Tab") return;
+    const stops = modalFocusables(modal);
+    if (!stops.length) return;
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const inside = modal.contains(document.activeElement);
+    if (!inside || (!ev.shiftKey && document.activeElement === last)) {
+      ev.preventDefault();
+      first.focus();
+    } else if (ev.shiftKey && document.activeElement === first) {
+      ev.preventDefault();
+      last.focus();
+    }
+  });
+}
+
 // ── System Status & Telemetry ────────────────────────────────────────────────
 
 function dot(ok) {
@@ -1278,9 +1327,9 @@ function setupProcesses() {
   }
 
   const modal = document.getElementById("new-task-modal");
-  document.getElementById("tasks-new-btn").addEventListener("click", () => (modal.hidden = false));
-  document.getElementById("modal-close-btn").addEventListener("click", () => (modal.hidden = true));
-  document.getElementById("modal-cancel-btn").addEventListener("click", () => (modal.hidden = true));
+  document.getElementById("tasks-new-btn").addEventListener("click", () => openModal(modal, document.getElementById("task-name")));
+  document.getElementById("modal-close-btn").addEventListener("click", () => closeModal(modal));
+  document.getElementById("modal-cancel-btn").addEventListener("click", () => closeModal(modal));
 
   document.getElementById("new-task-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1291,7 +1340,7 @@ function setupProcesses() {
 
     try {
       const proc = await apiPost("/api/processes/create", { name, description, steps });
-      modal.hidden = true;
+      closeModal(modal);
       document.getElementById("new-task-form").reset();
       loadProcessList();
       selectProcess(proc.id);
@@ -1846,13 +1895,12 @@ function setupSettingsModal() {
   if (!modal || !triggerBtn) return;
 
   triggerBtn.addEventListener("click", () => {
-    modal.hidden = false;
+    openModal(modal, modal.querySelector(".settings-nav-item.active"));
     loadSettings();
   });
 
-  const closeModal = () => (modal.hidden = true);
-  closeBtn.addEventListener("click", closeModal);
-  cancelBtn.addEventListener("click", closeModal);
+  closeBtn.addEventListener("click", () => closeModal(modal));
+  cancelBtn.addEventListener("click", () => closeModal(modal));
 
   document.querySelectorAll(".settings-nav-item").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2194,6 +2242,7 @@ async function main() {
   setupThemeToggle();
   setupServerControls();
   setupSettingsModal();
+  setupModalKeys();
   setupPaneResizer();
   setupNavigation();
   setupNotesFilter();
