@@ -177,7 +177,7 @@
               <h2>Semantic Knowledge Search</h2>
               <p class="search-subtext">BGE vector search across vault notes.</p>
               <div class="search-input-group">
-                <input type="search" id="vector-search-input" placeholder="Search concepts, topics, or queries..." autocomplete="off" />
+                <input type="search" id="vector-search-input" aria-label="Search the vault by meaning" placeholder="Search concepts, topics, or queries..." autocomplete="off" />
                 <button id="vector-search-btn" class="btn-primary">Search</button>
                 <button id="vector-ask-btn" class="btn-secondary-sm" title="Answer from the vault with the local model; only claims whose quotes check out are shown">Ask</button>
               </div>
@@ -203,7 +203,7 @@
               <div class="notes-toolbar">
                 <div class="search-box">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                  <input type="search" id="skills-filter" placeholder="Search skills..." autocomplete="off" spellcheck="false" />
+                  <input type="search" id="skills-filter" aria-label="Search skills" placeholder="Search skills..." autocomplete="off" spellcheck="false" />
                 </div>
               </div>
               <div class="dock-meta-bar">
@@ -302,7 +302,7 @@
                   <div id="note-frontmatter" class="note-frontmatter" hidden></div>
                   <div id="note-rendered" class="note-rendered"></div>
                   <pre id="note-content" class="note-content" hidden></pre>
-                  <textarea id="note-editor" class="note-editor" hidden spellcheck="false"></textarea>
+                  <textarea id="note-editor" aria-label="Note source in Markdown" class="note-editor" hidden spellcheck="false"></textarea>
                   <div id="note-editor-status" class="note-editor-status" hidden></div>
                   <div id="note-links" class="note-links" hidden></div>
                   <div id="note-history" class="note-history" hidden></div>
@@ -363,7 +363,7 @@
                 <select id="logs-nivel" aria-label="Minimum level">
                   <option value="">every level</option><option value="warning">warning and up</option><option value="error">errors only</option>
                 </select>
-                <input type="search" id="logs-grep" placeholder="filter (regular expression)" autocomplete="off" spellcheck="false" />
+                <input type="search" id="logs-grep" aria-label="Filter log lines by regular expression" placeholder="filter (regular expression)" autocomplete="off" spellcheck="false" />
                 <select id="logs-linhas" aria-label="Lines">
                   <option value="200">200 lines</option><option value="500">500 lines</option><option value="1000">1000 lines</option>
                 </select>
@@ -415,7 +415,7 @@
                 <div class="vigia-card"><h3>Approvals waiting</h3><div id="vigia-aprovacoes"></div></div>
                 <div class="vigia-card"><h3>Facts</h3>
                   <div class="fatos-busca">
-                    <input type="search" id="fatos-q" placeholder="subject, attribute or value (e.g. llama port)" autocomplete="off" />
+                    <input type="search" id="fatos-q" aria-label="Find a fact by subject, attribute or value" placeholder="subject, attribute or value (e.g. llama port)" autocomplete="off" />
                     <button id="fatos-buscar" class="btn-secondary-sm">Find</button>
                     <button id="fatos-divergentes" class="btn-secondary-sm" title="Where notes disagree">Disagreements</button>
                   </div>
@@ -462,7 +462,7 @@
                     <p class="subtle-text">Audit prompts for AI cliches, humanizer patterns, bloat comments, and secrets, generating factual purified variants.</p>
 
                     <div class="sanitizer-input-wrap">
-                      <textarea id="sanitizer-input" placeholder="Paste prompt or agent output to audit and purify..." rows="4"></textarea>
+                      <textarea id="sanitizer-input" aria-label="Prompt or agent output to audit" placeholder="Paste prompt or agent output to audit and purify..." rows="4"></textarea>
                       <button id="btn-sanitize-prompt" class="btn-primary">Audit & Purify</button>
                     </div>
 
@@ -508,7 +508,7 @@
                   <h3>Convert a File to Markdown</h3>
                   <p class="subtle-text">Extract clean Markdown from PDF, DOCX, XLSX, PPTX, HTML, or plain text files. Scanned PDFs without text report NO_TEXT_EXTRACTED unless ocrmypdf is installed on PATH.</p>
                   <div class="form-row-action">
-                    <input type="text" id="mm-file-input" placeholder="Absolute or relative file path (e.g. README.md)..." />
+                    <input type="text" id="mm-file-input" aria-label="Path of the file to convert" placeholder="Absolute or relative file path (e.g. README.md)..." />
                     <button id="btn-mm-convert" class="btn-primary">Convert to Markdown</button>
                   </div>
                   <div class="markdown-preview-box" id="mm-convert-preview">
@@ -599,7 +599,7 @@
                   </div>
                   <p class="subtle-text">Preview what the pruner removes from a source file or long prompt before sending it to a model. The original text is stored under its CCR hash and remains retrievable.</p>
                   <div class="pruner-playground">
-                    <textarea id="prune-test-input" rows="3" placeholder="Paste source code or a long prompt..."></textarea>
+                    <textarea id="prune-test-input" rows="3" aria-label="Text to prune" placeholder="Paste source code or a long prompt..."></textarea>
                     <div class="prune-action-bar">
                       <button id="btn-test-prune" class="btn-primary-sm">Run Pruning Benchmark</button>
                       <span class="prune-stats-badge" id="prune-stats-result" hidden>Reduction: --% | Saved: -- tokens</span>
