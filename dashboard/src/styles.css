@@ -862,7 +862,11 @@ body {
 .left-dock.collapsed,
 .right-dock.collapsed { display: none; }
 
+/* A tab with no navigator and no sections to index (Logs) has nothing to put here. */
+.left-dock.sem-conteudo { display: none; }
+
 /* A resizer next to a hidden dock would be a handle that drags nothing. */
+.left-dock.sem-conteudo + #left-resizer,
 .left-dock.collapsed + #left-resizer,
 #right-resizer:has(+ .right-dock.collapsed) { display: none; }
 
@@ -897,6 +901,39 @@ body {
   flex: 0 0 auto;
   padding: 8px 10px;
   background: transparent;
+}
+
+/* Section index: the dock of the tabs that are one scrolling page (Vigia, Instance). */
+.dock-indice {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 6px 10px;
+}
+
+.dock-indice-item {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--apagado);
+  font: 400 12.5px/1.4 var(--texto);
+  text-align: left;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+.dock-indice-item:hover {
+  background: var(--superficie);
+  color: var(--tinta);
+}
+
+.dock-indice-item[aria-current="true"] {
+  background: var(--superficie);
+  color: var(--tinta);
+  font-weight: 500;
+  box-shadow: inset 2px 0 0 var(--laranja);
 }
 
 /* Indent steps for the explorer tree. These exist as classes rather than inline

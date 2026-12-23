@@ -464,8 +464,10 @@ function activateTab(name, { persist = true, load = true } = {}) {
   if (!btn || !panel) return false;
 
   document.querySelectorAll(".dock-panel").forEach((d) => d.classList.remove("active"));
-  const dock = document.getElementById(`dock-${name}`);
+  const dock = document.getElementById(`dock-${name}`) || buildDockIndex(panel);
   if (dock) dock.classList.add("active");
+  // A tab with nothing to put in the dock gives the column back to its content.
+  document.getElementById("left-dock")?.classList.toggle("sem-conteudo", !dock);
   const dockTitle = document.getElementById("dock-title");
   if (dockTitle) dockTitle.textContent = DOCK_TITLES[name] || name;
   if (load) {
@@ -492,6 +494,46 @@ function activateTab(name, { persist = true, load = true } = {}) {
     try { localStorage.setItem(TAB_STORAGE_KEY, name); } catch { /* private mode */ }
   }
   return true;
+}
+
+// Vigia, Instance and Logs are one scrolling page each and never had a dock panel, so the 260px column
+// stood empty beside them. A page with two or more cards gets an index of its sections there; a page
+// with fewer (Logs) returns null and activateTab hides the column.
+const dockIndexWatched = new WeakSet();
+
+function buildDockIndex(panel) {
+  const dock = document.getElementById("dock-indice");
+  const list = document.getElementById("dock-indice-lista");
+  if (!dock || !list) return null;
+  const cards = [...panel.querySelectorAll(".vigia-card")].filter((c) => c.querySelector("h3"));
+  if (cards.length < 2) return null;
+  list.innerHTML = cards.map((c, i) =>
+    `<button type="button" class="dock-indice-item" data-secao="${i}">${escapeHtml(c.querySelector("h3").textContent.trim())}</button>`).join("");
+  const items = [...list.querySelectorAll(".dock-indice-item")];
+  const mark = (i) => items.forEach((b, j) => {
+    if (j === i) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  });
+  items.forEach((b, i) => b.addEventListener("click", () => {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    cards[i].scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
+    mark(i);
+  }));
+  // The current section is the last card whose top has passed the top of the scrolling page.
+  const scroller = panel.querySelector(".fleet-inspector") || panel;
+  const follow = () => {
+    if (!dock.classList.contains("active") || list.firstChild !== items[0]) return;
+    const top = scroller.getBoundingClientRect().top + 24;
+    let current = 0;
+    cards.forEach((c, i) => { if (c.getBoundingClientRect().top <= top) current = i; });
+    mark(current);
+  };
+  if (!dockIndexWatched.has(scroller)) {
+    dockIndexWatched.add(scroller);
+    scroller.addEventListener("scroll", () => scroller.dockIndexFollow?.(), { passive: true });
+  }
+  scroller.dockIndexFollow = follow;
+  mark(0);
+  return dock;
 }
 
 function cycleTab(step) {
