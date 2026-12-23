@@ -54,6 +54,50 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **Office dashboard: keyboard, contrast and layout fixes, measured in a browser before and after** (10 tabs, a sample
+  vault, 2026-12-23; contrast on both themes at 1280x800, keyboard and layout on the dark theme, also at 1100x760 and
+  at the app's own window sizes).
+  - **Narrow window.** The app opens at 1100x750 and goes down to 900x600, and beside a fixed 260 px navigator and a
+    fixed 380 px graph the content was 402 px wide in the first and 202 px in the second. It now keeps 480 px: the
+    graph gives way first, then the navigator, and under 1018 px the graph starts closed (content 587 px at 900x600)
+    and, opened by hand, takes the navigator's place. The saved choice, which is about the wide window, is untouched.
+  - **Dock handles.** Dragging the left one left it 48 px ahead of the pointer (the width of the ribbon). It now
+    follows it, and both handles take the keyboard: arrows 16 px, Shift 64, Home and End to the limits.
+  - **First open.** Tab left the setup screen for the 27 controls hidden behind it, and Enter in the folder field did
+    nothing. Tab now stays on the screen and Enter sets the vault up.
+  - **Vault tree.** Every row was a tab stop (19 of them, 33 with one more folder open), the arrow keys did nothing,
+    and opening a folder with Enter dropped the focus to the page body. The tree is now one tab stop: Up, Down, Home
+    and End move between rows, Right opens a folder or enters it, Left closes it or goes to its parent, Space opens
+    the row, and the focused row keeps the focus when the list is redrawn.
+  - **Dialogs.** Settings and New process did not take the focus, let Tab leave them, ignored Escape and left the
+    focus on the page body when closed. They now declare `role="dialog"`, keep Tab inside, close on Escape and hand
+    the focus back to the button that opened them. While one is open, the page behind does not answer Ctrl+1 to 9,
+    Ctrl+Tab or Ctrl+\.
+  - **Readable gray.** Status bar labels, placeholders, the folder under a filter result, the path and source of a
+    search card, and the meta lines of a process were drawn in the decoration gray: at most 2.94:1 on the dark
+    theme and 2.52:1 on the light one, by surface. Eight rules now use the reading gray (5.56:1 to 7.8:1 on
+    the three surfaces of both themes). The decoration gray stays on ornament, icons, a step already done and a broken
+    link.
+  - **Field names.** Seven fields had a placeholder as their only name (vault search, skills search, sanitizer
+    input, document path, pruner input, facts search, log filter) and the note editor had none. Each has an
+    `aria-label` now.
+  - **Empty dock column.** Vigia, Instance and Logs had no dock panel, so a 260 px column stood beside them with
+    nothing but its title. Vigia and Instance now list their sections there (8 and 4), each a jump to its card; Logs
+    gives the column to the log, which goes from 532 to 797 px wide at 1280x800.
+  - **Note header.** With the graph pane open at 1280 px the six actions stacked in four rows beside a title cut to
+    one line (header 122 px tall). The title now takes up to two lines, with the whole title in its tooltip, and the
+    actions sit in one row under it (98 px).
+  - **Status strip.** The up and the missing marks were two near hues (1.29:1 apart on the dark theme); the missing
+    mark is now hollow. In agent mode, which runs with no local model, Binary, Model and llama.cpp no longer carry
+    the fault mark. "Notes" is now "Indexed", which is what the number counts.
+  - **Smaller ones.** Vigia and Instance cards asked for 420 px in a page that is 402 px wide at 1100x760 and sat
+    behind a horizontal scrollbar; they now shrink to the page. The Telemetry dock said "265.9 GB free (71.1%)" for
+    a disk 71.1% used; it now says "used". The Logs filter showed the browser's default field colours. A disabled
+    button looked the same as a working one; it is dimmed now.
+  - Guards: `tests/test_painel_acessibilidade.py` (10 tests; 9 fail on the code before this change, the other keeps
+    the palette contrast) and 11 keyboard, focus and window size steps in `scripts/painel_e2e.py`.
+  - Left as it is: the Observatory draws text in the same decoration gray in 16 rules. That is a decision about the
+    visual identity, not a fix.
 - **A process id that is empty, or a prefix that matches more than one process, no longer changes the first process
   (`process_get`, `process_update`, `process_update_full`, `process_claim`).** An ambiguous prefix now returns
   `invalid_input` with `candidates` and nothing is changed (before, the first match won). An empty id no longer

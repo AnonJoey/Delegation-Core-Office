@@ -142,6 +142,20 @@ button, input, select, textarea {
   font-family: inherit;
 }
 
+/* A control that is off has to look off. The buttons are disabled while their request runs (15 places
+   in main.js) and after the first-open setup, and with the colours set here they looked exactly as when
+   they work: only the llama buttons had a disabled style. */
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+input:disabled,
+textarea:disabled,
+select:disabled {
+  opacity: 0.6;
+}
+
 b, strong {
   font-weight: 600;
 }
@@ -152,8 +166,12 @@ input[type="range"] {
   accent-color: var(--laranja);
 }
 
+/* Texto que se le vai no cinza de leitura (--apagado: de 5,56:1 a 7,8:1 sobre os tres fundos, nos dois temas). O --sumido
+   fica para linha, icone e enfeite: sobre o fundo ele da 2,94:1 no escuro e 2,52:1 no claro. Em sete
+   campos o texto de exemplo e a unica pista visivel do que digitar. */
 ::placeholder {
-  color: var(--sumido);
+  color: var(--apagado);
+  opacity: 1;
 }
 
 .muted {
@@ -407,8 +425,17 @@ body {
   background: var(--laranja);
 }
 
+/* No escuro o laranja (#e86828) e o vermelho apagado (#e58b7a) ficam a 1,29:1 um do outro num quadrado de
+   7 px, entao a forma carrega o estado: cheio no ar, vazado quando falta, vazado e fino quando o modo
+   nao usa aquilo. */
 .dot.bad {
-  background: var(--perigo);
+  background: transparent;
+  border: 2px solid var(--perigo);
+}
+
+.dot.off {
+  background: transparent;
+  border: 1px solid var(--apagado);
 }
 
 .btn-llama {
@@ -553,6 +580,7 @@ body {
 }
 
 .resizer:hover,
+.resizer:focus-visible,
 .resizer.resizing {
   background: var(--laranja);
 }
@@ -635,6 +663,7 @@ body {
   border: 1px solid var(--linha);
   color: var(--apagado);
   padding: 3px 10px;
+  min-height: 24px;
   font: 500 11px/1.4 var(--mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -773,11 +802,16 @@ body {
 }
 
 /* Main Content Area */
+/* The content column keeps 480 px, and the docks give way to it. The app window opens at 1100x750 and
+   goes down to 900x600 (tauri.conf.json); with a fixed 260 px navigator and a fixed 380 px graph the
+   content was 402 px wide in the first and 202 px in the second, where the Instance page broke its
+   values one syllable a line. Now the graph narrows first (to its 220 px minimum), then the navigator
+   (to 180), and under 1018 px the graph starts closed (main.js, NARROW_WINDOW). */
 .main {
   flex: 1;
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  min-width: 480px;
   background: transparent;
 }
 
@@ -834,8 +868,9 @@ body {
    column holds whatever is open, and the graph sits in a right dock that can be
    dismissed. Each dock keeps its own width, dragged and remembered. */
 .left-dock {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   width: 260px;
+  min-width: 180px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -844,9 +879,13 @@ body {
   overflow: hidden;
 }
 
+/* The shrink factor is what makes the graph give way before the navigator: flex divides a shortage
+   by factor times width, so at 10000 to 1 the navigator loses a hundredth of a pixel until the graph
+   reaches its minimum. */
 .right-dock {
-  flex: 0 0 auto;
+  flex: 0 10000 auto;
   width: 380px;
+  min-width: 220px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -858,7 +897,15 @@ body {
 .left-dock.collapsed,
 .right-dock.collapsed { display: none; }
 
+/* A tab with no navigator and no sections to index (Logs) has nothing to put here. */
+.left-dock.sem-conteudo { display: none; }
+
+/* In a narrow window the graph, opened by hand, takes the navigator's place: the three do not fit. */
+.left-dock.cede-ao-grafo { display: none; }
+
 /* A resizer next to a hidden dock would be a handle that drags nothing. */
+.left-dock.sem-conteudo + #left-resizer,
+.left-dock.cede-ao-grafo + #left-resizer,
 .left-dock.collapsed + #left-resizer,
 #right-resizer:has(+ .right-dock.collapsed) { display: none; }
 
@@ -893,6 +940,39 @@ body {
   flex: 0 0 auto;
   padding: 8px 10px;
   background: transparent;
+}
+
+/* Section index: the dock of the tabs that are one scrolling page (Vigia, Instance). */
+.dock-indice {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 6px 10px;
+}
+
+.dock-indice-item {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--apagado);
+  font: 400 12.5px/1.4 var(--texto);
+  text-align: left;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+.dock-indice-item:hover {
+  background: var(--superficie);
+  color: var(--tinta);
+}
+
+.dock-indice-item[aria-current="true"] {
+  background: var(--superficie);
+  color: var(--tinta);
+  font-weight: 500;
+  box-shadow: inset 2px 0 0 var(--laranja);
 }
 
 /* Indent steps for the explorer tree. These exist as classes rather than inline
@@ -1301,6 +1381,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   background: var(--fundo);
 }
 
@@ -1309,6 +1391,14 @@ body {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1 1 320px;
+}
+
+.note-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 1 auto;
 }
 
 .note-folder-badge {
@@ -1326,9 +1416,13 @@ body {
   font: 600 17px/1.2 var(--titulo);
   margin: 0;
   color: var(--tinta);
-  white-space: nowrap;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .btn-action-sm {
@@ -2173,7 +2267,7 @@ body {
 .note-dir {
   display: block;
   font: 400 0.7rem/1.4 var(--mono);
-  color: var(--sumido);
+  color: var(--apagado);
   margin-top: 0.1rem;
 }
 .list-more {
@@ -2240,7 +2334,9 @@ body {
 
 
 /* ── Vigia ───────────────────────────────────────────────────────────── */
-.vigia-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
+/* min(420px, 100%): a column never asks for more than the page has. At 1100x760 the page is 402 px wide
+   and a fixed 420px minimum pushed every card past its right edge, behind a horizontal scrollbar. */
+.vigia-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 14px; }
 .vigia-card { background: var(--superficie); border: 1px solid var(--linha);
   border-radius: 0; padding: 12px 14px; overflow: auto; }
 .vigia-card h3 { margin: 0 0 10px; }
@@ -2762,7 +2858,19 @@ body {
 
 /* Tela Logs (15/12/2026). */
 .logs-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
-.logs-filtros input[type="search"] { flex: 1; min-width: 220px; }
+/* The filter had no colours of its own and showed the browser's default field (#3b3b3b on the dark
+   theme): it now matches the two selects beside it. */
+.logs-filtros input[type="search"] {
+  flex: 1;
+  min-width: 220px;
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: 0;
+  padding: 3px 8px;
+  color: var(--tinta);
+  font: 400 12px/1.4 var(--mono);
+}
+.logs-filtros input[type="search"]:focus { border-color: var(--laranja); outline: none; }
 .logs-opcao { font-size: 12px; color: var(--fg-muted); display: inline-flex; gap: 4px; align-items: center; }
 .logs-saida { margin: 0; padding: 10px; max-height: calc(100vh - 260px); overflow: auto; font-size: 12px; line-height: 1.45;
   white-space: pre-wrap; word-break: break-all; background: var(--bg-card); border: 1px solid var(--border-subtle); }
@@ -2825,19 +2933,19 @@ body {
    barra da cascata e barra de duracao do span) vao num data-* e aplicarEstiloDosDados() as poe pelo CSSOM. */
 .fleet-card-meta { font-size: 12px; color: var(--fg-muted); margin-bottom: 8px; }
 .fleet-card-uso { font-size: 12px; }
-.search-card-caminho { font-size: 11px; color: var(--fg-dim); margin-bottom: 6px; }
+.search-card-caminho { font-size: 11px; color: var(--apagado); margin-bottom: 6px; }
 .search-card-trecho { font-size: 12.5px; color: var(--fg-muted); line-height: 1.4; }
-.search-card-fonte { font-size: 11px; color: var(--fg-dim); margin-top: 4px; }
+.search-card-fonte { font-size: 11px; color: var(--apagado); margin-top: 4px; }
 .relatorio-grafo { padding: 12px; background: var(--superficie); border: 1px solid var(--linha); margin-bottom: 12px; }
 .relatorio-grafo-titulo { margin: 0 0 8px; color: var(--accent-cyan); }
 .relatorio-grafo-texto { white-space: pre-wrap; font-size: 12px; color: var(--fg-muted); max-height: 350px; overflow-y: auto; }
-.task-card-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--fg-dim); }
+.task-card-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--apagado); }
 .processo-topo { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
 .processo-nome { margin: 6px 0 2px; color: var(--fg-main); }
-.processo-id { font-size: 11px; color: var(--fg-dim); }
+.processo-id { font-size: 11px; color: var(--apagado); }
 .processo-acoes { display: flex; gap: 6px; }
 .processo-descricao { color: var(--fg-muted); font-size: 13px; }
-.processo-passos-titulo { font-size: 12px; text-transform: uppercase; color: var(--fg-dim); margin-top: 20px;
+.processo-passos-titulo { font-size: 12px; text-transform: uppercase; color: var(--apagado); margin-top: 20px;
   letter-spacing: 0.05em; }
 .processo-passos { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
 .processo-passo { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--superficie);
@@ -2965,7 +3073,7 @@ body {
   color: var(--sumido);
 }
 .sb-label {
-  color: var(--sumido);
+  color: var(--apagado);
 }
 .sb-val {
   color: var(--tinta);

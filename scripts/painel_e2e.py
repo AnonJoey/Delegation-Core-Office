@@ -6,7 +6,8 @@ Python via tests/test_painel_e2e_navegador.py when DC_E2E_PYTHON is set.
 
 Checks every classic dashboard tab (buttons with data-tab), interactive workflows (Tasks CRUD,
 Skills Sanitizer humanizer patterns, Documents scanned-PDF ocrmypdf status, Telemetry Pruner
-and Self-Hosted Reference Catalog, Dark/Light Grimstone v3 theme toggle), and Observatory views
+and Self-Hosted Reference Catalog, keyboard and focus in the vault tree, the dock index, the dialogs
+and the dock handles, the app window sizes, Dark/Light Grimstone v3 theme toggle), and Observatory views
 (Sky, Code, Status) under the strict Content-Security-Policy from tauri.conf.json.
 """
 import json
@@ -21,6 +22,7 @@ PORTA, TOKEN, SAIDA = sys.argv[1], sys.argv[2], Path(sys.argv[3])
 SAIDA.mkdir(parents=True, exist_ok=True)
 BASE = f"http://127.0.0.1:{PORTA}"
 CSP = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--csp=")), None)
+PASTA_LONGA = "Sessions"  # has to hold more notes than one page of the list (200); the test's fixture fills it
 RE_ERRO_VISIVEL = re.compile(
     r"(unavailable|failed|could not|error loading|error:|\berro\b|nao respondeu|não respondeu|unreachable|\bundefined\b|\bNaN\b|\[object Object\]|invalid bearer|refused)",
     re.I,
@@ -212,6 +214,174 @@ with sync_playwright() as p:
     resultado["telemetria"] = telemetria
     print(f"telemetria: servicos {telemetria['servicos']}, ram {telemetria['ram'] or '-'}, "
           f"pruner {telemetria['pruner_badge'] or '-'}, {len(eventos)} eventos")
+
+    # Keyboard, focus and window sizes. Each step stands alone: one that breaks is reported by name and the
+    # others still run.
+    eventos.clear()
+    teclado = {}
+
+    def passo_do_teclado(nome, fazer):
+        try:
+            teclado[nome] = fazer()
+        except Exception as e:  # noqa: BLE001
+            teclado[nome] = False
+            teclado.setdefault("erros", {})[nome] = f"{type(e).__name__}: {str(e)[:200]}"
+
+    def aberta(pasta):
+        return pg.evaluate("""f => {
+            const r = [...document.querySelectorAll('#explorer .dir-row')].find((x) => x.dataset.folder === f);
+            return r ? r.getAttribute('aria-expanded') : null;
+        }""", pasta)
+
+    def paradas():
+        return pg.locator('#explorer [tabindex="0"]').count()
+
+    def largura(seletor):
+        return pg.evaluate("s => Math.round(document.querySelector(s).getBoundingClientRect().width)", seletor)
+
+    def uma_parada_de_tab():
+        pg.click('button[data-tab="notes"]')
+        pg.wait_for_selector("#explorer .dir-row", timeout=10000)
+        return paradas() == 1
+
+    def foco_fica_na_pasta():
+        pasta = pg.locator("#explorer .dir-row").first
+        nome, antes = pasta.get_attribute("data-folder"), pasta.get_attribute("aria-expanded")
+        pasta.focus()
+        pg.keyboard.press("Enter")
+        mudou = espera(lambda: aberta(nome) not in (antes, None))
+        return mudou and pg.evaluate("document.activeElement?.dataset?.folder ?? null") == nome
+
+    def setas_movem():
+        pasta = pg.locator("#explorer .dir-row").first
+        nome = pasta.get_attribute("data-folder")
+        pasta.focus()
+        if aberta(nome) == "false":
+            pg.keyboard.press("ArrowRight")
+        pg.wait_for_selector("#explorer .note-row", timeout=10000)
+        pg.keyboard.press("ArrowDown")
+        desceu = pg.evaluate("(f) => { const a = document.activeElement;"
+                             " return !!a.closest('#explorer') && a.dataset.folder !== f; }", nome)
+        pg.keyboard.press("ArrowLeft")
+        return desceu and pg.evaluate("document.activeElement?.dataset?.folder ?? null") == nome and paradas() == 1
+
+    def carregar_mais_nao_arrasta_a_lista():
+        # The sample folder has more notes than one page of the list (200), see the test's fixture.
+        pasta = pg.locator(f'#explorer .dir-row[data-folder="{PASTA_LONGA}"]')
+        pasta.focus()
+        if aberta(PASTA_LONGA) == "false":
+            pg.keyboard.press("ArrowRight")
+        pg.wait_for_selector("#explorer [data-more]", timeout=10000)
+        pg.focus("#explorer [data-more]")
+        rolagem = "document.getElementById('explorer').scrollTop"
+        linhas = pg.locator("#explorer .note-row").count()
+        antes = pg.evaluate(rolagem)
+        pg.keyboard.press("Enter")
+        carregou = espera(lambda: pg.locator("#explorer .note-row").count() > linhas)
+        teclado["carregar_mais_rolou_px"] = round(abs(pg.evaluate(rolagem) - antes))
+        numa_nota = pg.evaluate("!!document.activeElement?.matches('#explorer .note-row')")
+        return carregou and antes > 1000 and teclado["carregar_mais_rolou_px"] < 100 and numa_nota
+
+    marcada = """() => [...document.querySelectorAll('#dock-indice.active .dock-indice-item')]
+        .findIndex((b) => b.getAttribute('aria-current') === 'true')"""
+
+    def indice_marca_a_secao():
+        pg.click('button[data-tab="vigia"]')
+        itens = pg.locator("#dock-indice.active .dock-indice-item")
+        itens.first.wait_for(timeout=5000)
+        ultimo = itens.count() - 1
+        itens.last.click()
+        pg.wait_for_timeout(1200)  # the smooth scroll runs its course; the mark must outlive it
+        no_clique = pg.evaluate(marcada) == ultimo
+        pg.hover("#tab-vigia .vigia-card >> nth=-1")
+        pg.mouse.wheel(0, -20000)
+        no_topo = espera(lambda: pg.evaluate(marcada) == 0)
+        teclado["indice_do_vigia"] = ultimo + 1
+        return no_clique and no_topo
+
+    def logs_sem_coluna():
+        pg.click('button[data-tab="logs"]')
+        sumiu = espera(lambda: pg.evaluate("getComputedStyle(document.getElementById('left-dock')).display === 'none'"))
+        pg.click('button[data-tab="notes"]')
+        return sumiu
+
+    def dialogo_prende_e_devolve_o_foco():
+        pg.focus("#btn-settings-trigger")
+        pg.keyboard.press("Enter")
+        pg.wait_for_selector("#settings-modal:not([hidden])", timeout=5000)
+        dentro = "document.getElementById('settings-modal').contains(document.activeElement)"
+        entrou = pg.evaluate(dentro)
+        pg.keyboard.press("Shift+Tab")
+        ficou = pg.evaluate(dentro)
+        pg.keyboard.press("Control+2")
+        aba_atras = pg.evaluate("document.querySelector('button[data-tab].active').dataset.tab")
+        pg.keyboard.press("Escape")
+        fechou = espera(lambda: pg.evaluate("document.getElementById('settings-modal').hidden"))
+        voltou = pg.evaluate("document.activeElement?.id ?? null") == "btn-settings-trigger"
+        teclado["dialogo"] = {"entrou": entrou, "ficou": ficou, "aba_atras": aba_atras, "fechou": fechou, "voltou": voltou}
+        return entrou and ficou and aba_atras == "notes" and fechou and voltou
+
+    def primeira_abertura_prende_o_tab():
+        # Shown by hand: this daemon has a vault, so the screen never opens by itself here.
+        pg.evaluate("document.getElementById('primeira-abertura').hidden = false")
+        try:
+            pg.focus("#primeira-abertura-pasta")
+            passos = []
+            for _ in range(3):
+                pg.keyboard.press("Tab")
+                passos.append(pg.evaluate("document.getElementById('primeira-abertura').contains(document.activeElement)"))
+            pg.keyboard.press("Escape")
+            return all(passos) and pg.evaluate("!document.getElementById('primeira-abertura').hidden")
+        finally:
+            pg.evaluate("document.getElementById('primeira-abertura').hidden = true")
+
+    def divisoria_responde_as_setas():
+        antes = largura("#left-dock")
+        pg.focus("#left-resizer")
+        pg.keyboard.press("ArrowRight")
+        depois, valor = largura("#left-dock"), pg.get_attribute("#left-resizer", "aria-valuenow")
+        pg.keyboard.press("ArrowLeft")
+        return depois == antes + 16 and valor == str(depois) and largura("#left-dock") == antes
+
+    def divisoria_segue_o_ponteiro():
+        caixa = pg.locator("#left-resizer").bounding_box()
+        x, y = caixa["x"] + 2, caixa["y"] + 200
+        pg.mouse.move(x, y)
+        pg.mouse.down()
+        pg.mouse.move(x + 40, y, steps=4)
+        pg.mouse.up()
+        novo = pg.locator("#left-resizer").bounding_box()["x"]
+        teclado["divisoria_longe_do_ponteiro_px"] = round(abs(novo - (x + 40)))
+        pg.mouse.move(novo + 2, y)
+        pg.mouse.down()
+        pg.mouse.move(caixa["x"], y, steps=4)
+        pg.mouse.up()
+        return teclado["divisoria_longe_do_ponteiro_px"] <= 3
+
+    def conteudo_tem_piso_na_janela_do_app():
+        # The sizes of tauri.conf.json: the window opens at 1100x750 and goes down to 900x600.
+        medidas = {}
+        try:
+            for w, h in ((1100, 750), (900, 600)):
+                pg.set_viewport_size({"width": w, "height": h})
+                pg.wait_for_timeout(300)
+                medidas[str(w)] = {"conteudo": largura(".main"), "grafo": largura("#graph-pane"),
+                                   "sobra": pg.evaluate("document.documentElement.scrollWidth - innerWidth")}
+        finally:
+            pg.set_viewport_size({"width": 1500, "height": 1000})
+            pg.wait_for_timeout(300)
+        teclado["larguras"] = medidas
+        return (all(m["conteudo"] >= 480 and m["sobra"] == 0 for m in medidas.values())
+                and medidas["1100"]["grafo"] >= 220 and medidas["900"]["grafo"] == 0 and largura("#graph-pane") == 380)
+
+    for passo_t in (uma_parada_de_tab, foco_fica_na_pasta, setas_movem, carregar_mais_nao_arrasta_a_lista,
+                    indice_marca_a_secao, logs_sem_coluna, dialogo_prende_e_devolve_o_foco,
+                    primeira_abertura_prende_o_tab, divisoria_responde_as_setas, divisoria_segue_o_ponteiro,
+                    conteudo_tem_piso_na_janela_do_app):
+        passo_do_teclado(passo_t.__name__, passo_t)
+    teclado["eventos"] = list(eventos)
+    resultado["teclado"] = teclado
+    print(f"teclado: {teclado}")
 
     # Grimstone v3 Dark / Light Theme toggle
     eventos.clear()

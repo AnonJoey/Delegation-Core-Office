@@ -223,14 +223,84 @@ function setupServerControls() {
   }
 }
 
-// ── System Status & Telemetry ────────────────────────────────────────────────
+// ── Modal dialogs ────────────────────────────────────────────────────────────
+// The two dialogs (new process, settings) were shown by clearing [hidden] and nothing else: the focus
+// stayed on the page behind, Tab walked out of the dialog, Escape did nothing and closing left the focus
+// on the page body. openModal and closeModal give them the behaviour that role="dialog" declares.
+let modalReturnFocus = null;
 
-function dot(ok) {
-  return `<span class="dot ${ok ? "ok" : "bad"}"></span>`;
+function modalFocusables(modal) {
+  return [...modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter((e) => !e.disabled && e.getClientRects().length > 0);
 }
 
-function stat(label, valueHtml) {
-  return `<span class="stat"><span class="stat-label">${label}</span>${valueHtml}</span>`;
+// `opener` is the control the focus goes back to. It is passed in because a webview that does not
+// focus a button on a mouse click (WKWebView follows that macOS convention) leaves the body as the
+// active element.
+function openModal(modal, first = null, opener = null) {
+  modalReturnFocus = opener || document.activeElement;
+  modal.hidden = false;
+  (first || modalFocusables(modal)[0])?.focus();
+}
+
+// What holds the keyboard: an open dialog, or the first-open screen. While there is one, the page
+// behind does not answer its own shortcuts (Ctrl+1..9, Ctrl+Tab, Ctrl+\).
+function keyboardHolder() {
+  return [...document.querySelectorAll(".modal-backdrop")].find((m) => !m.hidden)
+    || document.querySelector(".primeira-abertura:not([hidden])");
+}
+
+function closeModal(modal) {
+  if (modal.hidden) return;
+  modal.hidden = true;
+  if (modalReturnFocus?.isConnected) modalReturnFocus.focus();
+  modalReturnFocus = null;
+}
+
+function setupModalKeys() {
+  document.addEventListener("keydown", (ev) => {
+    const dialog = [...document.querySelectorAll(".modal-backdrop")].find((m) => !m.hidden);
+    // The first-open screen covers the whole page and is not something to dismiss: it keeps Tab, as
+    // a dialog does, and ignores Escape. Behind it sit the ribbon and the window buttons, hidden but
+    // still in the tab order (27 of the 29 stops on the page, measured on a computer with no vault).
+    const modal = dialog || document.querySelector(".primeira-abertura:not([hidden])");
+    if (!modal) return;
+    if (ev.key === "Escape") {
+      if (!dialog) return;
+      ev.preventDefault();
+      closeModal(modal);
+      return;
+    }
+    if (ev.key !== "Tab" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const stops = modalFocusables(modal);
+    if (!stops.length) {
+      ev.preventDefault();
+      return;
+    }
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const inside = modal.contains(document.activeElement);
+    if (!inside || (!ev.shiftKey && document.activeElement === last)) {
+      ev.preventDefault();
+      first.focus();
+    } else if (ev.shiftKey && document.activeElement === first) {
+      ev.preventDefault();
+      last.focus();
+    }
+  });
+}
+
+// ── System Status & Telemetry ────────────────────────────────────────────────
+
+// Filled when it is up, hollow when it is missing, hollow and thin when this mode does not use it:
+// the shape carries the state, because the two hues sit 1.29:1 apart on the dark theme.
+function dot(ok, unused = false) {
+  return `<span class="dot ${ok ? "ok" : unused ? "off" : "bad"}"></span>`;
+}
+
+function stat(label, valueHtml, hint = "") {
+  const title = hint ? ` title="${escapeHtml(hint)}"` : "";
+  return `<span class="stat"${title}><span class="stat-label">${label}</span>${valueHtml}</span>`;
 }
 
 let llamaTogglePending = false;
@@ -249,12 +319,17 @@ async function refreshStatus() {
   const el = document.getElementById("status-fields");
   try {
     const s = await apiGet("/api/status");
+    // Agent mode runs with no local model (Settings says so), so a missing binary, model or server is
+    // the expected state there: it is shown as a fact, without the fault mark.
+    const semLlama = s.engine_mode === "agent";
+    const dica = semLlama ? "Not used in agent mode: synthesis is delegated to the calling agent." : "";
     el.innerHTML = [
       stat("Vault", `${dot(s.vault_ok)}${s.vault_ok ? "ok" : "missing"}`),
-      stat("Binary", `${dot(s.binary_ok)}${s.binary_ok ? "ok" : "missing"}`),
-      stat("Model", `${dot(s.model_ok)}${s.model_ok ? "ok" : "missing"}`),
-      stat("llama.cpp", `${dot(s.llama_state === "online")}${escapeHtml(s.llama_state)}`),
-      stat("Notes", escapeHtml(s.indexed_notes ?? s.chroma_indexed_notes ?? "not reported")),
+      stat("Binary", `${dot(s.binary_ok, semLlama)}${s.binary_ok ? "ok" : "missing"}`, dica),
+      stat("Model", `${dot(s.model_ok, semLlama)}${s.model_ok ? "ok" : "missing"}`, dica),
+      stat("llama.cpp", `${dot(s.llama_state === "online", semLlama)}${escapeHtml(s.llama_state)}`, dica),
+      stat("Indexed", escapeHtml(s.indexed_notes ?? s.chroma_indexed_notes ?? "not reported"),
+        "Notes in the search index. The vault can hold more than this until a reindex runs."),
       stat("Mode", escapeHtml(s.engine_mode)),
       stat("Synth", s.synthesis_enabled ? "on" : "off"),
     ].join("");
@@ -280,7 +355,7 @@ async function refreshStatus() {
     }
     const sbNotes = document.getElementById("sb-notes-val");
     const nIndexed = s.indexed_notes ?? s.chroma_indexed_notes;
-    if (sbNotes && nIndexed != null) sbNotes.textContent = `${nIndexed} notes`;
+    if (sbNotes && nIndexed != null) sbNotes.textContent = `${nIndexed} indexed`;
     const sbModel = document.getElementById("sb-model-val");
     if (sbModel && s.bge_model) sbModel.textContent = s.bge_model;
     const sbEngine = document.getElementById("sb-engine-val");
@@ -415,8 +490,10 @@ function activateTab(name, { persist = true, load = true } = {}) {
   if (!btn || !panel) return false;
 
   document.querySelectorAll(".dock-panel").forEach((d) => d.classList.remove("active"));
-  const dock = document.getElementById(`dock-${name}`);
+  const dock = document.getElementById(`dock-${name}`) || buildDockIndex(panel);
   if (dock) dock.classList.add("active");
+  // A tab with nothing to put in the dock gives the column back to its content.
+  document.getElementById("left-dock")?.classList.toggle("sem-conteudo", !dock);
   const dockTitle = document.getElementById("dock-title");
   if (dockTitle) dockTitle.textContent = DOCK_TITLES[name] || name;
   if (load) {
@@ -445,6 +522,65 @@ function activateTab(name, { persist = true, load = true } = {}) {
   return true;
 }
 
+// Vigia, Instance and Logs are one scrolling page each and never had a dock panel, so the 260px column
+// stood empty beside them. A page with two or more cards gets an index of its sections there; a page
+// with fewer (Logs) returns null and activateTab hides the column.
+const dockIndexWatched = new WeakSet();
+
+function buildDockIndex(panel) {
+  const dock = document.getElementById("dock-indice");
+  const list = document.getElementById("dock-indice-lista");
+  if (!dock || !list) return null;
+  const cards = [...panel.querySelectorAll(".vigia-card")].filter((c) => c.querySelector("h3"));
+  if (cards.length < 2) return null;
+  list.innerHTML = cards.map((c, i) =>
+    `<button type="button" class="dock-indice-item" data-secao="${i}">${escapeHtml(c.querySelector("h3").textContent.trim())}</button>`).join("");
+  const items = [...list.querySelectorAll(".dock-indice-item")];
+  const mark = (i) => items.forEach((b, j) => {
+    if (j === i) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  });
+  // A click names its section outright. The page cannot always bring that card to the top (the last
+  // ones never get there, and "Last tool calls" ended marked as "Schedule"), so the mark stays where
+  // the click put it until the reader scrolls by hand.
+  let held = null;
+  items.forEach((b, i) => b.addEventListener("click", () => {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    held = i;
+    mark(i);
+    cards[i].scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
+  }));
+  const scroller = panel.querySelector(".fleet-inspector") || panel;
+  const follow = () => {
+    if (!dock.classList.contains("active") || list.firstChild !== items[0]) return;
+    if (held != null) { mark(held); return; }
+    // The current section is the last card whose top has passed the top of the scrolling page; at the
+    // end of the page it is the last card, which cannot pass it.
+    const line = scroller.getBoundingClientRect().top + 24;
+    const tops = cards.map((c) => c.getBoundingClientRect().top);
+    let current = 0;
+    tops.forEach((t, i) => { if (t <= line) current = i; });
+    const atEnd = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+    if (atEnd) current = cards.length - 1;
+    // Cards side by side share a top: the section is the first of that row.
+    while (current > 0 && Math.abs(tops[current - 1] - tops[current]) < 2) current -= 1;
+    mark(current);
+  };
+  if (!dockIndexWatched.has(scroller)) {
+    dockIndexWatched.add(scroller);
+    scroller.addEventListener("scroll", () => scroller.dockIndexFollow?.(), { passive: true });
+    for (const gesture of ["wheel", "touchmove", "keydown", "mousedown"]) {
+      scroller.addEventListener(gesture, () => scroller.dockIndexRelease?.(), { passive: true });
+    }
+  }
+  scroller.dockIndexFollow = follow;
+  scroller.dockIndexRelease = () => { held = null; };
+  // The page keeps its scroll position between visits, so the mark is read from it, once the tab
+  // is on screen, instead of going back to the first section.
+  mark(0);
+  requestAnimationFrame(follow);
+  return dock;
+}
+
 function cycleTab(step) {
   const btns = tabButtons();
   const i = btns.findIndex((b) => b.classList.contains("active"));
@@ -458,26 +594,52 @@ function cycleTab(step) {
 // because a pane you deliberately hid should stay hidden across restarts.
 const GRAPH_PANE_KEY = "dc.graphPaneCollapsed";
 
-function setGraphPaneCollapsed(collapsed) {
+// Under this width the three columns do not fit: the ribbon (48 px), the navigator (260), the two
+// handles (10), the 480 px the content keeps (styles.css, .main) and the graph at its 220 px minimum
+// add up to 1018. In a narrow window the graph starts closed whatever was saved; opened by hand, it
+// takes the navigator's place until it is closed or the window widens. Neither touches the saved
+// choice, which is about the wide window.
+const NARROW_WINDOW_QUERY = "(max-width: 1017px)";
+let narrowWindow = null;
+let graphPaneCollapsedChoice = false;
+let graphPaneOpenWhileNarrow = false;
+
+function applyGraphPane() {
   const pane = document.getElementById("graph-pane");
   const btn = document.getElementById("btn-toggle-graph-pane");
   if (!pane) return;
+  const narrow = Boolean(narrowWindow?.matches);
+  const collapsed = narrow ? !graphPaneOpenWhileNarrow : graphPaneCollapsedChoice;
   pane.classList.toggle("collapsed", collapsed);
+  document.getElementById("left-dock")?.classList.toggle("cede-ao-grafo", narrow && !collapsed);
   if (btn) {
     btn.classList.toggle("collapsed", collapsed);
     btn.setAttribute("aria-pressed", collapsed ? "true" : "false");
   }
-  try { localStorage.setItem(GRAPH_PANE_KEY, collapsed ? "1" : "0"); } catch { /* ignore */ }
   // No manual canvas resize here: ForceGraph already observes its own parent, and
   // going from display:none back to visible fires that observer on its own.
+}
+
+function setGraphPaneCollapsed(collapsed) {
+  if (narrowWindow?.matches) {
+    graphPaneOpenWhileNarrow = !collapsed;
+  } else {
+    graphPaneCollapsedChoice = collapsed;
+    try { localStorage.setItem(GRAPH_PANE_KEY, collapsed ? "1" : "0"); } catch { /* ignore */ }
+  }
+  applyGraphPane();
 }
 
 function setupGraphPaneToggle() {
   const btn = document.getElementById("btn-toggle-graph-pane");
   if (!btn) return;
-  let collapsed = false;
-  try { collapsed = localStorage.getItem(GRAPH_PANE_KEY) === "1"; } catch { /* ignore */ }
-  setGraphPaneCollapsed(collapsed);
+  try { graphPaneCollapsedChoice = localStorage.getItem(GRAPH_PANE_KEY) === "1"; } catch { /* ignore */ }
+  narrowWindow = window.matchMedia(NARROW_WINDOW_QUERY);
+  narrowWindow.addEventListener("change", () => {
+    graphPaneOpenWhileNarrow = false;
+    applyGraphPane();
+  });
+  applyGraphPane();
 
   btn.addEventListener("click", () => {
     setGraphPaneCollapsed(!document.getElementById("graph-pane").classList.contains("collapsed"));
@@ -485,6 +647,7 @@ function setupGraphPaneToggle() {
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
+      if (keyboardHolder()) return;
       e.preventDefault();
       setGraphPaneCollapsed(!document.getElementById("graph-pane").classList.contains("collapsed"));
     }
@@ -497,7 +660,7 @@ function setupNavigation() {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
+    if (!(e.ctrlKey || e.metaKey) || keyboardHolder()) return;
     if (e.key === "Tab") {
       e.preventDefault();
       cycleTab(e.shiftKey ? -1 : 1);
@@ -640,8 +803,8 @@ function explorerRows(nodes, out) {
     const expandable = n.children.length > 0 || n.count > 0;
     const caret = expandable ? (expanded ? "▾" : "▸") : "&nbsp;";
     out.push(`<div class="list-item dir-row ${indentClass(n.depth)} ${n.path === selectedFolder ? "active" : ""}"
-      data-folder="${escapeHtml(n.path)}" tabindex="0"
-      role="treeitem" aria-expanded="${expandable ? expanded : ""}">
+      data-folder="${escapeHtml(n.path)}" tabindex="-1"
+      role="treeitem"${expandable ? ` aria-expanded="${expanded}"` : ""}>
       <span class="dir-caret">${caret}</span>
       ${escapeHtml(n.name)} <span class="count">${n.count}</span>
     </div>`);
@@ -660,7 +823,7 @@ function explorerRows(nodes, out) {
     }
     for (const note of listing.notes) {
       out.push(`<div class="list-item note-row ${indentClass(n.depth + 1)} ${note.path === currentNotePath ? "active" : ""}"
-        data-path="${escapeHtml(note.path)}" tabindex="0"
+        data-path="${escapeHtml(note.path)}" tabindex="-1"
         role="treeitem">${escapeHtml(note.title)}</div>`);
     }
     if (listing.has_more) {
@@ -671,16 +834,78 @@ function explorerRows(nodes, out) {
   }
 }
 
+// ── Explorer keyboard ────────────────────────────────────────────────────────
+// role="tree" promises one tab stop and arrow keys. Every row used to be a tab stop of its own (33 of
+// them with one folder open on a 66-note vault), the arrows did nothing, and opening a folder with
+// Enter dropped the focus to the page, because the rows are rebuilt on every change.
+function explorerRowList(el) {
+  return [...el.querySelectorAll(".list-item, .list-more")];
+}
+
+function explorerRowKey(row) {
+  const d = row?.dataset;
+  if (!d) return null;
+  if (d.folder != null) return `d:${d.folder}`;
+  if (d.path != null) return `n:${d.path}`;
+  if (d.more != null) return `m:${d.more}`;
+  return null;
+}
+
+function setExplorerTabStop(el, row) {
+  explorerRowList(el).forEach((r) => { r.tabIndex = r === row ? 0 : -1; });
+}
+
+// The folder a row sits in, read from its path. The indent class would not do: it stops at depth 8,
+// so a note nine folders deep would jump to its grandparent. The climb is the one of
+// nearestListedAncestor: a folder with no notes of its own has no row.
+function explorerParentRow(rows, row) {
+  const d = row.dataset;
+  const parts = (d.more != null ? `${d.more}/` : d.folder ?? d.path ?? "").split("/");
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const dir = parts.slice(0, i).join("/");
+    const found = rows.find((r) => r.dataset.folder === dir);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function onExplorerKeydown(ev) {
+  if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+  const el = ev.currentTarget;
+  const row = ev.target.closest?.(".list-item, .list-more");
+  if (!row || !el.contains(row)) return;
+  const rows = explorerRowList(el);
+  const i = rows.indexOf(row);
+  const go = (r) => { if (r) { setExplorerTabStop(el, r); r.focus(); } };
+  const isDir = row.classList.contains("dir-row");
+  const state = row.getAttribute("aria-expanded");
+  if (ev.key === "ArrowDown") go(rows[i + 1]);
+  else if (ev.key === "ArrowUp") go(rows[i - 1]);
+  else if (ev.key === "Home") go(rows[0]);
+  else if (ev.key === "End") go(rows[rows.length - 1]);
+  else if (ev.key === "ArrowRight" && isDir && state === "false") toggleFolder(row.dataset.folder);
+  else if (ev.key === "ArrowRight" && isDir && state === "true") go(rows[i + 1]);
+  else if (ev.key === "ArrowLeft" && isDir && state === "true") toggleFolder(row.dataset.folder);
+  else if (ev.key === "ArrowLeft") go(explorerParentRow(rows, row));
+  else if (ev.key === " " && !row.matches("button")) row.click();
+  else return;
+  ev.preventDefault();
+}
+
 function renderExplorer() {
   const el = document.getElementById("explorer");
   if (!el || !vaultDirs) return;
+  // Every render replaces the rows, so the one that had keyboard focus is found again by what it stands
+  // for (a folder, a note, a "load more") and focused once the new rows are in.
+  const focusKey = el.contains(document.activeElement) ? explorerRowKey(document.activeElement) : null;
+  const focusIndex = focusKey ? explorerRowList(el).indexOf(document.activeElement) : -1;
 
   // The filter searches the whole vault server-side, so its hits are a flat list
   // that belongs to no one directory — the tree is set aside while it is active
   // rather than trying to graft unrelated paths into it.
   if (findResults) {
     el.innerHTML = findResults.results.length
-      ? findResults.results.map((n) => `<div class="list-item note-row" data-path="${escapeHtml(n.path)}" tabindex="0">
+      ? findResults.results.map((n) => `<div class="list-item note-row" data-path="${escapeHtml(n.path)}" tabindex="-1" role="treeitem">
           ${escapeHtml(n.title)}<span class="note-dir">${escapeHtml(n.path.split("/").slice(0, -1).join("/"))}</span>
         </div>`).join("")
       : paneState("No matches", "No note title or path contains that text.");
@@ -708,6 +933,31 @@ function renderExplorer() {
       loadNotes(btn.dataset.more, Number(btn.dataset.shown), true);
     });
   });
+
+  // One tab stop for the whole tree (roving tabindex); the arrow keys move inside it.
+  const rows = explorerRowList(el);
+  let kept = null;
+  if (focusKey) {
+    const same = rows.find((r) => explorerRowKey(r) === focusKey);
+    const atPlace = rows[Math.min(focusIndex, rows.length - 1)] || null;
+    // "Load more" gives way to the notes it loaded: the focus goes to the first of them, the row now
+    // at the button's place, not to the next button 200 rows below. A row that is gone hands the
+    // focus to the one at its place.
+    kept = focusKey.startsWith("m:") && same !== atPlace ? atPlace : (same || atPlace);
+  }
+  const stop = kept || el.querySelector(".note-row.active") || el.querySelector(".dir-row.active") || rows[0];
+  if (stop) setExplorerTabStop(el, stop);
+  // Without scrolling: the reader is already looking at this row, and a redraw is no reason to move
+  // the list (with the focus on "Load more" it jumped 6567 px on a folder of 463 notes).
+  if (focusKey && stop) stop.focus({ preventScroll: true });
+  if (!el.dataset.keys) {
+    el.dataset.keys = "1";
+    el.addEventListener("keydown", onExplorerKeydown);
+    el.addEventListener("focusin", (ev) => {
+      const row = ev.target.closest?.(".list-item, .list-more");
+      if (row) setExplorerTabStop(el, row);
+    });
+  }
 }
 
 // Kept as the name the rest of the file calls; both lists are one tree now.
@@ -880,6 +1130,7 @@ async function selectNote(path, el) {
     currentNoteContent = note.content;
 
     titleEl.textContent = note.title;
+    titleEl.title = note.title;
     folderEl.textContent = path.split("/")[0] || "Vault";
     header.hidden = false;
 
@@ -1209,9 +1460,9 @@ function setupProcesses() {
   }
 
   const modal = document.getElementById("new-task-modal");
-  document.getElementById("tasks-new-btn").addEventListener("click", () => (modal.hidden = false));
-  document.getElementById("modal-close-btn").addEventListener("click", () => (modal.hidden = true));
-  document.getElementById("modal-cancel-btn").addEventListener("click", () => (modal.hidden = true));
+  document.getElementById("tasks-new-btn").addEventListener("click", (ev) => openModal(modal, document.getElementById("task-name"), ev.currentTarget));
+  document.getElementById("modal-close-btn").addEventListener("click", () => closeModal(modal));
+  document.getElementById("modal-cancel-btn").addEventListener("click", () => closeModal(modal));
 
   document.getElementById("new-task-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1222,7 +1473,7 @@ function setupProcesses() {
 
     try {
       const proc = await apiPost("/api/processes/create", { name, description, steps });
-      modal.hidden = true;
+      closeModal(modal);
       document.getElementById("new-task-form").reset();
       loadProcessList();
       selectProcess(proc.id);
@@ -1777,13 +2028,12 @@ function setupSettingsModal() {
   if (!modal || !triggerBtn) return;
 
   triggerBtn.addEventListener("click", () => {
-    modal.hidden = false;
+    openModal(modal, modal.querySelector(".settings-nav-item.active"), triggerBtn);
     loadSettings();
   });
 
-  const closeModal = () => (modal.hidden = true);
-  closeBtn.addEventListener("click", closeModal);
-  cancelBtn.addEventListener("click", closeModal);
+  closeBtn.addEventListener("click", () => closeModal(modal));
+  cancelBtn.addEventListener("click", () => closeModal(modal));
 
   document.querySelectorAll(".settings-nav-item").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1945,10 +2195,24 @@ function setupPaneResizer() {
 
     let dragging = false;
 
+    const setWidth = (raw) => {
+      const width = Math.round(Math.max(min, Math.min(max, raw)));
+      pane.style.width = `${width}px`;
+      // What the separator reports is the width the dock got, which the content column's floor can
+      // hold under the width that was asked for.
+      const got = Math.round(pane.getBoundingClientRect().width);
+      resizer.setAttribute("aria-valuenow", String(got || width));
+    };
+    const saveWidth = () => {
+      try { localStorage.setItem(`dc.${pid}.width`, pane.style.width); } catch { /* ignore */ }
+    };
+
     window.addEventListener("mousemove", (e) => {
       if (!dragging) return;
-      const raw = side === "left" ? e.clientX : window.innerWidth - e.clientX;
-      pane.style.width = `${Math.max(min, Math.min(max, raw))}px`;
+      // Measured from the dock's own far edge, not from the window's: the navigator starts after the
+      // ribbon, and taking the pointer's x as its width put the handle 48 px ahead of the pointer.
+      const box = pane.getBoundingClientRect();
+      setWidth(side === "left" ? e.clientX - box.left : box.right - e.clientX);
     });
 
     window.addEventListener("mouseup", () => {
@@ -1957,7 +2221,25 @@ function setupPaneResizer() {
       resizer.classList.remove("resizing");
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      try { localStorage.setItem(`dc.${pid}.width`, pane.style.width); } catch { /* ignore */ }
+      saveWidth();
+    });
+
+    // The handle is a separator with a value: the arrows move it 16 px (64 with Shift), Home and End
+    // go to the limits. The arrow says where the handle goes, so on the right dock Left widens it.
+    resizer.addEventListener("keydown", (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const step = e.shiftKey ? 64 : 16;
+      const outward = side === "left" ? 1 : -1;
+      const now = pane.getBoundingClientRect().width;
+      let next = null;
+      if (e.key === "ArrowRight") next = now + outward * step;
+      else if (e.key === "ArrowLeft") next = now - outward * step;
+      else if (e.key === "Home") next = min;
+      else if (e.key === "End") next = max;
+      if (next == null) return;
+      e.preventDefault();
+      setWidth(next);
+      saveWidth();
     });
 
     resizer.addEventListener("mousedown", () => {
@@ -1969,7 +2251,10 @@ function setupPaneResizer() {
 
     try {
       const saved = localStorage.getItem(`dc.${pid}.width`);
-      if (saved) pane.style.width = saved;
+      if (saved) {
+        pane.style.width = saved;
+        if (Number.isFinite(parseInt(saved, 10))) resizer.setAttribute("aria-valuenow", String(parseInt(saved, 10)));
+      }
     } catch { /* ignore */ }
   }
 }
@@ -2113,6 +2398,12 @@ function mostrarPrimeiraAbertura(estado) {
       botao.disabled = false;
     }
   });
+  // There is no form around the field and the button, so Enter in the field did nothing.
+  campo.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" || botao.disabled) return;
+    ev.preventDefault();
+    botao.click();
+  });
 }
 
 async function main() {
@@ -2125,6 +2416,7 @@ async function main() {
   setupThemeToggle();
   setupServerControls();
   setupSettingsModal();
+  setupModalKeys();
   setupPaneResizer();
   setupNavigation();
   setupNotesFilter();
@@ -2900,7 +3192,7 @@ async function refreshTelemetryStudio() {
     if (diskPath) diskPath.textContent = disk.path || "--";
     const host = document.getElementById("hw-host");
     if (host) host.textContent = data.host || "--";
-    if (glanceNvme) glanceNvme.textContent = disk.free_gb != null ? `${disk.free_gb} GB free (${diskPct ?? "--"}%)` : "--";
+    if (glanceNvme) glanceNvme.textContent = disk.free_gb != null ? `${disk.free_gb} GB free (${diskPct ?? "--"}% used)` : "--";
 
     const ramFill = document.getElementById("hw-ram-fill");
     const ramPctEl = document.getElementById("hw-ram-used-pct");
