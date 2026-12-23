@@ -594,26 +594,52 @@ function cycleTab(step) {
 // because a pane you deliberately hid should stay hidden across restarts.
 const GRAPH_PANE_KEY = "dc.graphPaneCollapsed";
 
-function setGraphPaneCollapsed(collapsed) {
+// Under this width the three columns do not fit: the ribbon (48 px), the navigator (260), the two
+// handles (10), the 480 px the content keeps (styles.css, .main) and the graph at its 220 px minimum
+// add up to 1018. In a narrow window the graph starts closed whatever was saved; opened by hand, it
+// takes the navigator's place until it is closed or the window widens. Neither touches the saved
+// choice, which is about the wide window.
+const NARROW_WINDOW_QUERY = "(max-width: 1017px)";
+let narrowWindow = null;
+let graphPaneCollapsedChoice = false;
+let graphPaneOpenWhileNarrow = false;
+
+function applyGraphPane() {
   const pane = document.getElementById("graph-pane");
   const btn = document.getElementById("btn-toggle-graph-pane");
   if (!pane) return;
+  const narrow = Boolean(narrowWindow?.matches);
+  const collapsed = narrow ? !graphPaneOpenWhileNarrow : graphPaneCollapsedChoice;
   pane.classList.toggle("collapsed", collapsed);
+  document.getElementById("left-dock")?.classList.toggle("cede-ao-grafo", narrow && !collapsed);
   if (btn) {
     btn.classList.toggle("collapsed", collapsed);
     btn.setAttribute("aria-pressed", collapsed ? "true" : "false");
   }
-  try { localStorage.setItem(GRAPH_PANE_KEY, collapsed ? "1" : "0"); } catch { /* ignore */ }
   // No manual canvas resize here: ForceGraph already observes its own parent, and
   // going from display:none back to visible fires that observer on its own.
+}
+
+function setGraphPaneCollapsed(collapsed) {
+  if (narrowWindow?.matches) {
+    graphPaneOpenWhileNarrow = !collapsed;
+  } else {
+    graphPaneCollapsedChoice = collapsed;
+    try { localStorage.setItem(GRAPH_PANE_KEY, collapsed ? "1" : "0"); } catch { /* ignore */ }
+  }
+  applyGraphPane();
 }
 
 function setupGraphPaneToggle() {
   const btn = document.getElementById("btn-toggle-graph-pane");
   if (!btn) return;
-  let collapsed = false;
-  try { collapsed = localStorage.getItem(GRAPH_PANE_KEY) === "1"; } catch { /* ignore */ }
-  setGraphPaneCollapsed(collapsed);
+  try { graphPaneCollapsedChoice = localStorage.getItem(GRAPH_PANE_KEY) === "1"; } catch { /* ignore */ }
+  narrowWindow = window.matchMedia(NARROW_WINDOW_QUERY);
+  narrowWindow.addEventListener("change", () => {
+    graphPaneOpenWhileNarrow = false;
+    applyGraphPane();
+  });
+  applyGraphPane();
 
   btn.addEventListener("click", () => {
     setGraphPaneCollapsed(!document.getElementById("graph-pane").classList.contains("collapsed"));

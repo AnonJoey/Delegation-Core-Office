@@ -787,11 +787,16 @@ body {
 }
 
 /* Main Content Area */
+/* The content column keeps 480 px, and the docks give way to it. The app window opens at 1100x750 and
+   goes down to 900x600 (tauri.conf.json); with a fixed 260 px navigator and a fixed 380 px graph the
+   content was 402 px wide in the first and 202 px in the second, where the Instance page broke its
+   values one syllable a line. Now the graph narrows first (to its 220 px minimum), then the navigator
+   (to 180), and under 1018 px the graph starts closed (main.js, NARROW_WINDOW). */
 .main {
   flex: 1;
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  min-width: 480px;
   background: transparent;
 }
 
@@ -848,8 +853,9 @@ body {
    column holds whatever is open, and the graph sits in a right dock that can be
    dismissed. Each dock keeps its own width, dragged and remembered. */
 .left-dock {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   width: 260px;
+  min-width: 180px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -858,9 +864,13 @@ body {
   overflow: hidden;
 }
 
+/* The shrink factor is what makes the graph give way before the navigator: flex divides a shortage
+   by factor times width, so at 10000 to 1 the navigator loses a hundredth of a pixel until the graph
+   reaches its minimum. */
 .right-dock {
-  flex: 0 0 auto;
+  flex: 0 10000 auto;
   width: 380px;
+  min-width: 220px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -875,8 +885,12 @@ body {
 /* A tab with no navigator and no sections to index (Logs) has nothing to put here. */
 .left-dock.sem-conteudo { display: none; }
 
+/* In a narrow window the graph, opened by hand, takes the navigator's place: the three do not fit. */
+.left-dock.cede-ao-grafo { display: none; }
+
 /* A resizer next to a hidden dock would be a handle that drags nothing. */
 .left-dock.sem-conteudo + #left-resizer,
+.left-dock.cede-ao-grafo + #left-resizer,
 .left-dock.collapsed + #left-resizer,
 #right-resizer:has(+ .right-dock.collapsed) { display: none; }
 
