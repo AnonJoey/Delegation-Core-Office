@@ -791,9 +791,18 @@ function setExplorerTabStop(el, row) {
   explorerRowList(el).forEach((r) => { r.tabIndex = r === row ? 0 : -1; });
 }
 
-function explorerIndent(row) {
-  const m = /indent-(\d+)/.exec(row.className);
-  return m ? Number(m[1]) : 0;
+// The folder a row sits in, read from its path. The indent class would not do: it stops at depth 8,
+// so a note nine folders deep would jump to its grandparent. The climb is the one of
+// nearestListedAncestor: a folder with no notes of its own has no row.
+function explorerParentRow(rows, row) {
+  const d = row.dataset;
+  const parts = (d.more != null ? `${d.more}/` : d.folder ?? d.path ?? "").split("/");
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const dir = parts.slice(0, i).join("/");
+    const found = rows.find((r) => r.dataset.folder === dir);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 function onExplorerKeydown(ev) {
@@ -813,10 +822,8 @@ function onExplorerKeydown(ev) {
   else if (ev.key === "ArrowRight" && isDir && state === "false") toggleFolder(row.dataset.folder);
   else if (ev.key === "ArrowRight" && isDir && state === "true") go(rows[i + 1]);
   else if (ev.key === "ArrowLeft" && isDir && state === "true") toggleFolder(row.dataset.folder);
-  else if (ev.key === "ArrowLeft") {
-    const depth = explorerIndent(row);
-    go(rows.slice(0, i).reverse().find((r) => r.classList.contains("dir-row") && explorerIndent(r) < depth));
-  } else if (ev.key === " " && !row.matches("button")) row.click();
+  else if (ev.key === "ArrowLeft") go(explorerParentRow(rows, row));
+  else if (ev.key === " " && !row.matches("button")) row.click();
   else return;
   ev.preventDefault();
 }
@@ -827,6 +834,7 @@ function renderExplorer() {
   // Every render replaces the rows, so the one that had keyboard focus is found again by what it stands
   // for (a folder, a note, a "load more") and focused once the new rows are in.
   const focusKey = el.contains(document.activeElement) ? explorerRowKey(document.activeElement) : null;
+  const focusIndex = focusKey ? explorerRowList(el).indexOf(document.activeElement) : -1;
 
   // The filter searches the whole vault server-side, so its hits are a flat list
   // that belongs to no one directory — the tree is set aside while it is active
@@ -864,10 +872,20 @@ function renderExplorer() {
 
   // One tab stop for the whole tree (roving tabindex); the arrow keys move inside it.
   const rows = explorerRowList(el);
-  const kept = focusKey ? rows.find((r) => explorerRowKey(r) === focusKey) : null;
+  let kept = null;
+  if (focusKey) {
+    const same = rows.find((r) => explorerRowKey(r) === focusKey);
+    const atPlace = rows[Math.min(focusIndex, rows.length - 1)] || null;
+    // "Load more" gives way to the notes it loaded: the focus goes to the first of them, the row now
+    // at the button's place, not to the next button 200 rows below. A row that is gone hands the
+    // focus to the one at its place.
+    kept = focusKey.startsWith("m:") && same !== atPlace ? atPlace : (same || atPlace);
+  }
   const stop = kept || el.querySelector(".note-row.active") || el.querySelector(".dir-row.active") || rows[0];
   if (stop) setExplorerTabStop(el, stop);
-  if (focusKey && stop) stop.focus();
+  // Without scrolling: the reader is already looking at this row, and a redraw is no reason to move
+  // the list (with the focus on "Load more" it jumped 6567 px on a folder of 463 notes).
+  if (focusKey && stop) stop.focus({ preventScroll: true });
   if (!el.dataset.keys) {
     el.dataset.keys = "1";
     el.addEventListener("keydown", onExplorerKeydown);
