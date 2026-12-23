@@ -407,6 +407,18 @@ def _config_publico(cfg) -> dict:
     return saida
 
 
+def pasta_das_telas(pacote: Path | None = None) -> Path:
+    """Onde estao o index.html do painel e o resto das telas.
+
+    Numa instalacao normal o setup.py as copiou para `painel_web/`, dentro do pacote. No checkout (e na
+    instalacao editavel) elas ficam em `dashboard/src`, de onde o aplicativo Tauri tambem le. Ate 23/12/2026
+    so o segundo caminho era procurado, e o daemon instalado pelo pip respondia 404 ao painel.
+    """
+    pacote = pacote or Path(__file__).resolve().parent
+    copiadas = pacote / "painel_web"
+    return copiadas if copiadas.is_dir() else pacote.parent.parent / "dashboard" / "src"
+
+
 class _Handler(BaseHTTPRequestHandler):
     # Quiets the default per-request stderr access log; dashboard_api is meant
     # to run silently as a sidecar. Uncomment for debugging.
@@ -498,13 +510,13 @@ class _Handler(BaseHTTPRequestHandler):
     @classmethod
     def _e_do_observatorio(cls, path: str) -> bool:
         """`/grimstone/` e o que ha embaixo dele, so com os sufixos conhecidos. A contencao na pasta fica
-        com `_serve_static`, que resolve o caminho e recusa o que escapar de `dashboard/src`."""
+        com `_serve_static`, que resolve o caminho e recusa o que escapar da pasta das telas."""
         if path in ("/grimstone", "/grimstone/"):
             return True
         return path.startswith("/grimstone/") and path.endswith(cls._SUFIXOS_DO_OBSERVATORIO)
 
     def _serve_static(self, path: str) -> None:
-        base_dir = Path(__file__).resolve().parent.parent.parent / "dashboard" / "src"
+        base_dir = pasta_das_telas()
         if path == "/grimstone" or path.startswith("/grimstone/"):
             # A pasta do Observatorio e a propria raiz: `/grimstone/../main.js` nao sai dela.
             base_dir = base_dir / "grimstone"

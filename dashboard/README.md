@@ -33,6 +33,18 @@ synced with the Observatory, zero external network requests, and strict Content 
   MCP connection details with copyable Claude Code config snippet, vault/model status, and a
   26-week vault activity heatmap.
 
+## In a browser
+
+The daemon serves the same files, so on the computer that runs it, with the default `server_host` (`127.0.0.1`),
+the panel also opens without the desktop app:
+
+`http://127.0.0.1:<dashboard_port>/index.html?port=<dashboard_port>&token=<server_token>`
+
+Both values are in `~/.delegation_core/config.json` (`dashboard_port` is 8788 by default). The token gives full
+access to the vault: do not share the address. `setup.py` copies `dashboard/src` into the installed package
+(`delegation_core/painel_web`), so `delegation-core update` brings the current screens to the browser. It does not
+rebuild the desktop app, which carries its own copy from the day it was built.
+
 ## Observatory
 
 A second, read-only view of the same data under `src/grimstone/`. The star button at the bottom of

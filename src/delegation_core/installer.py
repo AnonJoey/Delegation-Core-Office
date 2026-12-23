@@ -190,6 +190,9 @@ def instalado_difere_da_fonte(raiz: Path, instalado: Path | None = None) -> list
     nao editavel o pip COPIA o pacote para o site-packages, e essa copia fica atras do
     checkout sem que o git diga nada: em 27/10/2026 o --check respondeu "up to date" com
     o instalado sem duas correcoes ja mescladas. Aqui se compara arquivo a arquivo.
+
+    As telas do painel entram na conta: na fonte elas ficam em `dashboard/src` e no pacote em
+    `painel_web/`, para onde o setup.py as copia.
     """
     fonte = raiz / "src" / "delegation_core"
     if instalado is None:
@@ -200,9 +203,11 @@ def instalado_difere_da_fonte(raiz: Path, instalado: Path | None = None) -> list
     def _mapa(base: Path) -> dict[str, str]:
         return {str(f.relative_to(base)).replace("\\", "/"): _hash_arquivo(f)
                 for f in base.rglob("*")
-                if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"}
+                if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"
+                and f.name != ".DS_Store"}  # o Finder cria um em cada pasta que mostra
 
     a, b = _mapa(fonte), _mapa(instalado)
+    a.update({f"painel_web/{nome}": h for nome, h in _mapa(raiz / "dashboard" / "src").items()})
     return sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
 
 

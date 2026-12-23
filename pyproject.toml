@@ -100,7 +100,8 @@ graph = [
     "tree-sitter-hcl",
 ]
 graph-dm = ["tree-sitter-dm"]
-dev = ["pytest>=8.0", "pytest-xdist>=3.5", "ruff>=0.6", "chromadb>=0.5.0"]
+# setuptools: tests/test_pacote_leva_o_painel.py roda o build do pacote, e o Python 3.12+ nao o traz no venv.
+dev = ["pytest>=8.0", "pytest-xdist>=3.5", "ruff>=0.6", "chromadb>=0.5.0", "setuptools>=77"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
@@ -120,6 +121,7 @@ where = ["src"]
 # O versoes_entregues_docs.json nao e lido do pacote (o instalador le o da raiz), mas o `update --check`
 # compara o instalado com a fonte arquivo a arquivo: fora daqui, ele acusava a falta para sempre.
 # tests/test_pacote_leva_os_dados.py cobra todo arquivo de dados.
+# As telas do painel moram fora do pacote (dashboard/src); quem as leva e o setup.py.
 "delegation_core" = ["versoes_entregues_docs.json"]
 "delegation_core.filtros_saida" = ["rtk/*.toml", "rtk_modulos.json"]
 "delegation_core.hooks_agentes" = ["scripts/*.ts", "scripts/*.md", "scripts/hermes/*.yaml"]
