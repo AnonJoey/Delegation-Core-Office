@@ -105,6 +105,11 @@ def test_todas_as_telas_sem_erro(daemon):
     tel = res["telemetria"]
     if tel["servicos"] <= 0 or not tel["pruner_preview"] or "NaN" in tel["pruner_badge"] or tel["eventos"] or tel.get("erro") or tel.get("erro_visivel"):
         problemas.append(("telemetria", tel))
+    tec = res["teclado"]
+    feitos = ("foco_fica_na_pasta", "seta_move", "logs_sem_coluna", "dialogo_recebe_foco", "esc_fecha", "foco_volta")
+    if (tec.get("erro") or tec["eventos"] or tec["paradas_de_tab"] != 1 or tec["indice_do_vigia"] < 2
+            or not all(tec[k] for k in feitos)):
+        problemas.append(("teclado", tec))
     tema = res["tema"]
     if not (tema["claro"] and tema["escuro"]) or tema["eventos"] or tema.get("erro"):
         problemas.append(("tema", tema))

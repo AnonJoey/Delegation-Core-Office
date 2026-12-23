@@ -6,7 +6,8 @@ Python via tests/test_painel_e2e_navegador.py when DC_E2E_PYTHON is set.
 
 Checks every classic dashboard tab (buttons with data-tab), interactive workflows (Tasks CRUD,
 Skills Sanitizer humanizer patterns, Documents scanned-PDF ocrmypdf status, Telemetry Pruner
-and Self-Hosted Reference Catalog, Dark/Light Grimstone v3 theme toggle), and Observatory views
+and Self-Hosted Reference Catalog, keyboard and focus in the vault tree, the dock index and the
+dialogs, Dark/Light Grimstone v3 theme toggle), and Observatory views
 (Sky, Code, Status) under the strict Content-Security-Policy from tauri.conf.json.
 """
 import json
@@ -212,6 +213,56 @@ with sync_playwright() as p:
     resultado["telemetria"] = telemetria
     print(f"telemetria: servicos {telemetria['servicos']}, ram {telemetria['ram'] or '-'}, "
           f"pruner {telemetria['pruner_badge'] or '-'}, {len(eventos)} eventos")
+
+    # Keyboard and focus: the vault tree, the dock index and the two dialogs
+    eventos.clear()
+    teclado = {"paradas_de_tab": -1, "foco_fica_na_pasta": False, "seta_move": False, "indice_do_vigia": 0,
+               "logs_sem_coluna": False, "dialogo_recebe_foco": False, "esc_fecha": False, "foco_volta": False}
+    try:
+        pg.click('button[data-tab="notes"]')
+        pg.wait_for_selector("#explorer .dir-row", timeout=10000)
+        teclado["paradas_de_tab"] = pg.locator('#explorer [tabindex="0"]').count()
+        estado_da_pasta = """f => {
+            const r = [...document.querySelectorAll('#explorer .dir-row')].find((x) => x.dataset.folder === f);
+            return r ? r.getAttribute('aria-expanded') : null;
+        }"""
+        pasta = pg.locator("#explorer .dir-row").first
+        nome = pasta.get_attribute("data-folder")
+        antes = pasta.get_attribute("aria-expanded")
+        pasta.focus()
+        pg.keyboard.press("Enter")
+        espera(lambda: pg.evaluate(estado_da_pasta, nome) not in (antes, None))
+        teclado["foco_fica_na_pasta"] = pg.evaluate("document.activeElement?.dataset?.folder ?? null") == nome
+        if pg.evaluate(estado_da_pasta, nome) == "false":
+            pg.keyboard.press("ArrowRight")
+            espera(lambda: pg.evaluate(estado_da_pasta, nome) == "true")
+        pg.wait_for_selector("#explorer .note-row", timeout=10000)
+        pg.keyboard.press("ArrowDown")
+        teclado["seta_move"] = pg.evaluate(
+            "(f) => { const a = document.activeElement; return !!a.closest('#explorer') && a.dataset.folder !== f; }", nome)
+        teclado["paradas_de_tab"] = max(teclado["paradas_de_tab"], pg.locator('#explorer [tabindex="0"]').count())
+
+        pg.click('button[data-tab="vigia"]')
+        pg.wait_for_selector("#dock-indice.active .dock-indice-item", timeout=5000)
+        teclado["indice_do_vigia"] = pg.locator("#dock-indice.active .dock-indice-item").count()
+        pg.click('button[data-tab="logs"]')
+        teclado["logs_sem_coluna"] = espera(lambda: pg.evaluate(
+            "getComputedStyle(document.getElementById('left-dock')).display === 'none'"))
+        pg.click('button[data-tab="notes"]')
+
+        pg.focus("#btn-settings-trigger")
+        pg.keyboard.press("Enter")
+        pg.wait_for_selector("#settings-modal:not([hidden])", timeout=5000)
+        teclado["dialogo_recebe_foco"] = pg.evaluate(
+            "document.getElementById('settings-modal').contains(document.activeElement)")
+        pg.keyboard.press("Escape")
+        teclado["esc_fecha"] = espera(lambda: pg.evaluate("document.getElementById('settings-modal').hidden"))
+        teclado["foco_volta"] = pg.evaluate("document.activeElement?.id ?? null") == "btn-settings-trigger"
+    except Exception as e:  # noqa: BLE001
+        teclado["erro"] = f"{type(e).__name__}: {str(e)[:200]}"
+    teclado["eventos"] = list(eventos)
+    resultado["teclado"] = teclado
+    print(f"teclado: {teclado}")
 
     # Grimstone v3 Dark / Light Theme toggle
     eventos.clear()
