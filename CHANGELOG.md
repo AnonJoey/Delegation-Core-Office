@@ -5,7 +5,7 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ---
 
-## Unreleased
+## v0.18.0 (2026-12-23) - Process registry and nightly routines can be turned off per install, update warns about keys that arrive on, short process receipts, lean profile and security map, and the fixes since v0.17.0
 
 ### Licensing
 

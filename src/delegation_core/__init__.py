@@ -19,7 +19,7 @@
 # obvious alternative and is wrong here — an editable install freezes its
 # metadata at install time, and this machine's reported 0.7.0 while the source
 # said 0.10.0.
-__version__ = "0.17.0"
+__version__ = "0.18.0"
 
 # No Windows, nenhum processo filho do delegation-core abre janela de console: ver procs.py.
 import os as _os
