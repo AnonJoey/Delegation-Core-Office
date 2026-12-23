@@ -28,6 +28,10 @@ Run the matching uninstaller script (`./uninstall.sh`, `uninstall.bat`, or `unin
 
 One named token per person, read-only by default, over the private network; never hand out the master token. Step by step for the administrator's agent and the person's agent, with what was measured: [per-user-connection.md](per-user-connection.md) (in Portuguese: [CONEXAO-POR-USUARIO.md](CONEXAO-POR-USUARIO.md)).
 
+## Run only search, ingestion and notes
+
+Turn off the local model, the process registry and the nightly routines with keys in `config.json`, pin updates to release tags, and see what the daemon reads, writes and sends: [lean-profile.md](lean-profile.md) and the security map in [operations-and-security.md](operations-and-security.md).
+
 ## Ingest external folders
 
 For recurring or shared document folders, declare them in `~/.delegation_core/config.json` under `ingest_sources` (see [INGEST_CONFIGURATION.md](INGEST_CONFIGURATION.md) for the full allow-list schema and exclusion rules).

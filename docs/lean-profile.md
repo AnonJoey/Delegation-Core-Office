@@ -1,0 +1,76 @@
+# Lean profile: search, ingestion and notes only
+
+A configuration for an install that wants the vault, semantic search, document ingestion, note writing and the
+session export, and nothing that runs on its own or needs the local model. Everything here is a key in
+`~/.delegation_core/config.json`: `delegation-core update` keeps that file as it is, so an update does not undo the
+profile. Every key can be set back to bring a feature back.
+
+`tests/test_perfil_enxuto.py` reads the JSON block below and fails if a key in it does not exist in the code, so
+the block cannot drift from what the daemon reads.
+
+## What stays and what goes
+
+| Feature | In the lean profile | Key |
+|---|---|---|
+| Vault, search (`search_vault`, `vault_find_notes`, `read_note`) | on | (always on) |
+| Document ingestion (`ingest_folder`, `ingest_configured`) | on | (always on) |
+| Note writing (`write_note`, `vault_update_note`) and `export_session` | on | (always on) |
+| Answers written by the local model (search summaries, `compress` unless called with `use_local=true`) | off | `engine_mode: "agent"`, `synthesis_enabled: false` |
+| `ask_vault` | not usable | calls the local model in any mode; with no model server it returns an error. Use `search_vault` |
+| Process registry (`process_create`, `process_update`...) | off, history still readable | `processos_enabled: false` |
+| Stale processes in the session brief | not listed | `brief_processos_max_dias: 30` |
+| Dream pass (`dream_*`, nightly `sonho-noturno`) | off | `sonho_enabled: false` |
+| Transcript digestion (`digest_transcripts`, `digestao-*` tasks) | off | `digestao_enabled: false` |
+| Fact extraction (`vault_facts`, `fatos-noturno`, extraction on every note write) | off | `fatos_enabled: false` |
+| Daily bulletin note (`boletim-diario`) | off | left out of `agenda_tarefas` |
+| Update target | the newest release tag only | `update_channel: "stable"` |
+
+The scheduler itself stays on, because it also runs the hourly note history, the alert check and the nightly
+reindex. `agenda_tarefas` replaces the whole default list, so it repeats the tasks that stay.
+
+## The block
+
+Merge these keys into your `config.json` (keep your own `vault_path`, tokens and the rest), then restart the daemon.
+
+```json
+{
+  "engine_mode": "agent",
+  "synthesis_enabled": false,
+  "processos_enabled": false,
+  "brief_processos_max_dias": 30,
+  "sonho_enabled": false,
+  "digestao_enabled": false,
+  "fatos_enabled": false,
+  "update_channel": "stable",
+  "agenda_tarefas": [
+    {"nome": "historico-horario", "cron": "17 * * * *", "acao": "historico"},
+    {"nome": "alertas", "cron": "*/10 * * * *", "acao": "alertas"},
+    {"nome": "reindex-noturno", "cron": "7 4 * * *", "acao": "reindex"},
+    {"nome": "podar-historico", "cron": "43 3 * * 0", "acao": "podar_historico", "argumentos": {"manter_por_nota": 50}},
+    {"nome": "baixar-notas-da-nuvem", "cron": "*/30 * * * *", "acao": "baixar_nuvem", "argumentos": {"maximo": 200}}
+  ]
+}
+```
+
+With `engine_mode: "agent"` and the features above off, the daemon itself only calls the local model when a tool
+asks for it explicitly (`ask_vault`, `compress(use_local=true)`). A local model server installed by another project
+is not uninstalled or stopped by this profile.
+
+## Checking it
+
+- The `heartbeat` tool shows `engine_mode` and the `synthesis_enabled` value.
+- `capabilities` lists every hidden tool with the key that hides it.
+- `schedule_list` shows the five tasks above and nothing else.
+- After each `delegation-core update`, the update lists any `*_enabled` key that arrived on by default and that
+  your config does not set (see the changelog entry for `update-finish`). Write it as `false` to keep it off.
+
+## Pinning the version
+
+With `update_channel: "stable"`, `delegation-core update` moves the checkout only to the newest `v*` tag, in a
+detached HEAD, and records where it was. `delegation-core update --rollback` goes back to the recorded commit.
+A new tag is the only thing that moves a stable install; `update --check` shows what would change before you run it.
+
+## Undoing it
+
+Remove the keys above from `config.json` (each falls back to its default) or set them back, and restart the daemon.
+The process records, dream findings and facts written before are not deleted by any of these keys.

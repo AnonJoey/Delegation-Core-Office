@@ -231,6 +231,15 @@ def cmd_update(args):
     else:
         console.print(f"\n[red]{estado}[/red]: {resultado.get('detail', '')}")
 
+    from . import chaves_novas
+    for passo in resultado.get("steps", []):
+        if passo.get("step") == "new_default_on":
+            avisos = chaves_novas.linhas_de_aviso(passo)
+            if avisos:
+                console.print("\n[yellow]" + avisos[0] + "[/yellow]")
+                for linha in avisos[1:]:
+                    console.print(linha, markup=False)
+
     sobras = resultado.get("stale_dist_copies") or []
     if sobras:
         console.print(
@@ -297,6 +306,15 @@ def _reordenador_no_update() -> dict:
     return {"step": "reordenador", "ok": not resultado.startswith("falhou"), "result": resultado}
 
 
+def _chaves_novas_no_update() -> dict:
+    """Chave `*_enabled` que esta versao liga por padrao e o config nao escreve (chaves_novas.py)."""
+    try:
+        from . import chaves_novas
+        return chaves_novas.conferir()
+    except Exception as e:  # noqa: BLE001
+        return {"step": "new_default_on", "ok": False, "detail": f"{type(e).__name__}: {e}"}
+
+
 def cmd_update_finish(args):
     """Second half of `update`, run by it in the version pip just installed.
 
@@ -308,6 +326,7 @@ def cmd_update_finish(args):
     passos = installer.finish_update(Path(args.root))
     passos.append(_resgate_no_update())
     passos.append(_reordenador_no_update())
+    passos.append(_chaves_novas_no_update())
     print(installer.FINISH_MARKER + json.dumps(passos, default=str))
     return 0
 
