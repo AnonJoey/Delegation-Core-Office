@@ -152,8 +152,12 @@ input[type="range"] {
   accent-color: var(--laranja);
 }
 
+/* Texto que se le vai no cinza de leitura (--apagado: de 5,56:1 a 7,8:1 sobre os tres fundos, nos dois temas). O --sumido
+   fica para linha, icone e enfeite: sobre o fundo ele da 2,94:1 no escuro e 2,52:1 no claro. Em sete
+   campos o texto de exemplo e a unica pista visivel do que digitar. */
 ::placeholder {
-  color: var(--sumido);
+  color: var(--apagado);
+  opacity: 1;
 }
 
 .muted {
@@ -2173,7 +2177,7 @@ body {
 .note-dir {
   display: block;
   font: 400 0.7rem/1.4 var(--mono);
-  color: var(--sumido);
+  color: var(--apagado);
   margin-top: 0.1rem;
 }
 .list-more {
@@ -2825,19 +2829,19 @@ body {
    barra da cascata e barra de duracao do span) vao num data-* e aplicarEstiloDosDados() as poe pelo CSSOM. */
 .fleet-card-meta { font-size: 12px; color: var(--fg-muted); margin-bottom: 8px; }
 .fleet-card-uso { font-size: 12px; }
-.search-card-caminho { font-size: 11px; color: var(--fg-dim); margin-bottom: 6px; }
+.search-card-caminho { font-size: 11px; color: var(--apagado); margin-bottom: 6px; }
 .search-card-trecho { font-size: 12.5px; color: var(--fg-muted); line-height: 1.4; }
-.search-card-fonte { font-size: 11px; color: var(--fg-dim); margin-top: 4px; }
+.search-card-fonte { font-size: 11px; color: var(--apagado); margin-top: 4px; }
 .relatorio-grafo { padding: 12px; background: var(--superficie); border: 1px solid var(--linha); margin-bottom: 12px; }
 .relatorio-grafo-titulo { margin: 0 0 8px; color: var(--accent-cyan); }
 .relatorio-grafo-texto { white-space: pre-wrap; font-size: 12px; color: var(--fg-muted); max-height: 350px; overflow-y: auto; }
-.task-card-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--fg-dim); }
+.task-card-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--apagado); }
 .processo-topo { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
 .processo-nome { margin: 6px 0 2px; color: var(--fg-main); }
-.processo-id { font-size: 11px; color: var(--fg-dim); }
+.processo-id { font-size: 11px; color: var(--apagado); }
 .processo-acoes { display: flex; gap: 6px; }
 .processo-descricao { color: var(--fg-muted); font-size: 13px; }
-.processo-passos-titulo { font-size: 12px; text-transform: uppercase; color: var(--fg-dim); margin-top: 20px;
+.processo-passos-titulo { font-size: 12px; text-transform: uppercase; color: var(--apagado); margin-top: 20px;
   letter-spacing: 0.05em; }
 .processo-passos { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
 .processo-passo { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--superficie);
@@ -2965,7 +2969,7 @@ body {
   color: var(--sumido);
 }
 .sb-label {
-  color: var(--sumido);
+  color: var(--apagado);
 }
 .sb-val {
   color: var(--tinta);
