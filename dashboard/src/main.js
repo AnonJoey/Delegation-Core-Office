@@ -2195,10 +2195,24 @@ function setupPaneResizer() {
 
     let dragging = false;
 
+    const setWidth = (raw) => {
+      const width = Math.round(Math.max(min, Math.min(max, raw)));
+      pane.style.width = `${width}px`;
+      // What the separator reports is the width the dock got, which the content column's floor can
+      // hold under the width that was asked for.
+      const got = Math.round(pane.getBoundingClientRect().width);
+      resizer.setAttribute("aria-valuenow", String(got || width));
+    };
+    const saveWidth = () => {
+      try { localStorage.setItem(`dc.${pid}.width`, pane.style.width); } catch { /* ignore */ }
+    };
+
     window.addEventListener("mousemove", (e) => {
       if (!dragging) return;
-      const raw = side === "left" ? e.clientX : window.innerWidth - e.clientX;
-      pane.style.width = `${Math.max(min, Math.min(max, raw))}px`;
+      // Measured from the dock's own far edge, not from the window's: the navigator starts after the
+      // ribbon, and taking the pointer's x as its width put the handle 48 px ahead of the pointer.
+      const box = pane.getBoundingClientRect();
+      setWidth(side === "left" ? e.clientX - box.left : box.right - e.clientX);
     });
 
     window.addEventListener("mouseup", () => {
@@ -2207,7 +2221,25 @@ function setupPaneResizer() {
       resizer.classList.remove("resizing");
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      try { localStorage.setItem(`dc.${pid}.width`, pane.style.width); } catch { /* ignore */ }
+      saveWidth();
+    });
+
+    // The handle is a separator with a value: the arrows move it 16 px (64 with Shift), Home and End
+    // go to the limits. The arrow says where the handle goes, so on the right dock Left widens it.
+    resizer.addEventListener("keydown", (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const step = e.shiftKey ? 64 : 16;
+      const outward = side === "left" ? 1 : -1;
+      const now = pane.getBoundingClientRect().width;
+      let next = null;
+      if (e.key === "ArrowRight") next = now + outward * step;
+      else if (e.key === "ArrowLeft") next = now - outward * step;
+      else if (e.key === "Home") next = min;
+      else if (e.key === "End") next = max;
+      if (next == null) return;
+      e.preventDefault();
+      setWidth(next);
+      saveWidth();
     });
 
     resizer.addEventListener("mousedown", () => {
@@ -2219,7 +2251,10 @@ function setupPaneResizer() {
 
     try {
       const saved = localStorage.getItem(`dc.${pid}.width`);
-      if (saved) pane.style.width = saved;
+      if (saved) {
+        pane.style.width = saved;
+        if (Number.isFinite(parseInt(saved, 10))) resizer.setAttribute("aria-valuenow", String(parseInt(saved, 10)));
+      }
     } catch { /* ignore */ }
   }
 }

@@ -566,6 +566,7 @@ body {
 }
 
 .resizer:hover,
+.resizer:focus-visible,
 .resizer.resizing {
   background: var(--laranja);
 }
