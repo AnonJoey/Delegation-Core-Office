@@ -234,10 +234,20 @@ function modalFocusables(modal) {
     .filter((e) => !e.disabled && e.getClientRects().length > 0);
 }
 
-function openModal(modal, first = null) {
-  modalReturnFocus = document.activeElement;
+// `opener` is the control the focus goes back to. It is passed in because a webview that does not
+// focus a button on a mouse click (WKWebView follows that macOS convention) leaves the body as the
+// active element.
+function openModal(modal, first = null, opener = null) {
+  modalReturnFocus = opener || document.activeElement;
   modal.hidden = false;
   (first || modalFocusables(modal)[0])?.focus();
+}
+
+// What holds the keyboard: an open dialog, or the first-open screen. While there is one, the page
+// behind does not answer its own shortcuts (Ctrl+1..9, Ctrl+Tab, Ctrl+\).
+function keyboardHolder() {
+  return [...document.querySelectorAll(".modal-backdrop")].find((m) => !m.hidden)
+    || document.querySelector(".primeira-abertura:not([hidden])");
 }
 
 function closeModal(modal) {
@@ -256,7 +266,7 @@ function setupModalKeys() {
       closeModal(modal);
       return;
     }
-    if (ev.key !== "Tab") return;
+    if (ev.key !== "Tab" || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const stops = modalFocusables(modal);
     if (!stops.length) return;
     const first = stops[0];
@@ -603,6 +613,7 @@ function setupGraphPaneToggle() {
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
+      if (keyboardHolder()) return;
       e.preventDefault();
       setGraphPaneCollapsed(!document.getElementById("graph-pane").classList.contains("collapsed"));
     }
@@ -615,7 +626,7 @@ function setupNavigation() {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
+    if (!(e.ctrlKey || e.metaKey) || keyboardHolder()) return;
     if (e.key === "Tab") {
       e.preventDefault();
       cycleTab(e.shiftKey ? -1 : 1);
@@ -1415,7 +1426,7 @@ function setupProcesses() {
   }
 
   const modal = document.getElementById("new-task-modal");
-  document.getElementById("tasks-new-btn").addEventListener("click", () => openModal(modal, document.getElementById("task-name")));
+  document.getElementById("tasks-new-btn").addEventListener("click", (ev) => openModal(modal, document.getElementById("task-name"), ev.currentTarget));
   document.getElementById("modal-close-btn").addEventListener("click", () => closeModal(modal));
   document.getElementById("modal-cancel-btn").addEventListener("click", () => closeModal(modal));
 
@@ -1983,7 +1994,7 @@ function setupSettingsModal() {
   if (!modal || !triggerBtn) return;
 
   triggerBtn.addEventListener("click", () => {
-    openModal(modal, modal.querySelector(".settings-nav-item.active"));
+    openModal(modal, modal.querySelector(".settings-nav-item.active"), triggerBtn);
     loadSettings();
   });
 
