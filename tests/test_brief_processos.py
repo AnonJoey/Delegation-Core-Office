@@ -262,3 +262,82 @@ def test_redirecionamento_nao_leva_o_token_a_outro_host(hook, tmp_path, capsys, 
 def test_a_suite_roda_com_o_pedido_desligado():
     import os
     assert os.environ.get("DELEGATION_CORE_BRIEF_REMOTO") == "0"
+
+
+# ── processos_enabled e brief_processos_max_dias (23/12/2026) ───────────────
+# Instalacao medida em 23/12/2026: 12 de 18 processos parados ha mais de 50 dias abriam toda sessao
+# como se fossem o estado atual; e a instalacao que desliga o registro nao deve ver a secao.
+
+from datetime import datetime  # noqa: E402
+
+AGORA = datetime(2026, 12, 23, 12, 0, 0)
+
+
+def _abertos(hook, tmp_path, monkeypatch, processos, config):
+    reg = tmp_path / "processes.json"
+    reg.write_text(json.dumps(processos), encoding="utf-8")
+    monkeypatch.setattr(hook, "PROCESSOS_PATH", reg)
+    monkeypatch.setattr(hook, "_daemon_remoto", lambda: "")
+    return "\n".join(hook._processos_abertos(config, agora=AGORA))
+
+
+def test_registro_desligado_tira_a_secao(hook, tmp_path, monkeypatch):
+    out = _abertos(hook, tmp_path, monkeypatch, [_proc("proc_cccccc", "Qualquer")], {"processos_enabled": False})
+    assert out == ""
+
+
+def test_registro_desligado_tira_a_secao_no_main(hook, tmp_path, capsys, monkeypatch):
+    vault = tmp_path / "vault"
+    (vault / "Reference").mkdir(parents=True)
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"vault_path": str(vault), "vault_folders": ["Reference"],
+                               "processos_enabled": False}), encoding="utf-8")
+    reg = tmp_path / "processes.json"
+    reg.write_text(json.dumps([_proc("proc_dddddd", "Nao deve aparecer")]), encoding="utf-8")
+    estado = tmp_path / "brief.json"
+    estado.write_text(json.dumps({"last_check": time.time() - 3600}), encoding="utf-8")
+    monkeypatch.setattr(hook, "STATE_PATH", estado)
+    monkeypatch.setattr(hook, "CONFIG_PATH", cfg)
+    monkeypatch.setattr(hook, "ATENCAO_PATH", tmp_path / "sem-atencao.json")
+    monkeypatch.setattr(hook, "PROCESSOS_PATH", reg)
+    monkeypatch.setattr(hook, "CLAUDE_JSON_PATH", tmp_path / "claude.json")
+    monkeypatch.setattr(hook, "_trigger_reindex", lambda: False)
+    monkeypatch.setattr(hook, "_trigger_maintenance", lambda: False)
+    hook.main()
+    out = capsys.readouterr().out
+    assert "proc_dddddd" not in out and "Open processes" not in out
+
+
+def test_sem_limite_mostra_o_parado(hook, tmp_path, monkeypatch):
+    out = _abertos(hook, tmp_path, monkeypatch, [_proc("proc_eeeeee", "Velho", updated="2026-10-01T09:00:00")], {})
+    assert "proc_eeeeee" in out and "not updated in more than" not in out
+
+
+def test_limite_troca_o_parado_por_contagem(hook, tmp_path, monkeypatch):
+    out = _abertos(hook, tmp_path, monkeypatch, [
+        _proc("proc_ffffff", "Recente", updated="2026-12-20T09:00:00"),
+        _proc("proc_gggggg", "Velho", updated="2026-10-01T09:00:00"),
+        _proc("proc_hhhhhh", "Velho tambem", updated="2026-11-01T09:00:00"),
+    ], {"brief_processos_max_dias": 30})
+    assert "proc_ffffff" in out
+    assert "proc_gggggg" not in out and "proc_hhhhhh" not in out
+    assert "- 2 active but not updated in more than 30 days" in out
+
+
+def test_limite_na_fronteira_fica(hook, tmp_path, monkeypatch):
+    """Exatamente 30 dias nao passa do limite."""
+    out = _abertos(hook, tmp_path, monkeypatch, [_proc("proc_iiiiii", "No limite", updated="2026-11-23T12:00:00")],
+                   {"brief_processos_max_dias": 30})
+    assert "proc_iiiiii" in out
+
+
+def test_data_ilegivel_fica_na_lista(hook, tmp_path, monkeypatch):
+    out = _abertos(hook, tmp_path, monkeypatch, [_proc("proc_jjjjjj", "Sem data", updated="ontem")],
+                   {"brief_processos_max_dias": 30})
+    assert "proc_jjjjjj" in out
+
+
+def test_limite_invalido_vale_sem_limite(hook, tmp_path, monkeypatch):
+    out = _abertos(hook, tmp_path, monkeypatch, [_proc("proc_kkkkkk", "Velho", updated="2026-10-01T09:00:00")],
+                   {"brief_processos_max_dias": "trinta"})
+    assert "proc_kkkkkk" in out

@@ -63,3 +63,12 @@ def test_cliente_nao_ve_a_escondida_e_capabilities_explica(monkeypatch):
     monkeypatch.setattr(server, "_vault", None)
     rel = json.loads(asyncio.run(server.capabilities()))
     assert "web_search_enabled" in rel["hidden_tools"]["search_web"]["reason"]
+
+
+def test_processos_desligados_escondem_so_o_que_escreve():
+    """processos_enabled=false: some criar e mudar processo; consultar o historico continua."""
+    e = disponibilidade.escondidas(Config(processos_enabled=False), tem_grafo=True)
+    assert {"process_create", "process_update", "process_update_full", "process_claim"} <= set(e)
+    assert not {"process_get", "process_list", "process_watchdog"} & set(e)
+    assert "processos_enabled=false" in e["process_update"]["reason"]
+    assert "process_create" not in disponibilidade.escondidas(Config(), tem_grafo=True)

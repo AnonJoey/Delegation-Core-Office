@@ -17,6 +17,7 @@ row are not offered to clients at all, and `capabilities()` reports them under
 | [`historico_enabled`](config.md#historico_enabled) | on | [`vault_note_diff`](tools.md#vault_note_diff), [`vault_note_history`](tools.md#vault_note_history), [`vault_note_restore`](tools.md#vault_note_restore) |
 | [`livro_enabled`](config.md#livro_enabled) | on | [`usage_report`](tools.md#usage_report) |
 | [`passagem_enabled`](config.md#passagem_enabled) | off | [`handoff_cancel`](tools.md#handoff_cancel), [`handoff_create`](tools.md#handoff_create), [`handoff_list`](tools.md#handoff_list), [`handoff_pickup`](tools.md#handoff_pickup) |
+| [`processos_enabled`](config.md#processos_enabled) | on | [`process_claim`](tools.md#process_claim), [`process_create`](tools.md#process_create), [`process_update`](tools.md#process_update), [`process_update_full`](tools.md#process_update_full) |
 | [`recordacao_enabled`](config.md#recordacao_enabled) | on | [`recall_stats`](tools.md#recall_stats) |
 | [`referencias_enabled`](config.md#referencias_enabled) | on | [`vault_dead_refs`](tools.md#vault_dead_refs) |
 | [`sonho_enabled`](config.md#sonho_enabled) | on | [`dream_apply`](tools.md#dream_apply), [`dream_dismiss`](tools.md#dream_dismiss), [`dream_findings`](tools.md#dream_findings), [`dream_run`](tools.md#dream_run) |

@@ -76,12 +76,12 @@ the hidden ones and why. A client whose token has the `read` scope can only call
 | [`memory_list`](#memory_list) | read |  |
 | [`memory_query`](#memory_query) | read |  |
 | [`memory_upsert`](#memory_upsert) | write |  |
-| [`process_claim`](#process_claim) | write |  |
-| [`process_create`](#process_create) | write |  |
+| [`process_claim`](#process_claim) | write | `processos_enabled` |
+| [`process_create`](#process_create) | write | `processos_enabled` |
 | [`process_get`](#process_get) | read |  |
 | [`process_list`](#process_list) | read |  |
-| [`process_update`](#process_update) | write |  |
-| [`process_update_full`](#process_update_full) | write |  |
+| [`process_update`](#process_update) | write | `processos_enabled` |
+| [`process_update_full`](#process_update_full) | write | `processos_enabled` |
 | [`process_watchdog`](#process_watchdog) | read |  |
 | [`proxy_stats`](#proxy_stats) | read |  |
 | [`question_list`](#question_list) | read |  |
@@ -1178,7 +1178,7 @@ it back. Claim before starting work on a shared process.
 process_id may be a prefix only one process has; a prefix several share
 returns `invalid_input` with `candidates` and claims nothing.
 
-**Access:** write
+**Access:** write · **Config key:** `processos_enabled`
 
 | Parameter | Type | Required | Default |
 |---|---|---|---|
@@ -1193,7 +1193,7 @@ Use whenever a task spans multiple conversations or requires follow-up.
 steps: comma-separated list of steps (optional).
 parent: id of a parent process. blocked_by: comma-separated ids it waits on.
 
-**Access:** write
+**Access:** write · **Config key:** `processos_enabled`
 
 | Parameter | Type | Required | Default |
 |---|---|---|---|
@@ -1244,7 +1244,7 @@ process_id: the full id, or a prefix only one process has. A prefix several
 processes share returns `invalid_input` with `candidates` and changes nothing
 (the same in process_get and process_claim); an empty id is `not_found`.
 
-**Access:** write
+**Access:** write · **Config key:** `processos_enabled`
 
 | Parameter | Type | Required | Default |
 |---|---|---|---|
@@ -1262,7 +1262,7 @@ Same update as process_update, returning the whole process (every step and note)
 Costs several thousand characters on a process with history: use it only
 when you need the full state right after the update.
 
-**Access:** write
+**Access:** write · **Config key:** `processos_enabled`
 
 | Parameter | Type | Required | Default |
 |---|---|---|---|

@@ -27,6 +27,8 @@ POR_CHAVE = {
     "codigo_enabled": ("vault_note_code", "graph_notes", "graph_changed_notes"),
     "fatos_enabled": ("vault_facts",),
     "referencias_enabled": ("vault_dead_refs",),
+    # So o que cria e muda processo; process_get, process_list e process_watchdog seguem para consulta.
+    "processos_enabled": ("process_create", "process_update", "process_update_full", "process_claim"),
     # Desligadas por padrao (porte do ai-memory): sem a chave, a ferramenta nem aparece no tools/list.
     "envelhecimento_enabled": ("vault_forget_sweep", "vault_note_feedback"),
     "passagem_enabled": ("handoff_create", "handoff_pickup", "handoff_list", "handoff_cancel"),
