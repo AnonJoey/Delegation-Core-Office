@@ -14,6 +14,11 @@ Porte do caminho TOML de `src/main.rs` (`run_fallback`), `core/tee.rs`,
   original (bytes/4, para cima), mostra o original.
 
 O hash e o do RTK: sha256(comando + byte 0 + conteudo), 12 primeiros hex.
+
+Desvio declarado: no RTK a resposta pronta do filtro (`match_output` e `on_empty`: "make: ok",
+"terraform plan: no changes detected") sai tambem quando o comando falhou. Aqui, com codigo de saida
+diferente de 0, ela da lugar a saida original inteira seguida de `[exit code N]` (`exibir`). Com
+codigo 0, e para comando que falhou sem resposta pronta, nada muda.
 """
 
 from __future__ import annotations
@@ -204,10 +209,20 @@ def recuperar(h: str, a_partir: int = 0) -> dict | None:
             "from_line": inicio, "output": texto}
 
 
+def _resposta_pronta(f: Filtro, texto: str) -> bool:
+    """`texto` e a mensagem de `on_empty` ou de um `match_output` do filtro, nao linhas do comando."""
+    return (f.on_empty is not None and texto == f.on_empty) or any(texto == m for _p, m, _s in f.match_output or ())
+
+
 def exibir(f: Filtro, bruto: str, comando: str, codigo: int = 0, prefixo: str = "delegation-core",
            guardar_original: bool = True) -> dict:
-    """O que o agente ve, com a mesma decisao do RTK. Devolve texto e o que aconteceu."""
+    """O que o agente ve, com a mesma decisao do RTK (menos o desvio declarado no cabecalho).
+    Devolve texto e o que aconteceu."""
     filtrado, perda = aplicar_com_info(f, bruto)
+    # Desvio declarado: "ok" e "no changes" nao valem para comando que falhou. Mostra a original.
+    pronta_em_falha = codigo != 0 and _resposta_pronta(f, filtrado)
+    if pronta_em_falha:
+        filtrado, perda = bruto, ("none",)
     perdeu = perda[0] != "none"
     dica = None
     if guardar_original:
@@ -227,5 +242,8 @@ def exibir(f: Filtro, bruto: str, comando: str, codigo: int = 0, prefixo: str = 
     else:
         corpo = filtrado if dica is None else f"{filtrado}\n{dica}"
     mostrado = bruto if tokens(corpo) > tokens(bruto) else corpo
+    if pronta_em_falha:
+        # Depois da guarda "nunca pior": a linha do codigo fica mesmo quando a saida original e vazia.
+        mostrado = "\n".join(p for p in (mostrado.rstrip("\n"), f"[exit code {codigo}]") if p.strip())
     return {"output": mostrado, "filter": f.nome, "lossy": perdeu, "recall_hint": dica,
             "raw_tokens": tokens(bruto), "shown_tokens": tokens(mostrado)}

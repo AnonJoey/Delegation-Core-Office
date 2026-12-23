@@ -29,11 +29,33 @@ def _arquivo() -> Path:
     return config.CONFIG_DIR / "status_cards.json"
 
 
+class CartoesIlegiveis(OSError):
+    """O status_cards.json existe e nao deu para ler. Nada e gravado por cima dele.
+
+    `salvar`, `apagar` e `atualizar` gravam de volta o que leram. Ate 22/12/2026 a leitura que
+    falhava virava "nenhum cartao": com UMA leitura negada, ate a consulta gravava o vazio por
+    cima dos cartoes salvos. A mesma classe do `ArmazemIlegivel` do tracker.py; `transitorio`
+    separa a leitura negada agora (tentar de novo resolve) do conteudo que nao se le.
+    """
+
+    def __init__(self, mensagem: str, transitorio: bool):
+        super().__init__(mensagem)
+        self.transitorio = transitorio
+
+
 def _ler() -> dict:
+    arq = _arquivo()
     try:
-        d = json.loads(_arquivo().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        texto = arq.read_text(encoding="utf-8")
+        d = json.loads(texto) if texto.strip() else {}
+    except FileNotFoundError:
         return {"cards": {}, "seen": {}}
+    except (OSError, ValueError) as e:
+        transitorio = isinstance(e, OSError)
+        raise CartoesIlegiveis(
+            f"status cards store at {arq} exists but could not be read ({e}); nothing was written. "
+            + ("Try again." if transitorio else "Fix the file or move it aside, then try again."),
+            transitorio) from e
     if not isinstance(d, dict):
         return {"cards": {}, "seen": {}}
     d.setdefault("cards", {})

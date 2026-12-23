@@ -34,6 +34,7 @@ from types import SimpleNamespace
 
 from .agenda import Agenda, tarefas_de_config
 from .alertas import Disparo, MotorDeAlertas, Regra
+from .arquivos_json import substituir
 from .procs import sem_janela
 from . import raiz_vault
 
@@ -416,9 +417,9 @@ class Vigia:
         self.submeter = submeter  # jobs.submit, para acoes que ja tem exclusividade la
         lista = getattr(cfg, "agenda_tarefas", None)
         tarefas, self.erros_de_config = tarefas_de_config(TAREFAS_PADRAO if lista is None else lista)
-        self.agenda = Agenda(self.config_dir / "agenda.json", tarefas)
+        self.agenda = Agenda(self.config_dir / "agenda.json", tarefas, substituir=substituir)
         self.agenda.destravar_orfas()
-        self.alertas = MotorDeAlertas(self.config_dir / "alertas.json", regras_padrao())
+        self.alertas = MotorDeAlertas(self.config_dir / "alertas.json", regras_padrao(), substituir=substituir)
         self._parar = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -546,6 +547,14 @@ class Vigia:
                     self.ciclo()
                 except Exception as e:  # noqa: BLE001 - o laco nao pode morrer
                     logger.warning("ciclo da agenda falhou: %s", e)
+                except KeyboardInterrupt:
+                    raise
+                except BaseException as e:  # noqa: BLE001 - idem
+                    # SystemExit ou CancelledError de uma acao: `Agenda.executar` fecha o estado da
+                    # tarefa e deixa subir. Ate 22/12/2026 a excecao encerrava esta thread, e o
+                    # threading.excepthook nao imprime SystemExit: a agenda inteira parava calada
+                    # ate o daemon reiniciar.
+                    logger.warning("ciclo da agenda falhou: %s: %s", type(e).__name__, e)
 
         self._thread = threading.Thread(target=laco, name="vigia", daemon=True)
         self._thread.start()

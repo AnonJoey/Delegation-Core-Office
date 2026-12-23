@@ -522,6 +522,10 @@ Shrink the output of a shell command you already ran, with RTK's filters
 (62 tools: terraform, helm, make, uv, brew, ps, df, systemctl...). If lines
 are cut, the original is saved and the result ends with a recall hint;
 get it back with recall_output. No matching filter returns the output as is.
+exit_code: the command's real exit code. With a non-zero code the git, gh, ruff
+and TOML-declared filters (make, terraform...) return the command's own text
+instead of a ready-made "ok" (kept: `git diff` exiting 1 with a diff printed,
+and `gh pr checks` with its table).
 
 **Access:** write
 
@@ -881,6 +885,9 @@ Ingest a configured source by name, or every enabled source when name is empty.
 Configure `ingest_sources` and `ingest_exclude_patterns` in config.json first.
 This is the declarative route: the configured path, recursion setting and
 source-specific exclusions are used as recorded, rather than supplied again.
+Refused with `unavailable` and the `job_id` of the ingest_configured job in the
+way while one is running or queued; ingest_configured_bg queues behind it, or
+joins it when the arguments are the same.
 
 **Access:** write
 
@@ -906,6 +913,9 @@ Index all supported files from an external folder into vault search.
 Original files are NEVER moved or modified. Results are tagged folder='_external'.
 Re-running is safe, files are upserted, not duplicated.
 For large directories, prefer ingest_folder_bg().
+Refused with `unavailable` and the `job_id` of the ingest_folder job in the way
+while one is running or queued; ingest_folder_bg queues behind it, or joins it
+when the arguments are the same.
 
 force: re-index even if file mtime and size are unchanged (default False).
 exclude: glob patterns to leave out, matched against the path relative to
@@ -1165,6 +1175,8 @@ Take a process so no other agent works on it at the same time (atomic
 across clients). Refused when another client holds a fresh claim or a
 blocker is not done; a claim idle for 24h can be taken. release=True gives
 it back. Claim before starting work on a shared process.
+process_id may be a prefix only one process has; a prefix several share
+returns `invalid_input` with `candidates` and claims nothing.
 
 **Access:** write
 
@@ -1198,6 +1210,8 @@ Get full details of a tracked process including all steps, notes, and history.
 last_notes > 0 keeps only the newest N notes and N evidence items, and adds
 notes_total / evidence_total: enough to resume work without reading a
 month of notes. 0 (the default) returns everything.
+process_id may be a prefix only one process has; a prefix several share
+returns `invalid_input` with `candidates`.
 
 **Access:** read
 
@@ -1226,6 +1240,9 @@ without any evidence is accepted but flagged verification=missing_evidence.
 blocked_by: comma-separated ids; an empty string clears the blockers.
 The receipt has status, step and note counts, and a warning when step_done
 is out of range. For the whole process use process_get, or process_update_full.
+process_id: the full id, or a prefix only one process has. A prefix several
+processes share returns `invalid_input` with `candidates` and changes nothing
+(the same in process_get and process_claim); an empty id is `not_found`.
 
 **Access:** write
 
@@ -1450,6 +1467,8 @@ longer wait — the same reason run_maintenance and ingest_folder have one.
 Run vault maintenance synchronously. Classify inbox notes, merge near-duplicates,
 add wikilinks, write weekly summary, then heal low-quality notes.
 Use run_maintenance_bg for large inboxes.
+Refused with `unavailable` (carrying the `job_id` and `status` of the job in the
+way) while a maintenance job is running or queued: follow that one with task_status.
 
 **Access:** write
 

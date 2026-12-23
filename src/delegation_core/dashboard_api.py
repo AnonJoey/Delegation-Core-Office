@@ -104,6 +104,9 @@ _token = ""     # bearer token every request must present; empty rejects everyth
 _tracker = None  # set once in run() — ProcessTracker, same shared-instance reasoning
 _engine = None   # lazy DelegationEngine, only for llama.cpp start/stop — see _get_engine()
 _engine_lock = threading.Lock()
+#: O que `_Handler._chamar_tracker` devolve quando o rastreador recusou e o erro ja foi respondido.
+#: Um objeto proprio porque None ja quer dizer "processo nao encontrado".
+_RECUSADO = object()
 
 
 def _get_engine():
@@ -901,11 +904,35 @@ class _Handler(BaseHTTPRequestHandler):
         if not process_id:
             self._send_json({"error": "missing id parameter"}, status=400)
             return
-        proc = _tracker.get(process_id)
+        proc = self._chamar_tracker(_tracker.get, process_id=process_id)
+        if proc is _RECUSADO:
+            return
         if proc is None:
             self._send_json({"error": f"not found: {process_id}"}, status=404)
             return
         self._send_json(proc)
+
+    def _chamar_tracker(self, fn, **kwargs):
+        """Chama o rastreador de processos. Se ele recusar, responde o erro e devolve `_RECUSADO`.
+
+        Sem isto o que o rastreador levanta caia no 500 generico do `_serve`, com traceback no log,
+        inclusive o pedaco de id ambiguo, que e erro de quem pediu. Os mesmos tres casos das
+        ferramentas MCP (`process_update` e vizinhas): id ambiguo e entrada invalida (400, com os
+        candidatos); arquivo que nao deu para ler agora ou troca que falhou e indisponivel (503,
+        vale repetir); conteudo que nao se le e falha (500, alguem tem de consertar o arquivo).
+        """
+        from . import erros
+        from .tracker import IdAmbiguo
+        try:
+            return fn(**kwargs)
+        except IdAmbiguo as e:
+            self._send_json(erros.entrada_invalida(str(e), candidates=e.candidatos), status=400)
+        except OSError as e:
+            if getattr(e, "transitorio", True):
+                self._send_json(erros.indisponivel(str(e)), status=503)
+            else:
+                self._send_json(erros.falha(str(e)), status=500)
+        return _RECUSADO
 
     def _handle_graphs_get(self, query) -> None:
         name = (query.get("name") or [""])[0]
@@ -1137,7 +1164,9 @@ class _Handler(BaseHTTPRequestHandler):
         if not isinstance(steps, list) or not all(isinstance(s, str) for s in steps):
             self._send_json({"error": "steps must be a list of strings"}, status=400)
             return
-        proc = _tracker.create(name=name, description=description, steps=steps)
+        proc = self._chamar_tracker(_tracker.create, name=name, description=description, steps=steps)
+        if proc is _RECUSADO:
+            return
         self._send_json(proc, status=201)
 
     def _handle_processes_update(self) -> None:
@@ -1167,10 +1196,13 @@ class _Handler(BaseHTTPRequestHandler):
         if isinstance(step_done, bool) or not isinstance(step_done, int):
             self._send_json({"error": "step_done must be an integer"}, status=400)
             return
-        proc = _tracker.update(
+        proc = self._chamar_tracker(
+            _tracker.update,
             process_id=process_id, note=str(data.get("note", "")),
             step_done=step_done, status=status,
         )
+        if proc is _RECUSADO:
+            return
         if proc is None:
             self._send_json({"error": f"not found: {process_id}"}, status=404)
             return

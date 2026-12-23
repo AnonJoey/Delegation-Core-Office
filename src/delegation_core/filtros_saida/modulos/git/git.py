@@ -893,6 +893,10 @@ def filtrar(bruto: str, codigo: int, args=(), injetado: bool = False) -> str:
     achado = analisar(list(args))
     sub = achado[1] if achado else ""
     resto = achado[2] if achado else []
+    # Git que falhou: o texto que ele imprimiu (a mensagem de erro), nunca "ok", "No diff" ou um diff vazio.
+    # A excecao e o `git diff --exit-code`, que sai com 1 quando HA diferenca e imprime o diff.
+    if codigo != 0 and not (sub == "diff" and codigo == 1 and bruto):
+        return bruto
     if sub == "status":
         return filter_status_with_args(bruto)
     if sub == "fetch":

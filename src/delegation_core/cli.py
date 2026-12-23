@@ -2136,6 +2136,23 @@ def _process_tracker():
     return ProcessTracker(cfg.processes_path)
 
 
+def _chamar_tracker(fn, **kwargs):
+    """Chama o rastreador; o que ele recusa vira uma linha no stderr e saida 1, sem traceback.
+
+    `IdAmbiguo` e o pedaco de id que casa com mais de um processo: a linha leva os ids, para dar
+    para repetir com o inteiro. `OSError` e o processes.json que nao deu para ler ou para trocar:
+    a mensagem ja diz que nada foi gravado.
+    """
+    from .tracker import IdAmbiguo
+    try:
+        return fn(**kwargs)
+    except (OSError, IdAmbiguo) as e:
+        candidatos = ", ".join(str(c.get("id")) for c in getattr(e, "candidatos", []))
+        mensagem = " ".join(str(e).split())
+        sys.stderr.write(f"process: {mensagem}" + (f" ({candidatos})" if candidatos else "") + "\n")
+        sys.exit(1)
+
+
 def cmd_process_create(args):
     from rich.console import Console
     console = Console()
@@ -2144,7 +2161,7 @@ def cmd_process_create(args):
         console.print("[yellow]Not configured.[/yellow] Run: delegation-core setup")
         sys.exit(1)
     steps = separar(args.steps)
-    proc = tracker.create(name=args.name, description=args.description or "", steps=steps)
+    proc = _chamar_tracker(tracker.create, name=args.name, description=args.description or "", steps=steps)
     console.print(f"[green]✓[/green]  {proc['id']}  {proc['name']}")
 
 
@@ -2172,7 +2189,8 @@ def cmd_process_update(args):
     if tracker is None:
         console.print("[yellow]Not configured.[/yellow] Run: delegation-core setup")
         sys.exit(1)
-    proc = tracker.update(
+    proc = _chamar_tracker(
+        tracker.update,
         process_id=args.process_id, note=args.note or "",
         step_done=args.step_done if args.step_done is not None else -1,
         status=args.status or "",
@@ -2190,7 +2208,7 @@ def cmd_process_get(args):
     if tracker is None:
         console.print("[yellow]Not configured.[/yellow] Run: delegation-core setup")
         sys.exit(1)
-    proc = tracker.get(args.process_id)
+    proc = _chamar_tracker(tracker.get, process_id=args.process_id)
     if proc is None:
         console.print(f"[red]Not found:[/red] {args.process_id}")
         sys.exit(1)

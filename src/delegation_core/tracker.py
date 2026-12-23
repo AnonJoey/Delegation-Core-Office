@@ -19,28 +19,67 @@ logger = logging.getLogger("tracker")
 VALID_STATUSES = {"active", "paused", "done", "cancelled"}
 
 
+class ArmazemIlegivel(OSError):
+    """O processes.json existe e nao deu para ler. Quem ia gravar para aqui.
+
+    Uma lista montada em cima de uma leitura que falhou seria gravada por cima do
+    arquivo de verdade: medido em 22/12/2026, com JSON quebrado ou com UMA leitura
+    negada, o `create` seguinte deixava 1 processo onde havia 25. A mesma classe
+    do `LeituraNegada` do localqueue.py. `transitorio` separa a leitura negada
+    agora (tentar de novo resolve) do conteudo que nao se le (alguem tem de
+    consertar ou tirar o arquivo do caminho).
+    """
+
+    def __init__(self, mensagem: str, transitorio: bool):
+        super().__init__(mensagem)
+        self.transitorio = transitorio
+
+
+class IdAmbiguo(ValueError):
+    """Um pedaco de id que casa com mais de um processo. Ninguem e escolhido e nada e alterado.
+
+    `candidatos` traz id, nome e status de cada um (ate 10), para a resposta dizer quais.
+    """
+
+    def __init__(self, process_id: str, achados: list):
+        super().__init__(f"'{process_id}' matches {len(achados)} processes; pass the full id")
+        self.candidatos = [{"id": p.get("id"), "name": p.get("name"), "status": p.get("status")}
+                           for p in achados[:10]]
+
+
 def _find_process(processes: list, process_id: str) -> dict | None:
-    """Find a process by exact ID, falling back to a prefix match.
+    """Find a process by exact ID, falling back to a prefix match that only one process has.
 
     An exact match always wins. The fallback is prefix-only: IDs are minted as
     "proc_" + a random hex tail, so callers naturally abbreviate from the front
     (e.g. "proc_a1b2"). A suffix match added nothing a prefix match couldn't do
-    and actively caused collisions — every "proc_*" id ends in hex, so a bare
+    and actively caused collisions: every "proc_*" id ends in hex, so a bare
     hex fragment could match unrelated processes. v5.1 patch: dropped the
     endswith() arm that the 2026-06-11 fix had removed and v5 reintroduced.
+
+    An empty id finds nothing: every id starts with "", and until 22/12/2026 the
+    first process of the file was the one returned. A prefix that several
+    processes share raises `IdAmbiguo` with the candidates instead of using the
+    first one, which let `update("proc_", status="cancelled")` cancel a process
+    nobody named. Same rule as an ambiguous note name in `read_note`.
     """
+    if not process_id:
+        return None
     for p in processes:
         if p["id"] == process_id:
             return p
     matches = [p for p in processes if p["id"].startswith(process_id)]
     if len(matches) > 1:
-        logger.warning(
-            "Ambiguous process id '%s' matches %d processes: %s — using %s",
-            process_id, len(matches),
-            ", ".join(p["id"] for p in matches),
-            matches[0]["id"],
-        )
+        raise IdAmbiguo(process_id, matches)
     return matches[0] if matches else None
+
+
+def _achar_sem_levantar(processes: list, process_id: str) -> dict | None:
+    """`_find_process` para referencia ja GRAVADA (um `blocked_by` antigo): ambigua conta como nao achada."""
+    try:
+        return _find_process(processes, process_id)
+    except IdAmbiguo:
+        return None
 
 
 def recibo(proc: dict, step_done: int = -1) -> dict:
@@ -71,7 +110,12 @@ class ProcessTracker:
         self._lock = threading.Lock()
         if not self.store_path.exists():
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
-            self._write([])
+            try:
+                self._write([])
+            except OSError:
+                # O arquivo vazio inicial e conveniencia: ausente ja e lista vazia.
+                # O daemon sobe; a falha esta no log e volta na primeira gravacao.
+                pass
 
     # ── public API ────────────────────────────────────────────────────────────
 
@@ -88,7 +132,7 @@ class ProcessTracker:
     def create(self, name: str, description: str = "", steps: list | None = None,
                parent: str = "", blocked_by: list | None = None) -> dict:
         with self._travado():
-            processes = self._read()
+            processes = self._read(para_gravar=True)
             proc = {
                 "id": "proc_" + uuid.uuid4().hex[:6],
                 "name": name,
@@ -138,7 +182,7 @@ class ProcessTracker:
         blocked_by: list | None = None,
     ) -> dict | None:
         with self._travado():
-            processes = self._read()
+            processes = self._read(para_gravar=True)
             proc = _find_process(processes, process_id)
             if proc is None:
                 return None
@@ -200,7 +244,7 @@ class ProcessTracker:
         """
         from datetime import timedelta
         with self._travado():
-            processes = self._read()
+            processes = self._read(para_gravar=True)
             proc = _find_process(processes, process_id)
             if proc is None:
                 return {"error": f"Process not found: {process_id}"}
@@ -216,7 +260,7 @@ class ProcessTracker:
                     return {"error": f"already claimed by {dono}", "owner": dono, "claimed_at": proc.get("claimed_at")}
                 proc["notes"].append({"text": f"claim taken from {dono} (stale) by {owner}", "timestamp": _now()})
             abertos = [b for b in proc.get("blocked_by", [])
-                       if (_find_process(processes, b) or {}).get("status") != "done"]
+                       if (_achar_sem_levantar(processes, b) or {}).get("status") != "done"]
             if abertos and not force:
                 return {"error": "blocked", "blocked_by": abertos}
             proc["owner"] = owner
@@ -227,7 +271,7 @@ class ProcessTracker:
 
     def release(self, process_id: str, owner: str) -> dict:
         with self._travado():
-            processes = self._read()
+            processes = self._read(para_gravar=True)
             proc = _find_process(processes, process_id)
             if proc is None:
                 return {"error": f"Process not found: {process_id}"}
@@ -316,8 +360,13 @@ class ProcessTracker:
 
     # ── internals ─────────────────────────────────────────────────────────────
 
-    def _read(self) -> list:
+    def _read(self, para_gravar: bool = False) -> list:
         """Os processos gravados, ou lista vazia quando o arquivo nao serve.
+
+        `para_gravar`: quem vai gravar a lista de volta. Para esse, arquivo que
+        existe e nao da para ler levanta `ArmazemIlegivel` no lugar de virar
+        lista vazia. Arquivo ausente ou em branco nao guarda processo nenhum e
+        segue como lista vazia para todo mundo.
 
         A checagem de TIPO existe porque tratar so "nao parseia" deixa passar o
         caso pior: um JSON valido do tipo errado. Medido com o arquivo contendo
@@ -336,11 +385,19 @@ class ProcessTracker:
         aparecia.
         """
         try:
-            dados = json.loads(self.store_path.read_text(encoding="utf-8"))
+            texto = self.store_path.read_text(encoding="utf-8")
+            dados = json.loads(texto) if texto.strip() else []
         except FileNotFoundError:
             return []
         except Exception as e:
             logger.error("Could not read processes store: %s", e)
+            if para_gravar:
+                transitorio = isinstance(e, OSError)
+                raise ArmazemIlegivel(
+                    f"processes store at {self.store_path} exists but could not be read ({e}); nothing was "
+                    "written. " + ("Try again." if transitorio else
+                                   "Fix the file or move it aside, then try again."),
+                    transitorio) from e
             return []
         if not isinstance(dados, list):
             logger.error(
@@ -351,13 +408,23 @@ class ProcessTracker:
         return dados
 
     def _write(self, processes: list):
+        """Grava a lista inteira, ou levanta: quem chamou nao pode responder sucesso sem o disco.
+
+        Ate 22/12/2026 a falha ficava so no log e o `create` devolvia o processo
+        montado na memoria: `process_create` respondia um id e `active` de um
+        processo que nao existia em lugar nenhum.
+        """
         tmp = self.store_path.with_suffix(".tmp")
         try:
             tmp.write_text(json.dumps(processes, indent=2), encoding="utf-8")
             substituir(tmp, self.store_path)  # atomic on POSIX and Windows
         except Exception as e:
             logger.error("Could not write processes store: %s", e)
-            tmp.unlink(missing_ok=True)
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
 
 def _now() -> str:

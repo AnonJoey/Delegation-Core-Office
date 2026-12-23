@@ -240,3 +240,11 @@ def test_shell_entrega_gh_pr_ao_modulo():
     tabela = "".join(f"job-{i}\tpass\t1m\thttps://github.com/x/y/runs/{i}\t\n" for i in range(20))
     assert modulos.aplicar("gh pr checks", tabela, 0)["output"].startswith("CI Checks Summary:")
     assert modulos.aplicar("gh pr list", "tabela", 0) is None
+
+
+def test_filtrar_checks_que_falhou_sem_tabela_mostra_o_erro_do_gh():
+    erro = "GraphQL: Could not resolve to a PullRequest with the number of 99999. (repository.pullRequest)\n"
+    assert gh.filtrar(erro, 1, ["pr", "checks", "99999"]) == erro, "devolvia o resumo com Passed: 0 e Failed: 0"
+    assert modulos.aplicar("gh pr checks 99999", erro, 1)["output"] == erro
+    # Codigo 1 com a tabela (um check falhou) segue resumido: e o codigo normal de check vermelho.
+    assert "[FAIL] Failed: 1" in gh.filtrar("b\tfail\t1\tu\t\n", 1, ["pr", "checks"])

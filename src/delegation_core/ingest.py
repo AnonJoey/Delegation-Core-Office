@@ -18,6 +18,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from . import erros
 from .config import CONFIG_DIR
 from .locking import arquivo_travado
 from .embeddings import chunk_text, effective_chunk_chars
@@ -37,8 +38,33 @@ _CODE_HINT_EXTS = frozenset({
 })
 
 
-def _load_registry() -> dict:
+class RegistroIlegivel(OSError):
+    """O ingested_sources.json existe e nao deu para ler. Quem ia gravar para aqui.
+
+    Ate 22/12/2026 quem gravava lia com a mesma leitura de quem so consulta, que devolve `{}` em
+    qualquer falha: com o arquivo truncado ou com UMA leitura negada, o `ingest` reembutia a fonte
+    inteira e trocava o registro de todas as fontes por uma entrada so, e o `forget` gravava `{}`
+    por cima. A mesma classe do `ArmazemIlegivel` do tracker.py; `transitorio` separa a leitura
+    negada agora (tentar de novo resolve) do conteudo que nao se le.
+    """
+
+    def __init__(self, mensagem: str, transitorio: bool):
+        super().__init__(mensagem)
+        self.transitorio = transitorio
+
+
+def _erro_do_registro(e: RegistroIlegivel) -> dict:
+    """A resposta de `ingest` e `forget` quando o registro existe e nao da para ler: nada foi feito."""
+    return erros.indisponivel(str(e)) if e.transitorio else erros.falha(str(e))
+
+
+def _load_registry(para_gravar: bool = False) -> dict:
     """O registro de ingestao, ou dicionario vazio quando o arquivo nao serve.
+
+    `para_gravar`: quem vai gravar o registro de volta. Para esse, arquivo que
+    existe e nao da para ler levanta `RegistroIlegivel` no lugar de virar
+    dicionario vazio. Arquivo ausente ou em branco nao guarda fonte nenhuma e
+    segue como dicionario vazio para todo mundo.
 
     A checagem de TIPO existe porque tratar so "nao parseia" deixa passar o caso
     pior: um JSON valido do tipo errado. MEDIDO antes desta guarda, com todo
@@ -59,8 +85,15 @@ def _load_registry() -> dict:
     if not _REGISTRY_FILE.exists():
         return {}
     try:
-        dados = json.loads(_REGISTRY_FILE.read_text(encoding="utf-8"))
+        texto = _REGISTRY_FILE.read_text(encoding="utf-8")
+        dados = json.loads(texto) if texto.strip() or not para_gravar else {}
     except Exception as e:
+        if para_gravar:
+            transitorio = isinstance(e, OSError)
+            raise RegistroIlegivel(
+                f"ingest registry at {_REGISTRY_FILE} exists but could not be read ({e}); nothing was "
+                "written. " + ("Try again." if transitorio else "Fix the file or move it aside, then try again."),
+                transitorio) from e
         logger.warning("ingest registry unreadable (%s) - starting empty", e)
         return {}
     if not isinstance(dados, dict):
@@ -105,7 +138,7 @@ def _update_source_entry(source_key: str, entry: dict):
     """
     try:
         with arquivo_travado(_REGISTRY_FILE):
-            fresh = _load_registry()
+            fresh = _load_registry(para_gravar=True)
             fresh[source_key] = entry
             _atomic_write_registry(fresh)
     except Exception as e:
@@ -138,7 +171,7 @@ def _remove_source_entry(source_key: str) -> bool:
     """
     try:
         with arquivo_travado(_REGISTRY_FILE):
-            fresh = _load_registry()
+            fresh = _load_registry(para_gravar=True)
             if source_key in fresh:
                 chaves = [source_key]
             else:
@@ -176,7 +209,7 @@ def _remove_file_entries(grafias: set) -> int:
     removidos = 0
     try:
         with arquivo_travado(_REGISTRY_FILE):
-            fresh = _load_registry()
+            fresh = _load_registry(para_gravar=True)
             for entry in fresh.values():
                 files = entry.get("files") if isinstance(entry, dict) else None
                 if not isinstance(files, dict):
@@ -737,7 +770,12 @@ class IngestManager:
         )
         overlap = self._cfg.ingest_chunk_overlap
 
-        registry = _load_registry()
+        try:
+            # Antes de embutir qualquer coisa: com o registro ilegivel todo arquivo pareceria novo, a
+            # fonte inteira seria reembutida e o registro das outras fontes trocado por esta entrada.
+            registry = _load_registry(para_gravar=True)
+        except RegistroIlegivel as e:
+            return _erro_do_registro(e)
         fonte_pai = _fonte_pai_registrada(source, registry) if configured_match is None else None
         source_key = fonte_pai or str(source)
         source_meta = registry.get(source_key, {})
@@ -1025,6 +1063,13 @@ class IngestManager:
             collection = getattr(self._vault, "collection", None)
         if collection is None:
             return {"error": "Vault not initialized"}
+
+        try:
+            # Antes de apagar do indice: o registro que nao se le nao pode ser acertado depois, e o
+            # `forget` gravava `{}` por cima dele mesmo sem achar entrada nenhuma.
+            _load_registry(para_gravar=True)
+        except RegistroIlegivel as e:
+            return _erro_do_registro(e)
 
         removed = 0
         try:

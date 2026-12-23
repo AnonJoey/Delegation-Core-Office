@@ -114,7 +114,15 @@ class LocalTaskWorker:
                     self._stop.wait(self._poll)
                     continue
                 self._idle_since = None
-                self._run_one(loop, task)
+                try:
+                    self._run_one(loop, task)
+                except KeyboardInterrupt:
+                    raise
+                except BaseException as e:  # noqa: BLE001 - the line must outlive one task
+                    # _run_one already closed the task as an error before letting SystemExit or
+                    # CancelledError up. Until 2026-12-22 it went on through the finally below and
+                    # ended this thread: the next task stayed queued until somebody called start().
+                    logger.warning("local worker goes on after %s in task %s", type(e).__name__, task["id"])
                 # Start the idle clock from when the line went quiet, not from
                 # the last claim attempt — otherwise polling keeps resetting it
                 # and the model never unloads.
@@ -209,3 +217,10 @@ class LocalTaskWorker:
             # failure. The submitter reads the reason off the record.
             self._finish(task["id"], error=f"{type(e).__name__}: {e}")
             logger.warning("local task %s failed: %s", task["id"], e)
+        except BaseException as e:
+            # asyncio.CancelledError and SystemExit are not Exception: until 2026-12-22 they left
+            # here with the task still `running`. They are not ours to swallow, so the task
+            # reaches its terminal state first and the same exception goes on up.
+            self._finish(task["id"], error=f"{type(e).__name__}: {e}")
+            logger.warning("local task %s interrupted by %s", task["id"], type(e).__name__)
+            raise

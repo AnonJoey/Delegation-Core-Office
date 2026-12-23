@@ -11,6 +11,11 @@ Diferencas deliberadas:
 - Quando o JSON nao tem o formato esperado, o RTK repete a mensagem de erro do
   serde_json (com linha e coluna); aqui a mensagem diz o que faltou, sem a
   posicao. O resto da saida desse caso e igual.
+
+Desvio declarado: o `ruff_cmd.rs` nao olha o codigo de saida ao filtrar. Um `ruff format --check` que
+falhou (codigo 2, "error: Failed to parse ..." e "2 files left unchanged") saia como "Ruff format: All
+files formatted correctly", e um `ruff check` com `[]` e codigo diferente de 0 como "Ruff: No issues
+found". Aqui essas duas respostas de sucesso so valem com codigo 0; senao sai o texto do ruff (`filtrar`).
 """
 
 from __future__ import annotations
@@ -200,6 +205,9 @@ def filter_ruff_format(output: str) -> str:
     return trim("".join(r))
 
 
+_SUCESSOS = ("Ruff: No issues found", "Ruff format: All files formatted correctly")
+
+
 def filtrar(bruto: str, codigo: int, args=(), injetado: bool = True) -> str:
     args = list(args)
     is_check = is_check_invocation(args)
@@ -208,8 +216,12 @@ def filtrar(bruto: str, codigo: int, args=(), injetado: bool = True) -> str:
     # Com a reescrita do RTK, check sem --output-format vira JSON; sem ela
     # (filter_output), so e JSON se o agente pediu.
     usa_json = (not escolheu or json_) if injetado else json_
+    filtrado = None
     if is_check and usa_json and trim(bruto):
-        return filter_ruff_check_json(bruto)
-    if is_format:
-        return filter_ruff_format(bruto)
+        filtrado = filter_ruff_check_json(bruto)
+    elif is_format:
+        filtrado = filter_ruff_format(bruto)
+    # Desvio declarado (cabecalho): resposta de sucesso com codigo diferente de 0 da lugar ao texto do ruff.
+    if filtrado is not None and not (codigo != 0 and filtrado in _SUCESSOS):
+        return filtrado
     return truncate(trim(bruto), PASSTHROUGH_MAX_CHARS)

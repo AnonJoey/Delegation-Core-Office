@@ -4,6 +4,11 @@ O RTK roda o pytest com `--tb=short -q -rxX` quando o usuario nao passou essas
 flags; aqui o comando roda como o agente escreveu, entao o filtro recebe o que
 o pytest imprimiu. A saida bruta vai para o armazem de recuperacao quando o
 pytest falha (`tee`), como no RTK.
+
+Desvio declarado: o `pytest_cmd.rs` nao conhece o resultado `error` (fixture que levanta no setup ou
+no teardown, erro de coleta). Com "2 passed, 1 error" e codigo de saida 1 ele responde so
+"Pytest: 2 passed". Aqui o `error` conta no resumo ("..., 1 error"), a secao ERRORS e lida como a
+FAILURES e a linha `ERROR ...` do resumo curto sai como `[ERROR]`. Saida sem `error` fica igual a do RTK.
 """
 
 from __future__ import annotations
@@ -73,6 +78,7 @@ class PytestCounts:
     xfailed: int = 0
     xpassed: int = 0
     duration: str | None = None
+    errors: int = 0
 
 
 def parse_summary_line(summary: str) -> PytestCounts:
@@ -95,6 +101,8 @@ def parse_summary_line(summary: str) -> PytestCounts:
                 c.failed = n
             elif "skipped" in w:
                 c.skipped = n
+            elif "error" in w:
+                c.errors = n
     return c
 
 
@@ -110,7 +118,7 @@ def filter_pytest_output(output: str) -> str:
         if t.startswith("===") and "test session starts" in t:
             estado = "header"
             continue
-        elif t.startswith("===") and "FAILURES" in t:
+        elif t.startswith("===") and ("FAILURES" in t or "ERRORS" in t):
             estado = "failures"
             continue
         elif t.startswith("===") and "short test summary" in t:
@@ -158,9 +166,11 @@ def _build_summary(summary: str, failures: list[str], xfail_lines: list[str]) ->
         return PYTEST_NO_TESTS
     extras = skipped > 0 or xfailed > 0 or xpassed > 0 or bool(xfail_lines)
     dur = f" in {c.duration}" if c.duration is not None else ""
-    if failed == 0 and passed > 0 and not extras:
+    if failed == 0 and c.errors == 0 and passed > 0 and not extras:
         return f"Pytest: {passed} passed{dur}"
     r = [f"Pytest: {passed} passed, {failed} failed"]
+    if c.errors > 0:
+        r.append(f", {c.errors} error" + ("" if c.errors == 1 else "s"))
     if skipped > 0:
         r.append(f", {skipped} skipped")
     if xfailed > 0:
@@ -192,6 +202,12 @@ def _build_summary(summary: str, failures: list[str], xfail_lines: list[str]) ->
                 while nome.startswith("FAILED "):
                     nome = nome[len("FAILED "):]
                 r.append(f"{i + 1}. [FAIL] {nome}\n")
+                if len(partes) > 1:
+                    r.append(f"     {truncate(partes[1], 100)}\n")
+                continue
+            elif primeira.startswith("ERROR"):
+                partes = primeira.split(" - ")
+                r.append(f"{i + 1}. [ERROR] {trim(partes[0][len('ERROR'):])}\n")
                 if len(partes) > 1:
                     r.append(f"     {truncate(partes[1], 100)}\n")
                 continue

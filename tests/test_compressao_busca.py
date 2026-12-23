@@ -37,3 +37,29 @@ def test_sinais():
     assert categoria("Connection timeout after 3s") == "error"
     assert categoria("input_tokens = 5") is None, "token nao e seguranca (correcao do Rust)"
     assert categoria("WARNING: x") == "warning" and categoria("# Titulo", "text") == "markdown"
+
+
+class _Guarda:
+    def __init__(self):
+        self.d = {}
+
+    def put(self, k, v):
+        self.d[k] = v
+
+
+def test_arquivo_inteiro_fora_sempre_leva_a_dica_de_recuperacao():
+    # Desvio declarado do Headroom (cabecalho do modulo). 16 arquivos de um achado, limite de 15: um
+    # arquivo sumia e, com a saida acima de 80% do original, nao havia aviso nem hash.
+    txt = "\n".join(f"src/m{i:02d}.py:{i + 1}:def f{i}(): pass" for i in range(16))
+    g = _Guarda()
+    r = SearchCompressor().compress(txt, "", 1.0, store=g)
+    assert "src/m15.py" not in r.compressed and r.compressed_match_count == 15
+    assert r.cache_key is not None and g.d[r.cache_key] == txt
+    assert r.compressed.endswith(f"\n[16 matches compressed to 15. Retrieve more: hash={r.cache_key}]")
+
+
+def test_sem_arquivo_fora_e_pouco_corte_segue_sem_dica():
+    txt = "\n".join(f"src/m{i:02d}.py:{i + 1}:def f{i}(): pass" for i in range(8))
+    g = _Guarda()
+    r = SearchCompressor().compress(txt, "", 1.0, store=g)
+    assert r.compressed == txt and r.cache_key is None and not g.d

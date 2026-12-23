@@ -139,7 +139,7 @@ from .localworker import LocalTaskWorker
 from .organizer import heal as _heal_notes
 from .organizer import relink_folder as _relink_folder
 from .organizer import run as _run_maintenance
-from .tracker import VALID_STATUSES as _STATUS_DE_PROCESSO, ProcessTracker, recibo as recibo_processo
+from .tracker import VALID_STATUSES as _STATUS_DE_PROCESSO, IdAmbiguo, ProcessTracker, recibo as recibo_processo
 from fastmcp import Context
 from . import progresso as _progresso
 from .vault import VaultManager, resolve_vault_folder
@@ -1206,6 +1206,8 @@ async def run_maintenance(ctx: Context | None = None) -> str:
     Run vault maintenance synchronously. Classify inbox notes, merge near-duplicates,
     add wikilinks, write weekly summary, then heal low-quality notes.
     Use run_maintenance_bg for large inboxes.
+    Refused with `unavailable` (carrying the `job_id` and `status` of the job in the
+    way) while a maintenance job is running or queued: follow that one with task_status.
     """
     # Routed through the same worker-thread path as run_maintenance_bg (fresh
     # DelegationEngine + its own event loop) rather than awaited directly on the
@@ -1217,7 +1219,14 @@ async def run_maintenance(ctx: Context | None = None) -> str:
     # multi-file inbox pass would otherwise stall it until the whole cycle
     # finished. This keeps run_maintenance()'s own contract (blocks until the
     # full result is ready) while freeing the loop for everything else.
-    results = await _progresso.com_progresso(ctx, asyncio.to_thread(asyncio.run, _bg_maintenance_wrapper()), 'run_maintenance')
+    # O lambda, e nao a corrotina ja criada: se a familia estiver ocupada, nada e
+    # criado e nao sobra corrotina sem `await`.
+    try:
+        results = await _progresso.com_progresso(ctx, asyncio.to_thread(
+            jobs.rodar_exclusivo, "run_maintenance", lambda: asyncio.run(_bg_maintenance_wrapper())),
+            'run_maintenance')
+    except jobs.FamiliaOcupada as e:
+        return json.dumps(_familia_ocupada(e, "run_maintenance"))
     return json.dumps(results)
 
 
@@ -1584,15 +1593,40 @@ async def _bg_maintenance_wrapper() -> dict:
 
 
 
+def _manutencao_em_fundo() -> dict:
+    """O trabalho do `run_maintenance_bg`: cria a corrotina dentro da thread do job, em laco proprio."""
+    return asyncio.run(_bg_maintenance_wrapper())
+
+
 def _estado_job(job_id: str) -> str:
     """running ou queued: um job exclusivo com outro da familia em curso espera a vez."""
     j = jobs.get(job_id)
     return j["status"] if j else "running"
 
+
+def _familia_ocupada(e: jobs.FamiliaOcupada, ferramenta: str) -> dict:
+    """A recusa da ferramenta sincrona quando a familia dela ja tem job em curso.
+
+    Leva `job_id` e `status` do job que esta no caminho, os mesmos campos que as
+    `_bg` devolvem, para quem chamou acompanhar aquele em vez de tentar de novo
+    as cegas.
+    """
+    return erros.indisponivel(
+        f"{ferramenta} did not run: {e}. Two runs of this task at the same time write "
+        f"over each other, so this call was refused. Call task_status('{e.job_id}') for "
+        f"the one in progress, or use {ferramenta}_bg, which queues behind it or joins it "
+        f"when the arguments are the same.",
+        job_id=e.job_id, status=e.status, task=e.task)
+
+
 @mcp.tool()
 def run_maintenance_bg() -> str:
     """Start vault maintenance (inbox + heal pass) in the background. Returns a job_id immediately."""
-    job_id = jobs.submit("run_maintenance", asyncio.run, _bg_maintenance_wrapper())
+    # A funcao, e nao `asyncio.run` com a corrotina ja criada: a chave de argumentos do `submit`
+    # levava o `str` da corrotina, com o endereco dela, e dois pedidos iguais nunca se juntavam
+    # (a manutencao rodava de novo depois da primeira). Assim o pedido absorvido tambem nao deixa
+    # corrotina sem `await`.
+    job_id = jobs.submit("run_maintenance", _manutencao_em_fundo)
     return json.dumps({"job_id": job_id, "status": _estado_job(job_id),
                        "message": "Maintenance + heal pass started. Call task_status(job_id) to check progress."})
 
@@ -1683,6 +1717,9 @@ async def ingest_folder(source_path: str, recursive: bool = True, force: bool = 
     Original files are NEVER moved or modified. Results are tagged folder='_external'.
     Re-running is safe, files are upserted, not duplicated.
     For large directories, prefer ingest_folder_bg().
+    Refused with `unavailable` and the `job_id` of the ingest_folder job in the way
+    while one is running or queued; ingest_folder_bg queues behind it, or joins it
+    when the arguments are the same.
 
     force: re-index even if file mtime and size are unchanged (default False).
     exclude: glob patterns to leave out, matched against the path relative to
@@ -1693,8 +1730,14 @@ async def ingest_folder(source_path: str, recursive: bool = True, force: bool = 
     nothing. The count comes back as `excluded`.
     """
     loop = asyncio.get_running_loop()
-    result = await _progresso.com_progresso(ctx, loop.run_in_executor(
-        None, lambda: _ingest.ingest(source_path, recursive=recursive, force=force, exclude=exclude)), 'ingest_folder')
+    # Os argumentos na mesma ordem do ingest_folder_bg: a chave que junta pedidos
+    # iguais e feita deles.
+    try:
+        result = await _progresso.com_progresso(ctx, loop.run_in_executor(
+            None, lambda: jobs.rodar_exclusivo("ingest_folder", _ingest.ingest, source_path, recursive, force,
+                                               exclude)), 'ingest_folder')
+    except jobs.FamiliaOcupada as e:
+        return json.dumps(_familia_ocupada(e, "ingest_folder"))
     return json.dumps(result)
 
 
@@ -1717,9 +1760,17 @@ async def ingest_configured(name: str = "", force: bool = False, ctx: Context | 
     Configure `ingest_sources` and `ingest_exclude_patterns` in config.json first.
     This is the declarative route: the configured path, recursion setting and
     source-specific exclusions are used as recorded, rather than supplied again.
+    Refused with `unavailable` and the `job_id` of the ingest_configured job in the
+    way while one is running or queued; ingest_configured_bg queues behind it, or
+    joins it when the arguments are the same.
     """
     loop = asyncio.get_running_loop()
-    result = await _progresso.com_progresso(ctx, loop.run_in_executor(None, lambda: _ingest.ingest_configured(name, force)), 'ingest_configured')
+    try:
+        result = await _progresso.com_progresso(ctx, loop.run_in_executor(
+            None, lambda: jobs.rodar_exclusivo("ingest_configured", _ingest.ingest_configured, name, force)),
+            'ingest_configured')
+    except jobs.FamiliaOcupada as e:
+        return json.dumps(_familia_ocupada(e, "ingest_configured"))
     return json.dumps(result)
 
 
@@ -1896,7 +1947,7 @@ async def graph_build(path: str, name: str = "", force: bool = False,
         # tool's own "block until built" contract while freeing the loop.
         result = await _progresso.com_progresso(ctx, asyncio.to_thread(
             asyncio.run,
-            graphbridge.build_graph(_vault.cfg, _vault, path, name=name or None, force=force),
+            graphbridge.build_graph(_vault.cfg, _vault, path, name=name or None, force=force, exclude=exclude),
         ), 'graph_build')
     except ModuleNotFoundError as e:
         return json.dumps(erros.dependencia_ausente(f"code-graph pipeline not installed: {e}. "
@@ -2642,8 +2693,29 @@ def process_create(name: str, description: str = "", steps: str = "",
     parent: id of a parent process. blocked_by: comma-separated ids it waits on.
     """
     step_list = separar(steps)
-    return json.dumps(_tracker.create(name=name, description=description, steps=step_list,
-                                      parent=parent, blocked_by=separar(blocked_by)))
+    try:
+        return json.dumps(_tracker.create(name=name, description=description, steps=step_list,
+                                          parent=parent, blocked_by=separar(blocked_by)))
+    except IdAmbiguo as e:
+        return json.dumps(_erro_de_id_ambiguo(e))
+    except OSError as e:
+        return json.dumps(_erro_do_armazem_de_processos(e))
+
+
+def _erro_de_id_ambiguo(e: IdAmbiguo) -> dict:
+    """Pedaco de id que casa com mais de um processo: nada foi alterado, e a resposta diz quais sao."""
+    return erros.entrada_invalida(str(e), candidates=e.candidatos)
+
+
+def _erro_do_armazem_de_processos(e: OSError) -> dict:
+    """O processes.json nao pode ser lido ou trocado: nada foi gravado, e a resposta diz isso.
+
+    Sem isto a ferramenta devolvia um processo com id e `active` montado em cima de uma leitura que
+    falhou. So o conteudo que nao se le (JSON quebrado) nao adianta tentar de novo.
+    """
+    if getattr(e, "transitorio", True):
+        return erros.indisponivel(str(e))
+    return erros.falha(str(e))
 
 
 @mcp.tool()
@@ -2684,6 +2756,9 @@ def process_update(process_id: str, note: str = "", step_done: int = -1, status:
     blocked_by: comma-separated ids; an empty string clears the blockers.
     The receipt has status, step and note counts, and a warning when step_done
     is out of range. For the whole process use process_get, or process_update_full.
+    process_id: the full id, or a prefix only one process has. A prefix several
+    processes share returns `invalid_input` with `candidates` and changes nothing
+    (the same in process_get and process_claim); an empty id is `not_found`.
     """
     proc = _atualizar_processo(process_id, note, step_done, status, evidence, blocked_by)
     return json.dumps(proc if "error" in proc else recibo_processo(proc, step_done))
@@ -2722,9 +2797,14 @@ def _atualizar_processo(process_id: str, note: str, step_done: int, status: str,
             "and status='paused' to stop work on it")
     if status not in {"", "active", "paused", "done", "cancelled"}:
         return erros.entrada_invalida(f"Invalid status '{status}'. Valid: active, paused, done, cancelled")
-    proc = _tracker.update(process_id=process_id, note=note, step_done=step_done, status=status,
-                           evidence=evidence,
-                           blocked_by=None if blocked_by is None else separar(blocked_by))
+    try:
+        proc = _tracker.update(process_id=process_id, note=note, step_done=step_done, status=status,
+                               evidence=evidence,
+                               blocked_by=None if blocked_by is None else separar(blocked_by))
+    except IdAmbiguo as e:
+        return _erro_de_id_ambiguo(e)
+    except OSError as e:
+        return _erro_do_armazem_de_processos(e)
     if proc is None:
         return erros.nao_encontrado(f"Process not found: {process_id}")
     return proc
@@ -2738,10 +2818,17 @@ def process_claim(process_id: str, release: bool = False, force: bool = False) -
     across clients). Refused when another client holds a fresh claim or a
     blocker is not done; a claim idle for 24h can be taken. release=True gives
     it back. Claim before starting work on a shared process.
+    process_id may be a prefix only one process has; a prefix several share
+    returns `invalid_input` with `candidates` and claims nothing.
     """
     from .client_tracking import current_client_name
     dono = current_client_name()
-    r = _tracker.release(process_id, dono) if release else _tracker.claim(process_id, dono, force=force)
+    try:
+        r = _tracker.release(process_id, dono) if release else _tracker.claim(process_id, dono, force=force)
+    except IdAmbiguo as e:
+        r = _erro_de_id_ambiguo(e)
+    except OSError as e:
+        r = _erro_do_armazem_de_processos(e)
     return json.dumps(r)
 
 
@@ -2762,8 +2849,13 @@ def process_get(process_id: str, last_notes: int = 0) -> str:
     last_notes > 0 keeps only the newest N notes and N evidence items, and adds
     notes_total / evidence_total: enough to resume work without reading a
     month of notes. 0 (the default) returns everything.
+    process_id may be a prefix only one process has; a prefix several share
+    returns `invalid_input` with `candidates`.
     """
-    proc = _tracker.get(process_id)
+    try:
+        proc = _tracker.get(process_id)
+    except IdAmbiguo as e:
+        return json.dumps(_erro_de_id_ambiguo(e))
     if proc is None:
         return json.dumps(erros.nao_encontrado(f"Process not found: {process_id}"))
     if last_notes > 0:
@@ -2912,6 +3004,8 @@ def status_card_save(name: str, query: str, scope: str = "", limit: int = 5, fol
         return json.dumps({"status": "ok", "card": cartoes.salvar(name, query, scope.strip().lower(), limit, folder)})
     except ValueError as e:
         return json.dumps(erros.entrada_invalida(str(e)))
+    except OSError as e:  # o status_cards.json nao pode ser lido ou trocado: nada foi gravado
+        return json.dumps(_erro_do_armazem_de_processos(e))
 
 
 @mcp.tool()
@@ -2919,7 +3013,11 @@ def status_card_save(name: str, query: str, scope: str = "", limit: int = 5, fol
 def status_card_delete(name: str) -> str:
     """Delete a saved status card."""
     from . import cartoes
-    if not cartoes.apagar(name):
+    try:
+        apagou = cartoes.apagar(name)
+    except OSError as e:
+        return json.dumps(_erro_do_armazem_de_processos(e))
+    if not apagou:
         return json.dumps(erros.nao_encontrado(f"card not found: {name}"))
     return json.dumps({"status": "ok", "deleted": name})
 
@@ -2932,8 +3030,11 @@ async def status_cards(name: str = "") -> str:
     """
     from . import cartoes
     from .client_tracking import current_client_name
-    return json.dumps(await asyncio.to_thread(
-        cartoes.atualizar, _buscar_cartao, _vault.cfg.vault, current_client_name(), name))
+    try:
+        return json.dumps(await asyncio.to_thread(
+            cartoes.atualizar, _buscar_cartao, _vault.cfg.vault, current_client_name(), name))
+    except OSError as e:
+        return json.dumps(_erro_do_armazem_de_processos(e))
 
 
 @mcp.tool()
@@ -3147,6 +3248,10 @@ async def filter_output(command: str, output: str, exit_code: int = 0) -> str:
     (62 tools: terraform, helm, make, uv, brew, ps, df, systemctl...). If lines
     are cut, the original is saved and the result ends with a recall hint;
     get it back with recall_output. No matching filter returns the output as is.
+    exit_code: the command's real exit code. With a non-zero code the git, gh, ruff
+    and TOML-declared filters (make, terraform...) return the command's own text
+    instead of a ready-made "ok" (kept: `git diff` exiting 1 with a diff printed,
+    and `gh pr checks` with its table).
     """
     pronta, m = await asyncio.to_thread(_filtrar_saida, command, output, exit_code)
     if pronta is not None:

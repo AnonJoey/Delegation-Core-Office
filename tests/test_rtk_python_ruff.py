@@ -122,3 +122,16 @@ def test_compact_path():
     assert compact_path("C:\\Users\\foo\\project\\tests\\test.py") == "tests/test.py"
     assert compact_path("relative/file.py") == "file.py"
 
+
+
+# Desvio declarado no cabecalho do modulo: resposta de sucesso nao vale com codigo de saida diferente de 0.
+
+def test_format_que_falhou_nao_diz_que_esta_tudo_formatado():
+    bruto = "error: Failed to parse src/a.py:1:5: Expected an expression\n2 files left unchanged\n"
+    assert filtrar(bruto, 0, ["format", "--check", "."]) == "Ruff format: All files formatted correctly"  # RTK
+    assert filtrar(bruto, 2, ["format", "--check", "."]) == bruto.strip()
+
+
+def test_check_que_falhou_nao_diz_no_issues():
+    assert filtrar("[]\n", 0, ["check", "."]) == "Ruff: No issues found"  # RTK
+    assert filtrar("[]\n", 2, ["check", "."]) == "[]"

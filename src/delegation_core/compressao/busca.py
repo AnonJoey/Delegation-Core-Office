@@ -6,6 +6,11 @@ importancia, palavras-chave da config), ordena arquivos pela soma, limita a
 `max_files`, decide o total pelo `compute_optimal_k`, e em cada arquivo guarda
 o primeiro, o ultimo e os de maior pontuacao. Inclui as duas correcoes do
 Rust sobre o Python: caminho de Windows (`C:\\...`) e arquivo com `-` no nome.
+
+Desvio declarado: no Headroom a dica `Retrieve more: hash=<chave>` so sai com 10 achados ou mais e a
+saida abaixo de 80% do original. Um arquivo inteiro cortado (por `max_files` ou pelo total de achados)
+podia sumir sem aviso nem hash: 16 arquivos de um achado viram 15, a 93% do tamanho. Aqui, se algum
+arquivo ficou inteiro de fora, o original vai sempre para a guarda e a dica sai. O resto fica igual.
 """
 
 from __future__ import annotations
@@ -278,8 +283,11 @@ class SearchCompressor:
         n = sum(len(ms) for ms in escolhidas.values())
         razao = len(corpo.encode("utf-8")) / max(len(content.encode("utf-8")), 1)
         chave = None
-        if (cfg.enable_ccr and original >= cfg.min_matches_for_ccr
-                and razao < cfg.min_compression_ratio_for_ccr and store is not None):
+        # Desvio declarado (cabecalho): arquivo inteiro de fora pede a dica mesmo com pouco corte.
+        arquivo_fora = len(escolhidas) < len(arquivos)
+        if (cfg.enable_ccr and store is not None
+                and (arquivo_fora or (original >= cfg.min_matches_for_ccr
+                                      and razao < cfg.min_compression_ratio_for_ccr))):
             chave = hashlib.md5(content.encode("utf-8")).hexdigest()[:24]
             store.put(chave, content)
             corpo += f"\n[{original} matches compressed to {n}. Retrieve more: hash={chave}]"

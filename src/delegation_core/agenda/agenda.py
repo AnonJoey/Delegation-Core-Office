@@ -77,8 +77,13 @@ def tarefas_de_config(lista: list[dict]) -> tuple[list[Tarefa], list[str]]:
 
 
 class Agenda:
-    def __init__(self, caminho_estado: str | Path, tarefas: list[Tarefa]):
+    def __init__(self, caminho_estado: str | Path, tarefas: list[Tarefa],
+                 substituir: Callable[[Path, Path], object] | None = None):
+        """`substituir(origem, alvo)`: a troca atomica de quem monta a agenda. O daemon passa a do
+        nucleo, que insiste enquanto o destino esta aberto no Windows; este pacote nao importa o
+        nucleo, e sozinho fica com o `os.replace`."""
         self.caminho = Path(caminho_estado)
+        self._substituir = substituir
         self.tarefas = {t.nome: t for t in tarefas}
         self._trava = threading.Lock()
         self._estado = self._ler()
@@ -96,7 +101,10 @@ class Agenda:
         self.caminho.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.caminho.with_name(self.caminho.name + f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(self._estado, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.caminho)
+        if self._substituir is not None:
+            self._substituir(tmp, self.caminho)
+        else:
+            os.replace(tmp, self.caminho)
 
     def estado(self, nome: str) -> dict:
         with self._trava:
@@ -121,7 +129,14 @@ class Agenda:
                 if e.get("rodando"):
                     continue
                 ancora = datetime.fromisoformat(e["ancora"])
-                if t.expressao().proxima(ancora) <= agora:
+                try:
+                    devida = t.expressao().proxima(ancora) <= agora
+                except CronInvalido:
+                    # A tarefa cujo cron nao da para calcular fica de fora sozinha.
+                    # A excecao saindo deste laco parava TODAS as tarefas; o erro
+                    # dela aparece em `proximas`.
+                    continue
+                if devida:
                     saida.append(t)
             if mudou:
                 self._gravar()
@@ -134,10 +149,17 @@ class Agenda:
             for t in self.tarefas.values():
                 e = self._estado.get(t.nome, {})
                 base = datetime.fromisoformat(e["ancora"]) if "ancora" in e else agora
+                proxima, erro = None, {}
+                if t.ligada:
+                    try:
+                        proxima = t.expressao().proxima(base).isoformat(timespec="minutes")
+                    except CronInvalido as ex:
+                        erro = {"erro": str(ex)}  # a listagem responde, e diz qual tarefa nao roda
                 saida.append({
                     **asdict(t),
-                    "proxima": t.expressao().proxima(base).isoformat(timespec="minutes") if t.ligada else None,
+                    "proxima": proxima,
                     **{k: v for k, v in e.items() if k != "ancora"},
+                    **erro,
                 })
         return sorted(saida, key=lambda d: d["proxima"] or "9999")
 
@@ -149,10 +171,21 @@ class Agenda:
         agora = agora or datetime.now()
         with self._trava:
             e = self._estado.setdefault(tarefa.nome, {})
+            antes = {k: e[k] for k in ("rodando", "ancora") if k in e}
             e["rodando"] = True
             e["ancora"] = agora.isoformat(timespec="seconds")
-            self._gravar()
+            try:
+                self._gravar()
+            except BaseException:
+                # A marca nao chegou ao disco e o executor nao vai rodar. Sem desfazer,
+                # "rodando" ficava so na memoria e `devidas` pulava a tarefa ate o
+                # daemon reiniciar; com a ancora de volta ela e devida no proximo ciclo.
+                e.pop("rodando", None)
+                e.pop("ancora", None)
+                e.update(antes)
+                raise
         t0 = time.monotonic()
+        subindo: BaseException | None = None
         try:
             resultado = executor(dict(tarefa.argumentos))
             erro = None
@@ -160,6 +193,14 @@ class Agenda:
             resultado = None
             erro = f"{type(ex).__name__}: {ex}"
             detalhe = traceback.format_exc(limit=3)
+        except BaseException as ex:
+            # SystemExit, KeyboardInterrupt, CancelledError: a agenda nao engole, mas fecha o estado
+            # antes de deixar subir. Ate 22/12/2026 a excecao saia daqui sem passar pelo fechamento:
+            # "rodando" ficava gravado e `devidas` pulava a tarefa ate o daemon reiniciar.
+            resultado = None
+            erro = f"{type(ex).__name__}: {ex}"
+            detalhe = traceback.format_exc(limit=3)
+            subindo = ex
         dur = round(time.monotonic() - t0, 2)
         with self._trava:
             e = self._estado.setdefault(tarefa.nome, {})
@@ -178,7 +219,16 @@ class Agenda:
                 e["falhas_seguidas"] = int(e.get("falhas_seguidas", 0)) + 1
                 e["ultimo_erro"] = erro
                 e["ultimo_detalhe"] = detalhe
-            self._gravar()
+            try:
+                self._gravar()
+            except Exception as ex:
+                if subindo is None:
+                    raise
+                # A gravacao que falha nao troca a excecao que esta subindo. Na memoria o estado
+                # ja fechou, e a proxima gravacao leva tudo para o disco.
+                subindo.add_note(f"agenda: estado de '{tarefa.nome}' nao gravado ({type(ex).__name__}: {ex})")
+            if subindo is not None:
+                raise subindo
             return dict(e)
 
     def destravar_orfas(self) -> list[str]:
