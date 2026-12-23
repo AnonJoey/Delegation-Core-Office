@@ -1040,6 +1040,7 @@ async function selectNote(path, el) {
     currentNoteContent = note.content;
 
     titleEl.textContent = note.title;
+    titleEl.title = note.title;
     folderEl.textContent = path.split("/")[0] || "Vault";
     header.hidden = false;
 

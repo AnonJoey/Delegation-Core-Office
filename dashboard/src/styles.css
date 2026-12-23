@@ -1342,6 +1342,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   background: var(--fundo);
 }
 
@@ -1350,6 +1352,14 @@ body {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1 1 320px;
+}
+
+.note-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 1 auto;
 }
 
 .note-folder-badge {
@@ -1367,9 +1377,13 @@ body {
   font: 600 17px/1.2 var(--titulo);
   margin: 0;
   color: var(--tinta);
-  white-space: nowrap;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .btn-action-sm {
