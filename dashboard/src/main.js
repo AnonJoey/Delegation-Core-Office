@@ -521,26 +521,45 @@ function buildDockIndex(panel) {
   const mark = (i) => items.forEach((b, j) => {
     if (j === i) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
   });
+  // A click names its section outright. The page cannot always bring that card to the top (the last
+  // ones never get there, and "Last tool calls" ended marked as "Schedule"), so the mark stays where
+  // the click put it until the reader scrolls by hand.
+  let held = null;
   items.forEach((b, i) => b.addEventListener("click", () => {
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    cards[i].scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
+    held = i;
     mark(i);
+    cards[i].scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
   }));
-  // The current section is the last card whose top has passed the top of the scrolling page.
   const scroller = panel.querySelector(".fleet-inspector") || panel;
   const follow = () => {
     if (!dock.classList.contains("active") || list.firstChild !== items[0]) return;
-    const top = scroller.getBoundingClientRect().top + 24;
+    if (held != null) { mark(held); return; }
+    // The current section is the last card whose top has passed the top of the scrolling page; at the
+    // end of the page it is the last card, which cannot pass it.
+    const line = scroller.getBoundingClientRect().top + 24;
+    const tops = cards.map((c) => c.getBoundingClientRect().top);
     let current = 0;
-    cards.forEach((c, i) => { if (c.getBoundingClientRect().top <= top) current = i; });
+    tops.forEach((t, i) => { if (t <= line) current = i; });
+    const atEnd = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+    if (atEnd) current = cards.length - 1;
+    // Cards side by side share a top: the section is the first of that row.
+    while (current > 0 && Math.abs(tops[current - 1] - tops[current]) < 2) current -= 1;
     mark(current);
   };
   if (!dockIndexWatched.has(scroller)) {
     dockIndexWatched.add(scroller);
     scroller.addEventListener("scroll", () => scroller.dockIndexFollow?.(), { passive: true });
+    for (const gesture of ["wheel", "touchmove", "keydown", "mousedown"]) {
+      scroller.addEventListener(gesture, () => scroller.dockIndexRelease?.(), { passive: true });
+    }
   }
   scroller.dockIndexFollow = follow;
+  scroller.dockIndexRelease = () => { held = null; };
+  // The page keeps its scroll position between visits, so the mark is read from it, once the tab
+  // is on screen, instead of going back to the first section.
   mark(0);
+  requestAnimationFrame(follow);
   return dock;
 }
 
