@@ -2136,6 +2136,16 @@ def _process_tracker():
     return ProcessTracker(cfg.processes_path)
 
 
+def _processos_desligados() -> bool:
+    """`processos_enabled=false`: criar e atualizar processo saem com uma linha no stderr e saida 1."""
+    from .config import Config
+    if getattr(Config.load(), "processos_enabled", True):
+        return False
+    sys.stderr.write("process: the process registry is off in this install (processos_enabled=false); "
+                     "set it to true in config.json to create or update processes\n")
+    return True
+
+
 def _chamar_tracker(fn, **kwargs):
     """Chama o rastreador; o que ele recusa vira uma linha no stderr e saida 1, sem traceback.
 
@@ -2154,6 +2164,8 @@ def _chamar_tracker(fn, **kwargs):
 
 
 def cmd_process_create(args):
+    if _processos_desligados():
+        sys.exit(1)
     from rich.console import Console
     console = Console()
     tracker = _process_tracker()
@@ -2183,6 +2195,8 @@ def cmd_process_list(args):
 
 
 def cmd_process_update(args):
+    if _processos_desligados():
+        sys.exit(1)
     from rich.console import Console
     console = Console()
     tracker = _process_tracker()

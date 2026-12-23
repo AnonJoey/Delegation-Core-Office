@@ -326,7 +326,7 @@ def _curto(texto, limite: int = PROCESSO_TEXTO_MAX) -> str:
     return texto if len(texto) <= limite else texto[: limite - 3].rstrip() + "..."
 
 
-def _processos_abertos() -> list[str]:
+def _processos_abertos(config: dict | None = None, agora: datetime | None = None) -> list[str]:
     """Os processos ativos do registro, para a sessao retomar o trabalho de onde ele parou.
 
     Este hook tambem roda quando o Claude Code resume o contexto (SessionStart com source=compact). Sem esta
@@ -335,7 +335,16 @@ def _processos_abertos() -> list[str]:
     tambem nao mandava ler os processos no inicio. Foi assim que "o Delegation Core esquece o que estava
     fazendo" (reuniao de 05/12/2026); medido na propria sessao em que a queixa chegou: depois do resumo, o
     brief trouxe uma nota e nenhum dos quatro processos ativos.
+
+    Duas chaves do config mudam a secao. `processos_enabled=false` tira a secao inteira: a instalacao
+    desligou o registro. `brief_processos_max_dias` > 0 deixa de fora o processo ativo sem atualizacao ha
+    mais dias que isso e poe no lugar uma linha de contagem: numa instalacao medida em 23/12/2026, 12 de 18
+    processos estavam parados havia mais de 50 dias e o brief abria toda sessao com eles, como se fossem
+    o estado atual.
     """
+    config = config or {}
+    if config.get("processos_enabled", True) is False:
+        return []
     remoto = _daemon_remoto()
     if remoto:
         # O registro fica no daemon: pede a lista a ele, pela rota do painel na porta do MCP. Antes so havia
@@ -362,6 +371,9 @@ def _processos_abertos() -> list[str]:
     if not ativos:
         return []
     pausados = sum(1 for p in processos if p.get("status") == "paused")
+    ativos, parados, max_dias = _separar_parados(ativos, config, agora)
+    if not ativos and not parados:
+        return []
     ativos.sort(key=lambda p: str(p.get("updated") or ""), reverse=True)
     linhas = [
         "## Open processes (delegation-core)",
@@ -380,9 +392,39 @@ def _processos_abertos() -> list[str]:
         linhas.append(linha)
     if len(ativos) > PROCESSOS_MAX:
         linhas.append(f'- ...and {len(ativos) - PROCESSOS_MAX} more: `process_list(status="active")`')
+    if parados:
+        linhas.append(f"- {parados} active but not updated in more than {max_dias:g} days, left out as likely stale: "
+                      '`process_list(status="active")`')
     if pausados:
         linhas.append(f'- {pausados} paused: `process_list(status="paused")`')
     return linhas
+
+
+def _separar_parados(ativos: list[dict], config: dict, agora: datetime | None) -> tuple[list[dict], int, float]:
+    """(os ativos recentes, quantos ficaram de fora por parados, o limite em dias). Sem limite, nenhum sai.
+
+    Processo sem data legivel fica na lista: na duvida, mostrar.
+    """
+    try:
+        max_dias = float(config.get("brief_processos_max_dias") or 0)
+    except (TypeError, ValueError):
+        max_dias = 0.0
+    if max_dias <= 0:
+        return ativos, 0, 0.0
+    agora = agora or datetime.now()
+    recentes: list[dict] = []
+    parados = 0
+    for p in ativos:
+        try:
+            quando = datetime.fromisoformat(str(p.get("updated") or "")[:19])
+        except ValueError:
+            recentes.append(p)
+            continue
+        if (agora - quando).total_seconds() > max_dias * 86400:
+            parados += 1
+        else:
+            recentes.append(p)
+    return recentes, parados, max_dias
 
 
 def _resumo_em_niveis(config: dict, vault, soltas) -> str:
@@ -491,7 +533,7 @@ def main():
 
     # Antes dos retornos abaixo: depois de um resumo de contexto o vault costuma estar parado, e e justamente
     # quando a sessao mais precisa saber o que ficou aberto.
-    processos = _processos_abertos()
+    processos = _processos_abertos(config)
     if processos:
         print("\n".join(processos) + "\n")
 

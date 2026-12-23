@@ -269,6 +269,15 @@ class Config:
     # resumo automatico de transcricao bruta sem sessao curada (digestao_vault.py)
     digestao_enabled: bool = True
 
+    # Registro de processos (tracker.py). Desligado, somem do tools/list as ferramentas que criam e
+    # mudam processo (process_create, process_update, process_update_full, process_claim), a CLI
+    # recusa criar e atualizar e o brief do SessionStart sai sem a secao de processos. Consultar
+    # (process_get, process_list, process_watchdog) continua: o historico nao some.
+    processos_enabled: bool = True
+    # Brief do SessionStart: processo ativo sem atualizacao ha mais que estes dias sai da lista e
+    # vira uma linha de contagem, para registro velho nao ser lido como estado atual. 0 = sem limite.
+    brief_processos_max_dias: float = 0.0
+
     # ── porte do ai-memory (github.com/akitaonrails/ai-memory, MIT) ──────────
     # Tudo aqui nasce DESLIGADO: cada item muda o que o agente ve ou o que o
     # vault guarda, e quem liga escolhe. Ver docs/ai-memory.md.

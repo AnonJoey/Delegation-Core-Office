@@ -367,6 +367,14 @@ description = "The dream pass: the local model compares recent notes with older 
 [digestao_enabled]
 description = "Summarizes raw session transcripts that have no curated session note, with the local model. Enables `digest_transcripts`; the nightly run is the `digestao-noturna` task."
 
+# tracker.py, disponibilidade.py
+[processos_enabled]
+description = "The process registry. When false, `process_create`, `process_update`, `process_update_full` and `process_claim` leave the tool list, `delegation-core process create` and `process update` refuse, and the SessionStart brief has no process section. `process_get`, `process_list` and `process_watchdog` stay, to read the history."
+
+# hooks/session_start_brief.py
+[brief_processos_max_dias]
+description = "SessionStart brief: an active process not updated for more than this many days is left out of the list and counted in one line instead, so a stale record is not read as current state. 0 (the default) means no limit."
+
 # referencias_vault.py
 [referencias_enabled]
 description = "Detects paths cited in notes that no longer exist on this machine. Enables `vault_dead_refs` and the `dead_refs` marks in `search_vault`. Only POSIX paths are recognized."

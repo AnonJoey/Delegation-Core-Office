@@ -3,7 +3,7 @@
 
 # Configuration keys (`config.json`)
 
-`~/.delegation_core/config.json` accepts **128 keys**. A key that is absent takes the
+`~/.delegation_core/config.json` accepts **130 keys**. A key that is absent takes the
 default below; a key the program does not know is ignored, and `delegation-core doctor`
 reports it. Paths may start with `~`.
 
@@ -59,6 +59,8 @@ reports it. Paths may start with `~`.
 | [`codigo_pastas`](#codigo_pastas) | `list[str] \| None` | `null` |
 | [`sonho_enabled`](#sonho_enabled) | `bool` | `true` |
 | [`digestao_enabled`](#digestao_enabled) | `bool` | `true` |
+| [`processos_enabled`](#processos_enabled) | `bool` | `true` |
+| [`brief_processos_max_dias`](#brief_processos_max_dias) | `float` | `0.0` |
 | [`envelhecimento_enabled`](#envelhecimento_enabled) | `bool` | `false` |
 | [`envelhecimento_pastas`](#envelhecimento_pastas) | `list[str] \| None` | `null` |
 | [`envelhecimento_meia_vida_dias`](#envelhecimento_meia_vida_dias) | `float` | `35.0` |
@@ -453,6 +455,20 @@ Tools behind this key: [`dream_apply`](tools.md#dream_apply), [`dream_dismiss`](
 Summarizes raw session transcripts that have no curated session note, with the local model. Enables `digest_transcripts`; the nightly run is the `digestao-noturna` task.
 
 Tools behind this key: [`digest_transcripts`](tools.md#digest_transcripts).
+
+## processos_enabled
+
+**Type:** `bool` · **Default:** `true`
+
+The process registry. When false, `process_create`, `process_update`, `process_update_full` and `process_claim` leave the tool list, `delegation-core process create` and `process update` refuse, and the SessionStart brief has no process section. `process_get`, `process_list` and `process_watchdog` stay, to read the history.
+
+Tools behind this key: [`process_claim`](tools.md#process_claim), [`process_create`](tools.md#process_create), [`process_update`](tools.md#process_update), [`process_update_full`](tools.md#process_update_full).
+
+## brief_processos_max_dias
+
+**Type:** `float` · **Default:** `0.0`
+
+SessionStart brief: an active process not updated for more than this many days is left out of the list and counted in one line instead, so a stale record is not read as current state. 0 (the default) means no limit.
 
 ## envelhecimento_enabled
 
