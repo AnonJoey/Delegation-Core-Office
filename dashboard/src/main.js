@@ -640,8 +640,8 @@ function explorerRows(nodes, out) {
     const expandable = n.children.length > 0 || n.count > 0;
     const caret = expandable ? (expanded ? "▾" : "▸") : "&nbsp;";
     out.push(`<div class="list-item dir-row ${indentClass(n.depth)} ${n.path === selectedFolder ? "active" : ""}"
-      data-folder="${escapeHtml(n.path)}" tabindex="0"
-      role="treeitem" aria-expanded="${expandable ? expanded : ""}">
+      data-folder="${escapeHtml(n.path)}" tabindex="-1"
+      role="treeitem"${expandable ? ` aria-expanded="${expanded}"` : ""}>
       <span class="dir-caret">${caret}</span>
       ${escapeHtml(n.name)} <span class="count">${n.count}</span>
     </div>`);
@@ -660,7 +660,7 @@ function explorerRows(nodes, out) {
     }
     for (const note of listing.notes) {
       out.push(`<div class="list-item note-row ${indentClass(n.depth + 1)} ${note.path === currentNotePath ? "active" : ""}"
-        data-path="${escapeHtml(note.path)}" tabindex="0"
+        data-path="${escapeHtml(note.path)}" tabindex="-1"
         role="treeitem">${escapeHtml(note.title)}</div>`);
     }
     if (listing.has_more) {
@@ -671,16 +671,70 @@ function explorerRows(nodes, out) {
   }
 }
 
+// ── Explorer keyboard ────────────────────────────────────────────────────────
+// role="tree" promises one tab stop and arrow keys. Every row used to be a tab stop of its own (33 of
+// them with one folder open on a 66-note vault), the arrows did nothing, and opening a folder with
+// Enter dropped the focus to the page, because the rows are rebuilt on every change.
+function explorerRowList(el) {
+  return [...el.querySelectorAll(".list-item, .list-more")];
+}
+
+function explorerRowKey(row) {
+  const d = row?.dataset;
+  if (!d) return null;
+  if (d.folder != null) return `d:${d.folder}`;
+  if (d.path != null) return `n:${d.path}`;
+  if (d.more != null) return `m:${d.more}`;
+  return null;
+}
+
+function setExplorerTabStop(el, row) {
+  explorerRowList(el).forEach((r) => { r.tabIndex = r === row ? 0 : -1; });
+}
+
+function explorerIndent(row) {
+  const m = /indent-(\d+)/.exec(row.className);
+  return m ? Number(m[1]) : 0;
+}
+
+function onExplorerKeydown(ev) {
+  if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+  const el = ev.currentTarget;
+  const row = ev.target.closest?.(".list-item, .list-more");
+  if (!row || !el.contains(row)) return;
+  const rows = explorerRowList(el);
+  const i = rows.indexOf(row);
+  const go = (r) => { if (r) { setExplorerTabStop(el, r); r.focus(); } };
+  const isDir = row.classList.contains("dir-row");
+  const state = row.getAttribute("aria-expanded");
+  if (ev.key === "ArrowDown") go(rows[i + 1]);
+  else if (ev.key === "ArrowUp") go(rows[i - 1]);
+  else if (ev.key === "Home") go(rows[0]);
+  else if (ev.key === "End") go(rows[rows.length - 1]);
+  else if (ev.key === "ArrowRight" && isDir && state === "false") toggleFolder(row.dataset.folder);
+  else if (ev.key === "ArrowRight" && isDir && state === "true") go(rows[i + 1]);
+  else if (ev.key === "ArrowLeft" && isDir && state === "true") toggleFolder(row.dataset.folder);
+  else if (ev.key === "ArrowLeft") {
+    const depth = explorerIndent(row);
+    go(rows.slice(0, i).reverse().find((r) => r.classList.contains("dir-row") && explorerIndent(r) < depth));
+  } else if (ev.key === " " && !row.matches("button")) row.click();
+  else return;
+  ev.preventDefault();
+}
+
 function renderExplorer() {
   const el = document.getElementById("explorer");
   if (!el || !vaultDirs) return;
+  // Every render replaces the rows, so the one that had keyboard focus is found again by what it stands
+  // for (a folder, a note, a "load more") and focused once the new rows are in.
+  const focusKey = el.contains(document.activeElement) ? explorerRowKey(document.activeElement) : null;
 
   // The filter searches the whole vault server-side, so its hits are a flat list
   // that belongs to no one directory — the tree is set aside while it is active
   // rather than trying to graft unrelated paths into it.
   if (findResults) {
     el.innerHTML = findResults.results.length
-      ? findResults.results.map((n) => `<div class="list-item note-row" data-path="${escapeHtml(n.path)}" tabindex="0">
+      ? findResults.results.map((n) => `<div class="list-item note-row" data-path="${escapeHtml(n.path)}" tabindex="-1" role="treeitem">
           ${escapeHtml(n.title)}<span class="note-dir">${escapeHtml(n.path.split("/").slice(0, -1).join("/"))}</span>
         </div>`).join("")
       : paneState("No matches", "No note title or path contains that text.");
@@ -708,6 +762,21 @@ function renderExplorer() {
       loadNotes(btn.dataset.more, Number(btn.dataset.shown), true);
     });
   });
+
+  // One tab stop for the whole tree (roving tabindex); the arrow keys move inside it.
+  const rows = explorerRowList(el);
+  const kept = focusKey ? rows.find((r) => explorerRowKey(r) === focusKey) : null;
+  const stop = kept || el.querySelector(".note-row.active") || el.querySelector(".dir-row.active") || rows[0];
+  if (stop) setExplorerTabStop(el, stop);
+  if (focusKey && stop) stop.focus();
+  if (!el.dataset.keys) {
+    el.dataset.keys = "1";
+    el.addEventListener("keydown", onExplorerKeydown);
+    el.addEventListener("focusin", (ev) => {
+      const row = ev.target.closest?.(".list-item, .list-more");
+      if (row) setExplorerTabStop(el, row);
+    });
+  }
 }
 
 // Kept as the name the rest of the file calls; both lists are one tree now.
