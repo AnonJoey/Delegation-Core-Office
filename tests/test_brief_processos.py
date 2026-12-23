@@ -341,3 +341,26 @@ def test_limite_invalido_vale_sem_limite(hook, tmp_path, monkeypatch):
     out = _abertos(hook, tmp_path, monkeypatch, [_proc("proc_kkkkkk", "Velho", updated="2026-10-01T09:00:00")],
                    {"brief_processos_max_dias": "trinta"})
     assert "proc_kkkkkk" in out
+
+
+
+def test_registro_desligado_com_valor_falso_qualquer(hook, tmp_path, monkeypatch):
+    """0 e null desligam como no Config e na CLI, nao so o false literal."""
+    for valor in (0, None):
+        out = _abertos(hook, tmp_path, monkeypatch, [_proc("proc_llllll", "X")], {"processos_enabled": valor})
+        assert out == ""
+
+
+def test_todos_parados_sem_frase_de_retomar(hook, tmp_path, monkeypatch):
+    out = _abertos(hook, tmp_path, monkeypatch, [_proc("proc_mmmmmm", "Velho", updated="2026-10-01T09:00:00")],
+                   {"brief_processos_max_dias": 30})
+    assert "- 1 active but not updated in more than 30 days" in out
+    assert "Resume from" not in out and "proc_mmmmmm" not in out
+
+
+def test_limite_nan_ou_booleano_vale_sem_limite(hook, tmp_path, monkeypatch):
+    for valor in (float("nan"), True, float("inf")):
+        out = _abertos(hook, tmp_path, monkeypatch,
+                       [_proc("proc_nnnnnn", "Velho", updated="2026-10-01T09:00:00")],
+                       {"brief_processos_max_dias": valor})
+        assert "proc_nnnnnn" in out
