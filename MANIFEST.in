@@ -1,0 +1,3 @@
+# Poe as telas do painel no sdist: sem elas o setup.py recusa montar o pacote a partir dele.
+graft dashboard/src
+global-exclude .DS_Store

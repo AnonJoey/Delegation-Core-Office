@@ -54,6 +54,14 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **The dashboard now ships inside the installed package, so it opens in a browser after `delegation-core update`.**
+  The daemon looked for the screens only in `dashboard/src`, next to the source code. pip never copied that folder, so
+  on a regular (non-editable) install `http://127.0.0.1:<dashboard_port>/index.html` answered 404; measured on
+  2026-12-23 with the package built from `master`, against 200 from the checkout. A small `setup.py` now copies the
+  folder to `delegation_core/painel_web` when the package is built, and the build stops if the folder is missing. The
+  daemon reads that copy, and `dashboard/src` in a checkout or an editable install, as before. `update --check` compares
+  the screens too. The desktop app is not affected: it carries its own copy and still has to be rebuilt to change.
+- **`update --check` no longer reports a `.DS_Store`** that Finder left in the source folder as a difference.
 - **Office dashboard: keyboard, contrast and layout fixes, measured in a browser before and after** (10 tabs, a sample
   vault, 2026-12-23; contrast on both themes at 1280x800, keyboard and layout on the dark theme, also at 1100x760 and
   at the app's own window sizes).
