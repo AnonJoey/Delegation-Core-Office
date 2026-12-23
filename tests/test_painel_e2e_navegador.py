@@ -39,6 +39,12 @@ def _status(porta: int, token: str) -> int:
 def daemon(tmp_path):
     td = tmp_path / "td"
     r = test_drive.preparar(td)
+    # One folder longer than a page of the note list (200): with the sample vault alone, "Load more" never shows.
+    longa = Path(r["vault"]) / "Sessions"
+    longa.mkdir(exist_ok=True)
+    for i in range(230):
+        (longa / f"2026-01-{1 + i % 28:02d}-draft-{i:03d}.md").write_text(
+            f"---\ntitle: Draft {i:03d}\ndate: 2026-01-{1 + i % 28:02d}\n---\n\n## Summary\nSample note {i}.\n", encoding="utf-8")
     cfg = json.loads(Path(r["config"]).read_text(encoding="utf-8"))
     cfg["dashboard_port"] = test_drive.porta_livre()
     Path(r["config"]).write_text(json.dumps(cfg, indent=2), encoding="utf-8")
@@ -106,10 +112,13 @@ def test_todas_as_telas_sem_erro(daemon):
     if tel["servicos"] <= 0 or not tel["pruner_preview"] or "NaN" in tel["pruner_badge"] or tel["eventos"] or tel.get("erro") or tel.get("erro_visivel"):
         problemas.append(("telemetria", tel))
     tec = res["teclado"]
-    feitos = ("foco_fica_na_pasta", "seta_move", "logs_sem_coluna", "dialogo_recebe_foco", "esc_fecha", "foco_volta")
-    if (tec.get("erro") or tec["eventos"] or tec["paradas_de_tab"] != 1 or tec["indice_do_vigia"] < 2
-            or not all(tec[k] for k in feitos)):
-        problemas.append(("teclado", tec))
+    passos = ("uma_parada_de_tab", "foco_fica_na_pasta", "setas_movem", "carregar_mais_nao_arrasta_a_lista",
+              "indice_marca_a_secao", "logs_sem_coluna", "dialogo_prende_e_devolve_o_foco",
+              "primeira_abertura_prende_o_tab", "divisoria_responde_as_setas", "divisoria_segue_o_ponteiro",
+              "conteudo_tem_piso_na_janela_do_app")
+    falhos = [k for k in passos if tec.get(k) is not True]
+    if falhos or tec["eventos"]:
+        problemas.append(("teclado", {"falhos": falhos, **tec}))
     tema = res["tema"]
     if not (tema["claro"] and tema["escuro"]) or tema["eventos"] or tema.get("erro"):
         problemas.append(("tema", tema))

@@ -2,22 +2,25 @@
 
 What each one keeps from coming back, measured in the browser on 23/12/2026 before the fix:
 1. text that must be read drawn in the decoration gray (2.94:1 on the dark theme, 2.52:1 on the light one);
-2. form fields whose only name was their placeholder (seven of them);
+2. form fields whose only name was their placeholder (eight of them);
 3. the two status marks told apart by hue alone (1.29:1 between them on the dark theme);
 4. dialogs that did not declare themselves, and a close button named only by a multiplication sign;
 5. a vault tree in which every row was a tab stop and the arrow keys did nothing;
-6. a card grid that asked for 420 px in a 402 px page.
+6. a card grid that asked for 420 px in a 402 px page;
+7. a content column left with 202 px at the app's minimum window size, and dock handles only a mouse could move.
 
 The behaviour itself (focus after a key press, Escape, the dock index) is walked in a real browser by
 scripts/painel_e2e.py; these tests only read the source, so they run everywhere.
 """
 from __future__ import annotations
 
+import json
 import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[1] / "dashboard" / "src"
+RAIZ = Path(__file__).resolve().parents[1]
+SRC = RAIZ / "dashboard" / "src"
 HTML = (SRC / "index.html").read_text(encoding="utf-8")
 JS = (SRC / "main.js").read_text(encoding="utf-8")
 CSS = re.sub(r"/\*.*?\*/", "", (SRC / "styles.css").read_text(encoding="utf-8"), flags=re.S)
@@ -131,12 +134,17 @@ def test_a_luz_do_estado_difere_pela_forma():
 
 def test_as_janelas_se_declaram_como_dialogo_e_o_fechar_tem_nome():
     p = _pagina()
-    assert len(p.dialogos) == HTML.count('class="modal-backdrop"') == 2
+    # The two dialogs, plus the first-open screen, which covers the page and keeps Tab the same way.
+    assert HTML.count('class="modal-backdrop"') == 2 and len(p.dialogos) == 3
     for d in p.dialogos:
         assert d.get("aria-modal") == "true" and d.get("aria-labelledby") in p.ids, d
     assert len(p.fechar) == 2 and all(b.get("aria-label") for b in p.fechar)
     # Every way out goes through closeModal, which is what hands the focus back.
     assert len(re.findall(r"modal\.hidden\s*=\s*(?:true|false)", JS)) == 2, "only openModal and closeModal set it"
+    for ident in ("new-task-modal", "settings-modal"):
+        assert JS.count(f'getElementById("{ident}")') == JS.count(f'const modal = document.getElementById("{ident}");') == 1, ident
+    # Behind an open dialog the page does not answer its own shortcuts.
+    assert JS.count("keyboardHolder()") == 3, "the definition and the two shortcut handlers"
 
 
 def test_a_arvore_do_vault_tem_uma_parada_de_tab_e_responde_as_setas():
@@ -152,3 +160,30 @@ def test_a_arvore_do_vault_tem_uma_parada_de_tab_e_responde_as_setas():
 def test_o_cartao_nao_pede_mais_largura_do_que_a_pagina_tem():
     grade = next(corpo for sel, corpo in _regras() if sel == ".vigia-grid")
     assert "minmax(min(420px, 100%), 1fr)" in grade
+
+
+def test_a_coluna_de_conteudo_tem_piso_e_o_corte_da_janela_estreita_fecha_a_conta():
+    def px(seletor, prop):
+        corpo = next(c for s, c in _regras() if s == seletor and re.search(rf"(?<![-\w]){prop}:", c))
+        return int(re.search(rf"(?<![-\w]){prop}:\s*(\d+)px", corpo).group(1))
+    conteudo, faixa, alca = px(".main", "min-width"), px(".ribbon", "width"), px(".resizer", "width")
+    navegador, grafo = px(".left-dock", "width"), px(".right-dock", "min-width")
+    assert conteudo == 480
+    corte = int(re.search(r'NARROW_WINDOW_QUERY = "\(max-width: (\d+)px\)"', JS).group(1))
+    assert corte == faixa + navegador + 2 * alca + conteudo + grafo - 1, "under this width the three columns do not fit"
+    janela = json.loads((RAIZ / "dashboard" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))["app"]["windows"][0]
+    assert janela["minWidth"] >= faixa + navegador + alca + conteudo, "at the app's minimum size, with the graph closed"
+
+
+def test_as_divisorias_sao_separadores_com_valor_e_limites():
+    for ident, painel in (("left-resizer", "left-dock"), ("right-resizer", "graph-pane")):
+        tag = re.search(rf'<div class="resizer" id="{ident}"[^>]*>', HTML).group(0)
+        for atributo in ('role="separator"', 'aria-orientation="vertical"', "aria-label=", 'tabindex="0"'):
+            assert atributo in tag, (ident, atributo)
+        limites = re.search(rf'resizer: "{ident}",\s*pane: "{painel}",.*?min: (\d+), max: (\d+)', JS)
+        assert (f'aria-valuemin="{limites.group(1)}"' in tag) and (f'aria-valuemax="{limites.group(2)}"' in tag), ident
+
+
+def test_controle_desligado_parece_desligado():
+    regras = dict(_regras())
+    assert "opacity" in regras["button:disabled"]
