@@ -73,6 +73,7 @@ the BGE model's ~600MB of GPU memory. No flag (manual/CLI launches) = no watchdo
 from __future__ import annotations
 
 import atexit
+from dataclasses import asdict
 import hmac
 import json
 import logging
@@ -988,6 +989,7 @@ class _Handler(BaseHTTPRequestHandler):
         data = self._read_json_body()
         if data is None:
             return
+        antes = asdict(_cfg)
 
         if "engine_mode" in data:
             mode = str(data["engine_mode"]).strip().lower()
@@ -1065,7 +1067,10 @@ class _Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 pass
 
-        _cfg.save()
+        # Only the fields this request changed: a full save would write back what the CLI
+        # changed on disk since the daemon started (a revoked client token came back).
+        depois = asdict(_cfg)
+        _cfg.save_changed([k for k in depois if depois[k] != antes.get(k)])
         # A mesma config publica do GET: ate 17/11/2026 esta resposta era `asdict(_cfg)`, com o
         # token mestre e os tokens de todos os clientes dentro.
         self._send_json({"ok": True, "config": _config_publico(_cfg)})
