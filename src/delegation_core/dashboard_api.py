@@ -1477,11 +1477,7 @@ def _logs(query: dict) -> dict:
         linhas = int(um("lines", "200"))
     except ValueError:
         return erros.entrada_invalida("lines must be an integer")
-    extras = [t for t in (_token,) if t]
-    for info in (getattr(_cfg, "client_tokens", None) or {}).values():
-        tok = info.get("token") if isinstance(info, dict) else (info if isinstance(info, str) else "")
-        if tok:
-            extras.append(tok)
+    extras = registros.segredos_do_config(_cfg, _token)
     r = registros.ler(CONFIG_DIR, um("source", "server"), linhas, um("grep", ""), um("level", ""),
                       um("noise", "0") in ("1", "true"), segredos_extras=tuple(extras))
     if "erro" in r:

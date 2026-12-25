@@ -2216,9 +2216,8 @@ async def logs(source: str = "server", lines: int = 100, grep: str = "", level: 
     """
     from .config import CONFIG_DIR
 
-    token = getattr(_vault.cfg, "server_token", "") or ""
     r = await asyncio.to_thread(registros.ler, CONFIG_DIR, source, lines, grep, level, include_noise,
-                                segredos_extras=(token,) if token else ())
+                                segredos_extras=registros.segredos_do_config(_vault.cfg))
     if "erro" in r:
         return json.dumps(erros.entrada_invalida(r["erro"], sources=sorted(registros.FONTES)))
     return json.dumps(r, ensure_ascii=False)
