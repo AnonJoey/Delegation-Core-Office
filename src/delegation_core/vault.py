@@ -29,6 +29,7 @@ v0.12 improvements:
 """
 
 import logging
+import os
 import contextvars
 import threading
 from datetime import datetime
@@ -1453,13 +1454,31 @@ class VaultManager:
             existing = f.read_text(encoding="utf-8")
             stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
             append_content = append_content.replace("\x00", " ")  # o .md nao leva NUL, como o indice
+            # O texto anexado passa pela mesma cobertura de segredo que write_note e save_note: este
+            # era o unico caminho de escrita de nota sem ela, e o segredo ia para o .md e para o indice.
+            from .notewriter import _proteger
+            append_content, cobertos = _proteger(self.cfg, append_content)
             updated = existing + f"\n\n---\n*Updated {stamp}*\n\n{append_content}"
-            f.write_text(updated, encoding="utf-8")
+            # Escrita atomica: write_text trunca antes de escrever, e um processo que morre no meio deixa a
+            # nota cortada, sem o texto de antes.
+            tmp = f.with_name(f".{f.name}.{os.getpid()}.tmp")
+            try:
+                with tmp.open("w", encoding="utf-8") as fh:
+                    fh.write(updated)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                from .arquivos_json import substituir
+                substituir(tmp, f)
+            finally:
+                tmp.unlink(missing_ok=True)
             rel = f.relative_to(self.cfg.vault).as_posix()
             fm = self._parse_frontmatter(updated)
             title = fm.get("title") or f.name[:-3]
             self.index_note(updated, {"title": title, "path": rel, "folder": folder})
-            return {"status": "ok", "path": rel, "appended_chars": len(append_content)}
+            r = {"status": "ok", "path": rel, "appended_chars": len(append_content)}
+            if cobertos:
+                r["secrets_redacted"] = cobertos
+            return r
         except Exception as e:
             return {"error": str(e)}
 
