@@ -1456,8 +1456,8 @@ class VaultManager:
             append_content = append_content.replace("\x00", " ")  # o .md nao leva NUL, como o indice
             # O texto anexado passa pela mesma cobertura de segredo que write_note e save_note: este
             # era o unico caminho de escrita de nota sem ela, e o segredo ia para o .md e para o indice.
-            from .notewriter import _proteger
-            append_content, cobertos = _proteger(self.cfg, append_content)
+            from .segredos import proteger
+            append_content, cobertos = proteger(self.cfg, append_content)
             updated = existing + f"\n\n---\n*Updated {stamp}*\n\n{append_content}"
             # Escrita atomica: write_text trunca antes de escrever, e um processo que morre no meio deixa a
             # nota cortada, sem o texto de antes.
