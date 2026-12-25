@@ -53,7 +53,8 @@ Merge these keys into your `config.json` (keep your own `vault_path`, tokens and
 ```
 
 With `engine_mode: "agent"` and the features above off, the daemon itself only calls the local model when a tool
-asks for it explicitly (`ask_vault`, `compress(use_local=true)`). A local model server installed by another project
+asks for it explicitly (`ask_vault`, `compress(use_local=true)`, `local_task_submit`, whose worker also resumes queued tasks when the
+daemon starts). A local model server installed by another project
 is not uninstalled or stopped by this profile.
 
 ## Checking it
@@ -68,7 +69,9 @@ is not uninstalled or stopped by this profile.
 
 With `update_channel: "stable"`, `delegation-core update` moves the checkout only to the newest `v*` tag, in a
 detached HEAD, and records where it was. `delegation-core update --rollback` goes back to the recorded commit.
-A new tag is the only thing that moves a stable install; `update --check` shows what would change before you run it.
+A new tag is the only thing that moves a stable install. `update --check` does not know about channels: on a stable
+install, which sits on a detached HEAD, it reports that there is no upstream branch; compare the tag you are on
+(`git describe --tags` in the source checkout) with the newest one on the remote (`git ls-remote --tags origin`).
 
 ## Undoing it
 

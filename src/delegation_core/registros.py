@@ -66,7 +66,12 @@ def ler(config_dir: Path, fonte: str, linhas: int = 100, filtro: str = "", nivel
     minimo = _ORDEM.get(nivel.upper(), 0) if nivel else 0
     brutas = _cauda(caminho, max_bytes)
     saida = []
+    cobertos: dict[str, int] = {}
     for ln in brutas:
+        # Cada linha e redigida ANTES do filtro e do nivel. Com o filtro sobre a linha crua, a presenca
+        # ou ausencia de resultado respondia se o segredo comecava por um prefixo, e um token de leitura
+        # reconstruia o segredo caractere a caractere (40 caracteres em 1.701 chamadas, medido).
+        ln, c = redigir(ln, segredos_extras)
         if not com_ruido and RUIDO.search(ln):
             continue
         if minimo:
@@ -75,9 +80,26 @@ def ler(config_dir: Path, fonte: str, linhas: int = 100, filtro: str = "", nivel
                 continue
         if rx and not rx.search(ln):
             continue
-        saida.append(ln)
+        saida.append((ln, c))
     saida = saida[-max(1, min(linhas, 2000)):]
-    texto, cobertos = redigir("\n".join(saida), segredos_extras)
+    for _, c in saida:  # contados so os segredos das linhas devolvidas, como antes
+        for tipo, n in c.items():
+            cobertos[tipo] = cobertos.get(tipo, 0) + n
+    saida = [ln for ln, _ in saida]
+    texto = "\n".join(saida)
     return {"fonte": fonte, "existe": True, "linhas": texto.splitlines() if texto else [],
             "lidas_do_fim": len(brutas), "segredos_cobertos": cobertos,
             "tamanho_arquivo": os.path.getsize(caminho)}
+
+
+def segredos_do_config(cfg, token: str = "") -> tuple[str, ...]:
+    """Os segredos literais que a leitura dos logs cobre: o token mestre e o de cada cliente.
+
+    O `logs` do MCP cobria so o token mestre e o painel cobria tambem os `client_tokens`; agora os dois
+    usam esta lista."""
+    extras = [t for t in (token or getattr(cfg, "server_token", "") or "",) if t]
+    for info in (getattr(cfg, "client_tokens", None) or {}).values():
+        tok = info.get("token") if isinstance(info, dict) else (info if isinstance(info, str) else "")
+        if tok:
+            extras.append(tok)
+    return tuple(extras)

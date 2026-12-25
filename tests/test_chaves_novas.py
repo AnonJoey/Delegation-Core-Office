@@ -53,7 +53,7 @@ def test_chave_nova_ligada_aparece_so_ela(casa, monkeypatch):
     linhas = chaves_novas.linhas_de_aviso(passo)
     assert "arrived with this update already on" in linhas[0]
     assert "  - rotina_nova_enabled" in linhas
-    assert '"rotina_nova_enabled": false' in linhas[-1]
+    assert '  "rotina_nova_enabled": false' in linhas
 
 
 def test_chave_nova_ja_escrita_no_config_nao_avisa(casa, monkeypatch):
@@ -82,3 +82,21 @@ def test_update_finish_inclui_o_passo(casa, monkeypatch, capsys):
     linha = [l for l in capsys.readouterr().out.splitlines() if l.startswith(installer.FINISH_MARKER)][-1]
     passos = json.loads(linha[len(installer.FINISH_MARKER):])
     assert passos[-1]["step"] == "new_default_on" and passos[-1]["new_default_on"]
+
+
+def test_uma_linha_para_cada_chave(casa, monkeypatch):
+    passo = {"new_default_on": ["a_enabled", "b_enabled"], "first_check": False}
+    linhas = chaves_novas.linhas_de_aviso(passo)
+    assert '  "a_enabled": false' in linhas and '  "b_enabled": false' in linhas
+
+
+def test_rollback_nao_faz_avisar_de_novo(casa, monkeypatch):
+    """Registro e uniao: voltar a uma versao com menos chaves nao apaga as ja vistas."""
+    _config(casa, {"vault_path": "/v"})
+    antes = chaves_novas.ligadas_por_padrao()
+    monkeypatch.setattr(chaves_novas, "ligadas_por_padrao", lambda: antes | {"rotina_nova_enabled"})
+    chaves_novas.conferir()                                   # versao nova: viu a chave
+    monkeypatch.setattr(chaves_novas, "ligadas_por_padrao", lambda: antes)
+    chaves_novas.conferir()                                   # rollback
+    monkeypatch.setattr(chaves_novas, "ligadas_por_padrao", lambda: antes | {"rotina_nova_enabled"})
+    assert chaves_novas.conferir()["new_default_on"] == []    # de novo para a frente

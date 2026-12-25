@@ -5,6 +5,13 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- **Three paths that let a secret through.** The dashboard saved the whole config from the object loaded when the daemon started, so a `POST /api/config/update` wrote back what the CLI had changed since: a token removed with `token revoke` came back into force. It now saves only the fields the request changed, re-read under the config lock (`Config.save_changed`); the llama.cpp embedding setup does the same. `vault_update_note` without `expected_hash` appended text without the secret cover the other note writers apply, so a token reached the .md and the index; it is now covered, reported in `secrets_redacted`, and the note is written atomically. The `logs` filter ran on the raw line before redaction, so the filter itself answered whether a secret started with a given prefix (a 40-character secret rebuilt in 1,701 calls with a read-scope token); each line is now redacted first, and the MCP tool covers the client tokens as the dashboard already did.
+- **Review of v0.18.0.** The dashboard's `POST /api/processes/create` and `/update` still wrote to the registry with `processos_enabled: false`; they now answer 403, like the CLI and the MCP tools. The SessionStart brief read the key as off only for a literal `false`, while the rest of the code reads any false value (`0`, `null`); it now reads it the same way. When every active process is older than `brief_processos_max_dias`, the brief no longer prints the "Resume from" line with nothing under it. A `NaN`, infinite or boolean limit counts as no limit. The update warning now prints one `"<key>": false` line per key, as the v0.18.0 entry said, and its record keeps the keys already shown, so an `update --rollback` to an older version does not make the next update warn about them again. In the docs: `update --check` does not follow the stable channel and does contact the remote; the security map gains the request the SessionStart hook makes to a remote daemon and the Google Workspace export.
+
 ## v0.18.0 (2026-12-23) - Process registry and nightly routines can be turned off per install, update warns about keys that arrive on, short process receipts, lean profile and security map, and the fixes since v0.17.0
 
 ### Licensing

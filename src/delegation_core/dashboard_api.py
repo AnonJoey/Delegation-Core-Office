@@ -73,6 +73,7 @@ the BGE model's ~600MB of GPU memory. No flag (manual/CLI launches) = no watchdo
 from __future__ import annotations
 
 import atexit
+from dataclasses import asdict
 import hmac
 import json
 import logging
@@ -988,6 +989,7 @@ class _Handler(BaseHTTPRequestHandler):
         data = self._read_json_body()
         if data is None:
             return
+        antes = asdict(_cfg)
 
         if "engine_mode" in data:
             mode = str(data["engine_mode"]).strip().lower()
@@ -1065,7 +1067,10 @@ class _Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 pass
 
-        _cfg.save()
+        # Only the fields this request changed: a full save would write back what the CLI
+        # changed on disk since the daemon started (a revoked client token came back).
+        depois = asdict(_cfg)
+        _cfg.save_changed([k for k in depois if depois[k] != antes.get(k)])
         # A mesma config publica do GET: ate 17/11/2026 esta resposta era `asdict(_cfg)`, com o
         # token mestre e os tokens de todos os clientes dentro.
         self._send_json({"ok": True, "config": _config_publico(_cfg)})
@@ -1163,7 +1168,17 @@ class _Handler(BaseHTTPRequestHandler):
             painel_historico.depois_de_salvar(_cfg, rel, str(data["content"]))
         self._send_json(result, status=400 if "error" in result else 200)
 
+    def _registro_de_processos_desligado(self) -> bool:
+        """`processos_enabled=false`: criar e mudar processo pelo painel recusa com 403, como a CLI e o MCP."""
+        if getattr(_cfg, "processos_enabled", True):
+            return False
+        self._send_json({"error": "the process registry is off in this install (processos_enabled=false)"},
+                        status=403)
+        return True
+
     def _handle_processes_create(self) -> None:
+        if self._registro_de_processos_desligado():
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -1182,6 +1197,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._send_json(proc, status=201)
 
     def _handle_processes_update(self) -> None:
+        if self._registro_de_processos_desligado():
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -1460,11 +1477,7 @@ def _logs(query: dict) -> dict:
         linhas = int(um("lines", "200"))
     except ValueError:
         return erros.entrada_invalida("lines must be an integer")
-    extras = [t for t in (_token,) if t]
-    for info in (getattr(_cfg, "client_tokens", None) or {}).values():
-        tok = info.get("token") if isinstance(info, dict) else (info if isinstance(info, str) else "")
-        if tok:
-            extras.append(tok)
+    extras = registros.segredos_do_config(_cfg, _token)
     r = registros.ler(CONFIG_DIR, um("source", "server"), linhas, um("grep", ""), um("level", ""),
                       um("noise", "0") in ("1", "true"), segredos_extras=tuple(extras))
     if "erro" in r:
