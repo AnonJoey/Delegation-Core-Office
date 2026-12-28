@@ -39,7 +39,8 @@ def test_segunda_conferencia_sem_mudanca_nao_avisa(casa):
     _config(casa, {"vault_path": "/v"})
     chaves_novas.conferir()
     passo = chaves_novas.conferir()
-    assert passo == {"step": "new_default_on", "ok": True, "new_default_on": [], "first_check": False}
+    assert passo == {"step": "new_default_on", "ok": True, "new_default_on": [], "first_check": False,
+                     "new_default_routines": [], "routines_first_check": False}
     assert chaves_novas.linhas_de_aviso(passo) == []
 
 
@@ -100,3 +101,71 @@ def test_rollback_nao_faz_avisar_de_novo(casa, monkeypatch):
     chaves_novas.conferir()                                   # rollback
     monkeypatch.setattr(chaves_novas, "ligadas_por_padrao", lambda: antes | {"rotina_nova_enabled"})
     assert chaves_novas.conferir()["new_default_on"] == []    # de novo para a frente
+
+
+# ── rotinas da agenda (28/12/2026) ──────────────────────────────────────────
+
+def test_primeira_conferencia_lista_as_rotinas_padrao(casa):
+    _config(casa, {"vault_path": "/v"})
+    passo = chaves_novas.conferir()
+    nomes = [r["nome"] for r in passo["new_default_routines"]]
+    assert passo["routines_first_check"] is True
+    assert "digestao-continua" in nomes and "alertas" in nomes
+    gravado = json.loads((casa / chaves_novas.REGISTRO).read_text(encoding="utf-8"))
+    assert "digestao-continua" in gravado["rotinas"]
+
+
+def test_registro_sem_rotinas_conta_como_primeira_so_para_rotinas(casa):
+    """O registro gravado pela v0.18.0 so tem as chaves: as chaves seguem comparadas, as rotinas sao listadas."""
+    _config(casa, {"vault_path": "/v"})
+    (casa / chaves_novas.REGISTRO).write_text(
+        json.dumps({"ligadas": sorted(chaves_novas.ligadas_por_padrao())}), encoding="utf-8")
+    passo = chaves_novas.conferir()
+    assert passo["first_check"] is False and passo["new_default_on"] == []
+    assert passo["routines_first_check"] is True and passo["new_default_routines"]
+
+
+def test_rotina_nova_aparece_so_ela(casa, monkeypatch):
+    _config(casa, {"vault_path": "/v"})
+    chaves_novas.conferir()
+    antes = chaves_novas.rotinas_padrao()
+    nova = {"nome": "rotina-nova", "cron": "5 * * * *", "acao": "digestao"}
+    monkeypatch.setattr(chaves_novas, "rotinas_padrao", lambda: {**antes, "rotina-nova": nova})
+    passo = chaves_novas.conferir()
+    assert passo["new_default_routines"] == [nova] and passo["routines_first_check"] is False
+    linhas = chaves_novas.linhas_de_aviso(passo)
+    assert any("arrived with this update and will run" in l for l in linhas)
+    assert '  - rotina-nova (cron "5 * * * *", action digestao)' in linhas
+    assert any("agenda_tarefas" in l and "lean-profile" in l for l in linhas)
+
+
+def test_config_com_agenda_tarefas_nao_avisa_rotina(casa, monkeypatch):
+    """A lista do config substitui a padrao: a rotina nova nao roda ali, entao nao ha aviso."""
+    _config(casa, {"vault_path": "/v", "agenda_tarefas": [{"nome": "alertas", "cron": "*/10 * * * *",
+                                                           "acao": "alertas"}]})
+    passo = chaves_novas.conferir()
+    assert passo["new_default_routines"] == []
+    antes = chaves_novas.rotinas_padrao()
+    nova = {"nome": "rotina-nova", "cron": "5 * * * *", "acao": "digestao"}
+    monkeypatch.setattr(chaves_novas, "rotinas_padrao", lambda: {**antes, "rotina-nova": nova})
+    assert chaves_novas.conferir()["new_default_routines"] == []
+
+
+def test_agenda_tarefas_vazia_tambem_substitui(casa):
+    _config(casa, {"vault_path": "/v", "agenda_tarefas": []})
+    assert chaves_novas.conferir()["new_default_routines"] == []
+
+
+def test_rotinas_padrao_sao_as_da_agenda():
+    from delegation_core.vigia import TAREFAS_PADRAO
+    assert list(chaves_novas.rotinas_padrao()) == [t["nome"] for t in TAREFAS_PADRAO]
+
+
+def test_aviso_de_chave_e_de_rotina_juntos(casa):
+    passo = {"new_default_on": ["a_enabled"], "first_check": False,
+             "new_default_routines": [{"nome": "r", "cron": "1 * * * *", "acao": "x"}],
+             "routines_first_check": False}
+    linhas = chaves_novas.linhas_de_aviso(passo)
+    cabecas = [l for l in linhas if not l.startswith(" ") and l.endswith(":")]
+    assert len(cabecas) == 3  # chaves, "To keep one off", rotinas
+    assert '  "a_enabled": false' in linhas and '  - r (cron "1 * * * *", action x)' in linhas

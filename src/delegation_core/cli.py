@@ -234,10 +234,11 @@ def cmd_update(args):
     from . import chaves_novas
     for passo in resultado.get("steps", []):
         if passo.get("step") == "new_default_on":
-            avisos = chaves_novas.linhas_de_aviso(passo)
-            if avisos:
-                console.print("\n[yellow]" + avisos[0] + "[/yellow]")
-                for linha in avisos[1:]:
+            for linha in chaves_novas.linhas_de_aviso(passo):
+                # Cabeca de bloco (chaves ou rotinas) em amarelo; o resto como texto, sem markup.
+                if not linha.startswith(" ") and linha.endswith(":"):
+                    console.print("\n[yellow]" + linha + "[/yellow]")
+                else:
                     console.print(linha, markup=False)
 
     sobras = resultado.get("stale_dist_copies") or []
