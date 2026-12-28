@@ -1163,7 +1163,17 @@ class _Handler(BaseHTTPRequestHandler):
             painel_historico.depois_de_salvar(_cfg, rel, str(data["content"]))
         self._send_json(result, status=400 if "error" in result else 200)
 
+    def _registro_de_processos_desligado(self) -> bool:
+        """`processos_enabled=false`: criar e mudar processo pelo painel recusa com 403, como a CLI e o MCP."""
+        if getattr(_cfg, "processos_enabled", True):
+            return False
+        self._send_json({"error": "the process registry is off in this install (processos_enabled=false)"},
+                        status=403)
+        return True
+
     def _handle_processes_create(self) -> None:
+        if self._registro_de_processos_desligado():
+            return
         data = self._read_json_body()
         if data is None:
             return
@@ -1182,6 +1192,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._send_json(proc, status=201)
 
     def _handle_processes_update(self) -> None:
+        if self._registro_de_processos_desligado():
+            return
         data = self._read_json_body()
         if data is None:
             return

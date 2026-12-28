@@ -58,7 +58,9 @@ def conferir(gravar: bool = True) -> dict:
     novas = sorted((agora - base) - escritas)
     if gravar:
         try:
-            gravar_json(registro, {"ligadas": sorted(agora)})
+            # Uniao com o anterior: depois de um --rollback para uma versao com menos chaves, o update
+            # seguinte nao avisa de novo as que ja tinham sido mostradas.
+            gravar_json(registro, {"ligadas": sorted(agora | base)})
         except OSError:
             pass
     return {"step": "new_default_on", "ok": True, "new_default_on": novas, "first_check": primeira}
@@ -76,6 +78,7 @@ def linhas_de_aviso(passo: dict) -> list[str]:
         cabeca = f"{len(novas)} feature key(s) arrived with this update already on, and your config.json does not set them:"
     linhas = [cabeca]
     linhas += [f"  - {k}" for k in novas]
-    linhas.append('To keep one off, write it as false in config.json (e.g. "' + novas[0] + '": false) '
-                  "and restart the daemon. See docs/reference/feature-flags.md.")
+    linhas.append("To keep one off, write it as false in config.json and restart the daemon:")
+    linhas += [f'  "{k}": false' for k in novas]
+    linhas.append("See docs/reference/feature-flags.md.")
     return linhas

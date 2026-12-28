@@ -5,6 +5,12 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- **Review of v0.18.0.** The dashboard's `POST /api/processes/create` and `/update` still wrote to the registry with `processos_enabled: false`; they now answer 403, like the CLI and the MCP tools. The SessionStart brief read the key as off only for a literal `false`, while the rest of the code reads any false value (`0`, `null`); it now reads it the same way. When every active process is older than `brief_processos_max_dias`, the brief no longer prints the "Resume from" line with nothing under it. A `NaN`, infinite or boolean limit counts as no limit. The update warning now prints one `"<key>": false` line per key, as the v0.18.0 entry said, and its record keeps the keys already shown, so an `update --rollback` to an older version does not make the next update warn about them again. In the docs: `update --check` does not follow the stable channel and does contact the remote; the security map gains the request the SessionStart hook makes to a remote daemon and the Google Workspace export.
+
 ## v0.18.0 (2026-12-23) - Process registry and nightly routines can be turned off per install, update warns about keys that arrive on, short process receipts, lean profile and security map, and the fixes since v0.17.0
 
 ### Licensing

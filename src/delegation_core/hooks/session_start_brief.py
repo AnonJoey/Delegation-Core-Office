@@ -42,6 +42,7 @@ registers in ~/.claude/settings.json.
 """
 
 import json
+import math
 import os
 import platform
 import subprocess
@@ -343,7 +344,8 @@ def _processos_abertos(config: dict | None = None, agora: datetime | None = None
     o estado atual.
     """
     config = config or {}
-    if config.get("processos_enabled", True) is False:
+    # Mesma leitura do Config, do disponibilidade e da CLI: valor falso (false, 0, null) desliga.
+    if not config.get("processos_enabled", True):
         return []
     remoto = _daemon_remoto()
     if remoto:
@@ -372,8 +374,13 @@ def _processos_abertos(config: dict | None = None, agora: datetime | None = None
         return []
     pausados = sum(1 for p in processos if p.get("status") == "paused")
     ativos, parados, max_dias = _separar_parados(ativos, config, agora)
-    if not ativos and not parados:
-        return []
+    if not ativos:
+        if not parados:
+            return []
+        # Todos parados: sem a frase de retomar, que nao teria o que listar.
+        return ["## Open processes (delegation-core)", "",
+                f"- {parados} active but not updated in more than {max_dias:g} days, left out as likely stale: "
+                '`process_list(status="active")`']
     ativos.sort(key=lambda p: str(p.get("updated") or ""), reverse=True)
     linhas = [
         "## Open processes (delegation-core)",
@@ -405,11 +412,12 @@ def _separar_parados(ativos: list[dict], config: dict, agora: datetime | None) -
 
     Processo sem data legivel fica na lista: na duvida, mostrar.
     """
+    valor = config.get("brief_processos_max_dias") or 0
     try:
-        max_dias = float(config.get("brief_processos_max_dias") or 0)
+        max_dias = 0.0 if isinstance(valor, bool) else float(valor)
     except (TypeError, ValueError):
         max_dias = 0.0
-    if max_dias <= 0:
+    if not math.isfinite(max_dias) or max_dias <= 0:
         return ativos, 0, 0.0
     agora = agora or datetime.now()
     recentes: list[dict] = []
