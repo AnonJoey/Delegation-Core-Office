@@ -13,11 +13,22 @@ def _tarefa(nome):
 
 def test_tarefa_continua_horaria_com_lote_pequeno_e_prazo():
     t = _tarefa("digestao-continua")
-    minuto, hora, *_ = t["cron"].split()
-    assert minuto.isdigit() and hora == "*"
+    minuto, _hora, dia, mes, semana = t["cron"].split()
+    assert minuto.isdigit() and (dia, mes, semana) == ("*", "*", "*")
     assert t["acao"] == "digestao"
     assert 1 <= t["argumentos"]["maximo"] <= 10
     assert t["argumentos"]["prazo_s"] > 0
+
+
+def test_continua_so_fora_do_expediente():
+    """28/12/2026: a rodada de hora em hora ocupava o modelo local (cerca de 10 GB) em horario de trabalho."""
+    from datetime import datetime
+
+    from delegation_core.agenda.cron import Cron
+    cron = Cron.ler(_tarefa("digestao-continua")["cron"])
+    horas = {h for h in range(24) if cron.casa(datetime(2026, 12, 28, h, 27))}
+    assert horas == set(range(0, 8)) | set(range(19, 24))
+    assert not cron.casa(datetime(2026, 12, 28, 19, 26))   # so no minuto 27
 
 
 def test_noturna_nao_mudou():

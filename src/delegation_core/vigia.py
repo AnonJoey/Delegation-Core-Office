@@ -50,8 +50,11 @@ TAREFAS_PADRAO = [
     {"nome": "boletim-diario", "cron": "13 7 * * *", "acao": "boletim", "argumentos": {"horas": 24}},
     {"nome": "digestao-noturna", "cron": "37 2 * * *", "acao": "digestao", "argumentos": {"maximo": 5}},
     # A noturna sozinha levava meses para esvaziar uma fila de mil transcricoes. Esta anda de hora
-    # em hora com lote pequeno e prazo, e sai logo quando nao ha pendente.
-    {"nome": "digestao-continua", "cron": "27 * * * *", "acao": "digestao",
+    # em hora com lote pequeno e prazo, e sai logo quando nao ha pendente. Fora do expediente desde
+    # 28/12/2026 (das 19h as 7h, hora local): cada rodada pode deixar o modelo local, uns 10 GB,
+    # ocupado ate 15 min, e numa instalacao medida ela rodava de hora em hora no horario de trabalho.
+    # Sao 13 rodadas por dia, contra 24.
+    {"nome": "digestao-continua", "cron": "27 0-7,19-23 * * *", "acao": "digestao",
      "argumentos": {"maximo": 6, "prazo_s": 900, "em_segundo_plano": True}},
     {"nome": "fatos-noturno", "cron": "47 4 * * *", "acao": "fatos", "argumentos": {"maximo": 40}},
     {"nome": "baixar-notas-da-nuvem", "cron": "*/30 * * * *", "acao": "baixar_nuvem",
