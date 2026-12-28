@@ -497,10 +497,18 @@ class _Handler(BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             return
         if length > 0:
+            # The response is already sent: a client that declared more than it sends gets a few
+            # seconds, not a handler thread held until it hangs up (this path runs before the token check).
+            sock = getattr(self, "connection", None)
             try:
+                if sock is not None:
+                    sock.settimeout(self._TEMPO_DESCARTE_S)
                 self._drain_body(length)
             except OSError:
-                pass  # the client is gone; nothing left to protect
+                pass  # the client is gone or stalled (socket.timeout is an OSError); nothing left to protect
+
+    #: Quanto o descarte do corpo nao lido espera por bytes que o cliente declarou e nao mandou.
+    _TEMPO_DESCARTE_S = 5.0
 
     def _authorized(self) -> bool:
         """True when the request carries the daemon's bearer token.

@@ -56,3 +56,29 @@ def test_rota_que_le_o_corpo_nao_le_de_novo(monkeypatch, tmp_path):
     assert b" 200 " in resposta.split(b"\r\n", 1)[0]
     assert rfile.tell() == len(CORPO)
     assert lidos == []
+
+
+def test_cliente_que_declara_mais_do_que_manda_nao_prende_a_thread(monkeypatch):
+    """Pela rede: Content-Length de 1000 e so 2 bytes, sem fechar. A resposta chega e o servidor fecha sem o resto."""
+    import socket
+    import threading
+
+    from delegation_core.servidor_http import ServidorHTTP
+    from tests._dashboard_auth import TOKEN
+    monkeypatch.setattr(dashboard_api._Handler, "_TEMPO_DESCARTE_S", 0.3)
+    srv = ServidorHTTP(("127.0.0.1", 0), dashboard_api._Handler)
+    fio = threading.Thread(target=srv.serve_forever, daemon=True)
+    fio.start()
+    try:
+        s = socket.create_connection(srv.server_address, timeout=5)
+        s.sendall(b"POST /api/rota-que-nao-existe HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n"
+                  b"Authorization: Bearer " + TOKEN.encode() + b"\r\n\r\n{}")
+        assert b" 404 " in s.recv(4096).split(b"\r\n", 1)[0]
+        # Sem o teto do descarte o servidor espera os 998 bytes para sempre e este recv estoura o timeout do
+        # cliente (5 s, 16 vezes o do servidor no teste): o teste confere o fechamento, nao o tempo.
+        while s.recv(4096):
+            pass
+        s.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
