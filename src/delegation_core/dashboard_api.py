@@ -478,7 +478,37 @@ class _Handler(BaseHTTPRequestHandler):
         self._serve(self._route_get)
 
     def do_POST(self):
-        self._serve(self._route_post)
+        self._corpo_lido = False
+        try:
+            self._serve(self._route_post)
+        finally:
+            self._descartar_corpo_nao_lido()
+
+    def _descartar_corpo_nao_lido(self) -> None:
+        """Read what is left of a POST body that no route read: the 401, the 503, an unknown path's 404.
+
+        Closing the socket with the body still unread makes the peer send a reset, and on Windows the
+        client then fails to read the answer it already got (WinError 10053): the 404 of an unknown
+        POST route failed that way once on the Windows CI. Same cap as the 413 path."""
+        if getattr(self, "_corpo_lido", True):
+            return
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            return
+        if length > 0:
+            # The response is already sent: a client that declared more than it sends gets a few
+            # seconds, not a handler thread held until it hangs up (this path runs before the token check).
+            sock = getattr(self, "connection", None)
+            try:
+                if sock is not None:
+                    sock.settimeout(self._TEMPO_DESCARTE_S)
+                self._drain_body(length)
+            except OSError:
+                pass  # the client is gone or stalled (socket.timeout is an OSError); nothing left to protect
+
+    #: Quanto o descarte do corpo nao lido espera por bytes que o cliente declarou e nao mandou.
+    _TEMPO_DESCARTE_S = 5.0
 
     def _authorized(self) -> bool:
         """True when the request carries the daemon's bearer token.
@@ -730,6 +760,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _drain_body(self, length: int) -> None:
         """Consume a body we are about to reject, so the response is readable."""
+        self._corpo_lido = True
         remaining = min(length, self._MAX_DRAIN_BYTES)
         while remaining > 0:
             chunk = self.rfile.read(min(65536, remaining))
@@ -764,6 +795,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "request body too large"}, status=413)
             return None
         raw = self.rfile.read(length)
+        self._corpo_lido = True
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as e:
