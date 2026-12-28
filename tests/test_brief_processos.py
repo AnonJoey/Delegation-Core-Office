@@ -43,7 +43,10 @@ def _rodar(hook, tmp_path, capsys, monkeypatch, processos=None, claude_json=None
     estado = tmp_path / "brief.json"
     estado.write_text(json.dumps({"last_check": time.time() - 3600}), encoding="utf-8")
     cfg = tmp_path / "config.json"
-    cfg.write_text(json.dumps({"vault_path": str(vault), "vault_folders": ["Reference"]}), encoding="utf-8")
+    # Sem limite de dias: estes testes conferem a lista, e as datas fixas de dezembro passariam do padrao (30 dias)
+    # conforme o relogio anda.
+    cfg.write_text(json.dumps({"vault_path": str(vault), "vault_folders": ["Reference"],
+                               "brief_processos_max_dias": 0}), encoding="utf-8")
     reg = tmp_path / "processes.json"
     if processos_brutos is not None:
         reg.write_text(processos_brutos, encoding="utf-8")
@@ -309,8 +312,27 @@ def test_registro_desligado_tira_a_secao_no_main(hook, tmp_path, capsys, monkeyp
 
 
 def test_sem_limite_mostra_o_parado(hook, tmp_path, monkeypatch):
-    out = _abertos(hook, tmp_path, monkeypatch, [_proc("proc_eeeeee", "Velho", updated="2026-10-01T09:00:00")], {})
+    out = _abertos(hook, tmp_path, monkeypatch, [_proc("proc_eeeeee", "Velho", updated="2026-10-01T09:00:00")],
+                   {"brief_processos_max_dias": 0})
     assert "proc_eeeeee" in out and "not updated in more than" not in out
+
+
+def test_sem_a_chave_vale_o_padrao_de_30_dias(hook, tmp_path, monkeypatch):
+    """28/12/2026: config sem a chave deixava todo processo velho no brief (8 processos, passos de agosto)."""
+    out = _abertos(hook, tmp_path, monkeypatch, [
+        _proc("proc_nnnnnn", "Recente", updated="2026-12-20T09:00:00"),
+        _proc("proc_oooooo", "Velho", updated="2026-08-31T09:00:00"),
+    ], {})
+    assert "proc_nnnnnn" in out and "proc_oooooo" not in out
+    assert "- 1 active but not updated in more than 30 days" in out
+
+
+def test_padrao_do_hook_igual_ao_do_config(hook):
+    import dataclasses
+
+    from delegation_core.config import Config
+    campo = next(c for c in dataclasses.fields(Config) if c.name == "brief_processos_max_dias")
+    assert hook.BRIEF_PROCESSOS_MAX_DIAS_PADRAO == campo.default == 30.0
 
 
 def test_limite_troca_o_parado_por_contagem(hook, tmp_path, monkeypatch):

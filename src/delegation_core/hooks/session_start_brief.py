@@ -407,12 +407,18 @@ def _processos_abertos(config: dict | None = None, agora: datetime | None = None
     return linhas
 
 
+#: Padrao de `brief_processos_max_dias` quando o config.json nao escreve a chave. Igual ao do Config
+#: (um teste confere); copiado aqui porque o hook nao importa o pacote no caminho de toda sessao.
+BRIEF_PROCESSOS_MAX_DIAS_PADRAO = 30.0
+
+
 def _separar_parados(ativos: list[dict], config: dict, agora: datetime | None) -> tuple[list[dict], int, float]:
     """(os ativos recentes, quantos ficaram de fora por parados, o limite em dias). Sem limite, nenhum sai.
 
-    Processo sem data legivel fica na lista: na duvida, mostrar.
+    Processo sem data legivel fica na lista: na duvida, mostrar. Chave ausente usa o padrao; 0 escrito
+    no config e sem limite.
     """
-    valor = config.get("brief_processos_max_dias") or 0
+    valor = config.get("brief_processos_max_dias", BRIEF_PROCESSOS_MAX_DIAS_PADRAO) or 0
     try:
         max_dias = 0.0 if isinstance(valor, bool) else float(valor)
     except (TypeError, ValueError):

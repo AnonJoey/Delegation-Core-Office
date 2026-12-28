@@ -373,7 +373,7 @@ description = "The process registry. When false, `process_create`, `process_upda
 
 # hooks/session_start_brief.py
 [brief_processos_max_dias]
-description = "SessionStart brief: an active process not updated for more than this many days is left out of the list and counted in one line instead, so a stale record is not read as current state. 0 (the default) means no limit."
+description = "SessionStart brief: an active process not updated for more than this many days is left out of the list and counted in one line instead, so a stale record is not read as current state. 0 means no limit. The default is 30 since 28/12/2026; before, it was 0."
 
 # referencias_vault.py
 [referencias_enabled]

@@ -276,7 +276,9 @@ class Config:
     processos_enabled: bool = True
     # Brief do SessionStart: processo ativo sem atualizacao ha mais que estes dias sai da lista e
     # vira uma linha de contagem, para registro velho nao ser lido como estado atual. 0 = sem limite.
-    brief_processos_max_dias: float = 0.0
+    # Padrao 30 desde 28/12/2026: com 0, uma instalacao atualizada para a 0.18.0 abria toda sessao com
+    # 8 processos e passos de agosto e novembro. O hook le o mesmo valor (BRIEF_PROCESSOS_MAX_DIAS_PADRAO).
+    brief_processos_max_dias: float = 30.0
 
     # ── porte do ai-memory (github.com/akitaonrails/ai-memory, MIT) ──────────
     # Tudo aqui nasce DESLIGADO: cada item muda o que o agente ve ou o que o
