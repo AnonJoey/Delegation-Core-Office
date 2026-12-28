@@ -19,6 +19,17 @@ primeiro update com este modulo), devolve todas as ligadas por padrao que o
 config nao escreve: nao ha como saber quais sao novas, e mostrar a mais e
 melhor que esconder. O `update` imprime a lista com a linha para desligar cada
 uma. Nada no config e mudado: decidir e de quem usa.
+
+## Rotinas da agenda (28/12/2026)
+
+Rotina nova da agenda nao tem chave `*_enabled`: entra em `vigia.TAREFAS_PADRAO`
+e roda em toda instalacao cujo config nao escreve `agenda_tarefas`. A
+`digestao-continua` (de hora em hora, com o modelo local) e a
+`baixar-notas-da-nuvem` chegaram assim numa instalacao que atualizou da 0.16.1
+para a 0.18.0, sem aviso. O mesmo registro guarda agora os nomes das rotinas
+padrao, e o `update` lista as novas, com o cron e a acao de cada uma. Config que
+escreve `agenda_tarefas` nao recebe aviso de rotina: a lista dele substitui a
+padrao, entao a rotina nova nao roda ali.
 """
 
 from __future__ import annotations
@@ -41,6 +52,12 @@ def ligadas_por_padrao() -> set[str]:
     return saida
 
 
+def rotinas_padrao() -> dict[str, dict]:
+    """As rotinas que a agenda roda quando o config nao escreve `agenda_tarefas`, pelo nome."""
+    from .vigia import TAREFAS_PADRAO
+    return {t["nome"]: t for t in TAREFAS_PADRAO}
+
+
 def _caminhos() -> tuple[Path, Path]:
     # Lido do modulo na hora: uma copia feita no import congelaria a casa do usuario (ver config.CONFIG_FILE).
     from . import config
@@ -48,26 +65,62 @@ def _caminhos() -> tuple[Path, Path]:
 
 
 def conferir(gravar: bool = True) -> dict:
-    """{"step", "ok", "new_default_on", "first_check"}; grava o registro para o proximo update."""
+    """{"step", "ok", "new_default_on", "first_check", "new_default_routines", "routines_first_check"}.
+
+    Grava o registro para o proximo update.
+    """
     cfg_path, registro = _caminhos()
     agora = ligadas_por_padrao()
-    escritas = set(ler_json(cfg_path, dict))
-    anterior = ler_json(registro, dict).get("ligadas")
+    config_escrito = ler_json(cfg_path, dict)
+    escritas = set(config_escrito)
+    gravado = ler_json(registro, dict)
+    anterior = gravado.get("ligadas")
     primeira = not isinstance(anterior, list)
     base = set() if primeira else set(anterior)
     novas = sorted((agora - base) - escritas)
+
+    rotinas = rotinas_padrao()
+    rotinas_antes = gravado.get("rotinas")
+    rotinas_primeira = not isinstance(rotinas_antes, list)
+    base_rotinas = set() if rotinas_primeira else set(rotinas_antes)
+    # Com agenda_tarefas escrita (mesmo vazia), a lista padrao nao roda: nao ha rotina nova a avisar.
+    usa_padrao = config_escrito.get("agenda_tarefas") is None
+    rotinas_novas = [rotinas[n] for n in sorted(set(rotinas) - base_rotinas)] if usa_padrao else []
     if gravar:
         try:
             # Uniao com o anterior: depois de um --rollback para uma versao com menos chaves, o update
             # seguinte nao avisa de novo as que ja tinham sido mostradas.
-            gravar_json(registro, {"ligadas": sorted(agora | base)})
+            gravar_json(registro, {"ligadas": sorted(agora | base),
+                                   "rotinas": sorted(set(rotinas) | base_rotinas)})
         except OSError:
             pass
-    return {"step": "new_default_on", "ok": True, "new_default_on": novas, "first_check": primeira}
+    return {"step": "new_default_on", "ok": True, "new_default_on": novas, "first_check": primeira,
+            "new_default_routines": rotinas_novas, "routines_first_check": rotinas_primeira}
 
 
 def linhas_de_aviso(passo: dict) -> list[str]:
-    """O texto que o `update` imprime; lista vazia quando nao ha chave nova."""
+    """O texto que o `update` imprime; lista vazia quando nao ha chave nem rotina nova."""
+    return _linhas_de_chave(passo) + _linhas_de_rotina(passo)
+
+
+def _linhas_de_rotina(passo: dict) -> list[str]:
+    rotinas = passo.get("new_default_routines") or []
+    if not rotinas:
+        return []
+    if passo.get("routines_first_check"):
+        cabeca = (f"{len(rotinas)} scheduled routine(s) run by default because config.json does not set "
+                  "agenda_tarefas (first check on this install, so they are not necessarily new):")
+    else:
+        cabeca = (f"{len(rotinas)} scheduled routine(s) arrived with this update and will run, because "
+                  "config.json does not set agenda_tarefas:")
+    linhas = [cabeca]
+    linhas += [f"  - {r['nome']} (cron \"{r['cron']}\", action {r['acao']})" for r in rotinas]
+    linhas.append("To choose which routines run, write agenda_tarefas in config.json with the ones you keep "
+                  "and restart the daemon; docs/lean-profile.md has a ready list.")
+    return linhas
+
+
+def _linhas_de_chave(passo: dict) -> list[str]:
     novas = passo.get("new_default_on") or []
     if not novas:
         return []

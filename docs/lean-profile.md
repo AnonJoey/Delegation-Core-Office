@@ -64,6 +64,8 @@ is not uninstalled or stopped by this profile.
 - `schedule_list` shows the five tasks above and nothing else.
 - After each `delegation-core update`, the update lists any `*_enabled` key that arrived on by default and that
   your config does not set (see the changelog entry for `update-finish`). Write it as `false` to keep it off.
+  It also lists any scheduled routine added to the default list when your config does not set `agenda_tarefas`;
+  with the block above, which sets it, no new routine runs and none is listed.
 
 ## Pinning the version
 
