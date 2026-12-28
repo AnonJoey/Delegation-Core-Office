@@ -23,3 +23,52 @@ def test_toda_ferramenta_citada_nas_instrucoes_existe():
     assert citadas >= {"ask_vault", "search_vault", "write_note", "vault_update_note"}
     for nome in citadas:
         assert callable(getattr(server, nome, None)), nome
+
+
+# ── modo agent (28/12/2026) ─────────────────────────────────────────────────
+# Uma instalacao em `agent` recebia a instrucao de chamar o `ask_vault`, que roda o modelo local
+# em qualquer modo, antes de responder sobre qualquer pessoa ou empresa.
+
+def test_trecho_do_ask_vault_existe_no_texto():
+    """Se o texto mudar e o trecho sumir, a troca do modo agent deixaria de acontecer sem aviso."""
+    assert server.INSTRUCOES_DO_SERVIDOR.count(server._TRECHO_ASK_VAULT) == 1
+
+
+def test_modo_agent_nao_cita_o_ask_vault():
+    texto = server.instrucoes_para("agent")
+    assert "ask_vault" not in texto
+    assert "call `search_vault`" in texto
+    assert "Search before you answer" in texto and "not their client" in texto
+
+
+def test_modo_agent_le_maiuscula_e_espaco():
+    assert "ask_vault" not in server.instrucoes_para(" Agent ")
+
+
+def test_outros_modos_mantem_o_texto():
+    for modo in ("local", "hybrid", "", None):
+        assert server.instrucoes_para(modo) == server.INSTRUCOES_DO_SERVIDOR
+
+
+def test_run_server_troca_as_instrucoes_pelo_modo(monkeypatch, tmp_path):
+    """run_server escolhe o texto antes de subir o motor: um motor falso interrompe ali."""
+    from delegation_core.config import Config
+
+    class Parou(Exception):
+        pass
+
+    def motor(_cfg):
+        raise Parou()
+
+    antes = server.mcp.instructions
+    monkeypatch.setattr(server, "DelegationEngine", motor)
+    monkeypatch.setattr(server.versao_em_execucao, "fixar", lambda: None)
+    cfg = Config(vault_path=str(tmp_path), engine_mode="agent")
+    try:
+        try:
+            server.run_server(cfg)
+        except Parou:
+            pass
+        assert "ask_vault" not in server.mcp.instructions
+    finally:
+        server.mcp.instructions = antes
