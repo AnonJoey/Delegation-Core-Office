@@ -872,6 +872,33 @@ class Config:
                 return cfg
         return cls()
 
+    def save_changed(self, fields) -> None:
+        """Persist only `fields`, on top of what is on disk now, under the config file lock.
+
+        `save()` writes every field of this object. The dashboard holds the object it
+        loaded when the daemon started, so a full save from it undid what the CLI wrote
+        in between: a token created with `token create` disappeared, and one removed with
+        `token revoke` came back into force (the daemon re-reads `client_tokens` from the
+        file). Here the file is re-read under the lock, only the named fields take this
+        object's values, and this object takes the disk's values for the rest, so a later
+        full `save()` from it does not bring the old ones back either.
+        """
+        from .locking import arquivo_travado
+
+        nomes = [f for f in fields if f in self.__dataclass_fields__]
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        with arquivo_travado(CONFIG_FILE):
+            disco = type(self).load() if CONFIG_FILE.exists() else self
+            if getattr(disco, "_ilegivel", ""):
+                disco = self  # save() refuses on an unreadable file and says why
+            for nome in nomes:
+                setattr(disco, nome, getattr(self, nome))
+            disco.save()
+            if disco is not self:
+                for nome in self.__dataclass_fields__:
+                    if nome not in nomes:
+                        setattr(self, nome, getattr(disco, nome))
+
     def save(self):
         """Persist the config, atomically, never leaving a half-written one.
 

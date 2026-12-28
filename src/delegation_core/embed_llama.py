@@ -402,5 +402,6 @@ def preparar(cfg, baixar: bool = True, verificar: bool = True) -> dict:
     else:
         dim = None
     cfg.embed_backend = "llamacpp"
-    cfg.save()
+    # only what this step changed: a full save from a long-lived object writes back stale tokens
+    cfg.save_changed(["embed_llama_binary", "embed_gguf", "embed_backend"])
     return {"status": "ok", "binary": binario, "gguf": gguf, "dim": dim}
