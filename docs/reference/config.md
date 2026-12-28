@@ -60,7 +60,7 @@ reports it. Paths may start with `~`.
 | [`sonho_enabled`](#sonho_enabled) | `bool` | `true` |
 | [`digestao_enabled`](#digestao_enabled) | `bool` | `true` |
 | [`processos_enabled`](#processos_enabled) | `bool` | `true` |
-| [`brief_processos_max_dias`](#brief_processos_max_dias) | `float` | `0.0` |
+| [`brief_processos_max_dias`](#brief_processos_max_dias) | `float` | `30.0` |
 | [`envelhecimento_enabled`](#envelhecimento_enabled) | `bool` | `false` |
 | [`envelhecimento_pastas`](#envelhecimento_pastas) | `list[str] \| None` | `null` |
 | [`envelhecimento_meia_vida_dias`](#envelhecimento_meia_vida_dias) | `float` | `35.0` |
@@ -466,9 +466,9 @@ Tools behind this key: [`process_claim`](tools.md#process_claim), [`process_crea
 
 ## brief_processos_max_dias
 
-**Type:** `float` · **Default:** `0.0`
+**Type:** `float` · **Default:** `30.0`
 
-SessionStart brief: an active process not updated for more than this many days is left out of the list and counted in one line instead, so a stale record is not read as current state. 0 (the default) means no limit.
+SessionStart brief: an active process not updated for more than this many days is left out of the list and counted in one line instead, so a stale record is not read as current state. 0 means no limit. The default is 30 since 28/12/2026; before, it was 0.
 
 ## envelhecimento_enabled
 

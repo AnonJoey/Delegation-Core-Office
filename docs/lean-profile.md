@@ -18,7 +18,7 @@ the block cannot drift from what the daemon reads.
 | Answers written by the local model (search summaries, `compress` unless called with `use_local=true`) | off | `engine_mode: "agent"`, `synthesis_enabled: false` |
 | `ask_vault` | not usable | calls the local model in any mode; with no model server it returns an error. Use `search_vault` |
 | Process registry (`process_create`, `process_update`...) | off, history still readable | `processos_enabled: false` |
-| Stale processes in the session brief | not listed | `brief_processos_max_dias: 30` |
+| Stale processes in the session brief | not listed | `brief_processos_max_dias: 30` (the default since 28/12/2026) |
 | Dream pass (`dream_*`, nightly `sonho-noturno`) | off | `sonho_enabled: false` |
 | Transcript digestion (`digest_transcripts`, `digestao-*` tasks) | off | `digestao_enabled: false` |
 | Fact extraction (`vault_facts`, `fatos-noturno`, extraction on every note write) | off | `fatos_enabled: false` |
