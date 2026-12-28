@@ -253,6 +253,23 @@ This server is the user's own memory: their notes, meeting transcripts, document
 4. When the user decides or corrects something, save it with `write_note` (new topic) or `vault_update_note` (existing note), so the next conversation starts from it.
 """
 
+_TRECHO_ASK_VAULT = "call `ask_vault` (a fact) or `search_vault` (a topic)"
+
+
+def instrucoes_para(engine_mode: str) -> str:
+    """As instrucoes do `initialize` para este modo do motor.
+
+    Em `agent` o texto manda so para o `search_vault`. O `ask_vault` roda o modelo
+    local em qualquer modo (cerca de 10 s por pergunta), e uma instalacao que
+    escolheu `agent` para nao usar o modelo local recebia, em toda conversa, a
+    instrucao de chama-lo antes de responder sobre qualquer pessoa ou empresa
+    (relato de 28/12/2026). A ferramenta continua na lista; so a instrucao muda.
+    """
+    if (engine_mode or "").strip().lower() == "agent":
+        return INSTRUCOES_DO_SERVIDOR.replace(_TRECHO_ASK_VAULT, "call `search_vault`")
+    return INSTRUCOES_DO_SERVIDOR
+
+
 mcp = FastMCP("delegation-core", instructions=INSTRUCOES_DO_SERVIDOR, lifespan=_lifespan)
 
 
@@ -3527,6 +3544,8 @@ def run_server(cfg: Config):
         sys.exit(1)
 
     versao_em_execucao.fixar()
+    # Antes de qualquer transporte subir: o initialize de cada cliente le este texto.
+    mcp.instructions = instrucoes_para(cfg.engine_mode)
     _engine  = DelegationEngine(cfg)
     _vault   = VaultManager(cfg)
     _tracker = ProcessTracker(cfg.processes_path)
