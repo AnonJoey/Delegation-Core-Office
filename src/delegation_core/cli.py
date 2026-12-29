@@ -307,11 +307,15 @@ def _reordenador_no_update() -> dict:
     return {"step": "reordenador", "ok": not resultado.startswith("falhou"), "result": resultado}
 
 
-def _chaves_novas_no_update() -> dict:
-    """Chave `*_enabled` que esta versao liga por padrao e o config nao escreve (chaves_novas.py)."""
+def _chaves_novas_no_update(gravar: bool = False) -> dict:
+    """Chave `*_enabled` que esta versao liga por padrao e o config nao escreve (chaves_novas.py).
+
+    `gravar`: o pai disse que mostra o aviso (installer.PAI_MOSTRA_O_AVISO). Sem isso a lista
+    e devolvida e o registro fica como estava, para o aviso sair no update seguinte.
+    """
     try:
         from . import chaves_novas
-        return chaves_novas.conferir()
+        return chaves_novas.conferir(gravar=gravar)
     except Exception as e:  # noqa: BLE001
         return {"step": "new_default_on", "ok": False, "detail": f"{type(e).__name__}: {e}"}
 
@@ -327,7 +331,8 @@ def cmd_update_finish(args):
     passos = installer.finish_update(Path(args.root))
     passos.append(_resgate_no_update())
     passos.append(_reordenador_no_update())
-    passos.append(_chaves_novas_no_update())
+    import os
+    passos.append(_chaves_novas_no_update(gravar=os.environ.get(installer.PAI_MOSTRA_O_AVISO) == "1"))
     print(installer.FINISH_MARKER + json.dumps(passos, default=str))
     return 0
 

@@ -565,6 +565,16 @@ def finish_update(root: Path) -> list[dict]:
 FINISH_MARKER = "DC_UPDATE_FINISH "
 
 
+#: Posta em "1" no ambiente do filho `update-finish` por um pai que imprime o aviso
+#: de chaves e rotinas ligadas por padrao (chaves_novas.py; quem imprime e o
+#: `cli.cmd_update`, unico chamador de `update`). Sem ela o filho devolve o aviso
+#: e nao grava o registro: o `update` da 0.16.1 e da 0.17.0 nao imprime nada, e o
+#: aviso ficava dado como visto sem ter aparecido. Vai pelo ambiente e nao por
+#: argumento: depois de um `--rollback` o filho e uma versao anterior, que ignora
+#: a variavel e recusaria um argumento que nao conhece.
+PAI_MOSTRA_O_AVISO = "DELEGATION_CORE_PAI_MOSTRA_AVISO"
+
+
 def _finish_in_new_code(root: Path) -> list[dict]:
     """Run `finish_update` in a fresh interpreter, i.e. in the new version.
 
@@ -581,7 +591,7 @@ def _finish_in_new_code(root: Path) -> list[dict]:
     """
     cmd = [sys.executable, "-m", "delegation_core", "update-finish", "--root", str(root)]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=300, **sem_janela())
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8", PAI_MOSTRA_O_AVISO: "1"}, timeout=300, **sem_janela())
         linhas = [l for l in p.stdout.splitlines() if l.startswith(FINISH_MARKER)]
         if p.returncode == 0 and linhas:
             passos = json.loads(linhas[-1][len(FINISH_MARKER):])

@@ -13,8 +13,11 @@ lembrar.
 
 O `update-finish`, que roda no codigo recem instalado, compara as chaves
 `*_enabled` que esta versao liga por padrao com as que estavam ligadas por
-padrao no update anterior (guardadas em `chaves_ligadas_por_padrao.json`) e
-devolve as novas que o `config.json` nao escreve. Sem registro anterior (o
+padrao no ultimo update que mostrou o aviso (guardadas em
+`chaves_ligadas_por_padrao.json`) e devolve as novas que o `config.json` nao
+escreve. O registro so e gravado quando o pai diz que mostra o aviso
+(`installer.PAI_MOSTRA_O_AVISO`); sem isso a lista e devolvida e fica para o
+update seguinte. Sem registro anterior (o
 primeiro update com este modulo), devolve todas as ligadas por padrao que o
 config nao escreve: nao ha como saber quais sao novas, e mostrar a mais e
 melhor que esconder. O `update` imprime a lista com a linha para desligar cada
@@ -67,21 +70,25 @@ def _caminhos() -> tuple[Path, Path]:
 def conferir(gravar: bool = True) -> dict:
     """{"step", "ok", "new_default_on", "first_check", "new_default_routines", "routines_first_check"}.
 
-    Grava o registro para o proximo update.
+    `gravar` e "quem chamou vai mostrar o aviso": so entao o registro e gravado para o
+    proximo update, com `mostrado`. Registro sem `mostrado` foi gravado por uma versao
+    que o gravava sem saber se o aviso ia aparecer (pai da 0.16.1 ou da 0.17.0, que nao
+    imprime): conta como primeira conferencia.
     """
     cfg_path, registro = _caminhos()
     agora = ligadas_por_padrao()
     config_escrito = ler_json(cfg_path, dict)
     escritas = set(config_escrito)
     gravado = ler_json(registro, dict)
+    mostrado = gravado.get("mostrado") is True
     anterior = gravado.get("ligadas")
-    primeira = not isinstance(anterior, list)
+    primeira = not (mostrado and isinstance(anterior, list))
     base = set() if primeira else set(anterior)
     novas = sorted((agora - base) - escritas)
 
     rotinas = rotinas_padrao()
     rotinas_antes = gravado.get("rotinas")
-    rotinas_primeira = not isinstance(rotinas_antes, list)
+    rotinas_primeira = not (mostrado and isinstance(rotinas_antes, list))
     base_rotinas = set() if rotinas_primeira else set(rotinas_antes)
     # Com agenda_tarefas escrita (mesmo vazia), a lista padrao nao roda: nao ha rotina nova a avisar.
     usa_padrao = config_escrito.get("agenda_tarefas") is None
@@ -91,7 +98,8 @@ def conferir(gravar: bool = True) -> dict:
             # Uniao com o anterior: depois de um --rollback para uma versao com menos chaves, o update
             # seguinte nao avisa de novo as que ja tinham sido mostradas.
             gravar_json(registro, {"ligadas": sorted(agora | base),
-                                   "rotinas": sorted(set(rotinas) | base_rotinas)})
+                                   "rotinas": sorted(set(rotinas) | base_rotinas),
+                                   "mostrado": True})
         except OSError:
             pass
     return {"step": "new_default_on", "ok": True, "new_default_on": novas, "first_check": primeira,
