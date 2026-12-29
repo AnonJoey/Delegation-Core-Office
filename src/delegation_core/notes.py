@@ -255,6 +255,17 @@ def resolve_in_vault(vault_root: Path, rel_path: str) -> Path | None:
     return target
 
 
+#: Nomes de dispositivo do Windows. La, um arquivo cujo nome ate o primeiro ponto e um destes, sem contar
+#: a caixa nem espaco no fim, nao e um arquivo comum: "NUL.md" e o dispositivo NUL. Fonte: documentacao do
+#: Python, `os.path.isreserved` ("DOS device names such as NUL, CON, CONIN$, CONOUT$, AUX, PRN, COM1, and
+#: LPT1"). O vault e sincronizado entre maquinas, entao o nome e evitado em qualquer sistema.
+_NOMES_RESERVADOS_WINDOWS = frozenset(
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+    + [f"COM{i}" for i in range(1, 10)]
+    + [f"LPT{i}" for i in range(1, 10)]
+)
+
+
 def safe_filename(title: str, max_len: int = 50) -> str:
     """Sanitize a title into a filesystem-safe filename stem.
 
@@ -262,6 +273,9 @@ def safe_filename(title: str, max_len: int = 50) -> str:
     punctuation the cut can strand. A raw slice used to leave stems like
     "... da arquitetura (" — a dangling opening paren that reads as a broken
     filename in Obsidian and labels the note's graph node with it.
+
+    Um titulo que e nome de dispositivo do Windows ("CON", "nul", "COM1", com ou sem
+    extensao) ganha um `_` depois do nome: "CON" vira "CON_" (ver `_NOMES_RESERVADOS_WINDOWS`).
     """
     safe = _INVALID_FILENAME_CHARS.sub("_", title)
     safe = re.sub(r"_+", "_", safe).strip().rstrip(" .")
@@ -274,6 +288,9 @@ def safe_filename(title: str, max_len: int = 50) -> str:
         if cut >= max_len // 2:
             safe = safe[:cut]
         safe = safe.rstrip(" .,;:-_([{<\"'—–")
+    cabeca, ponto, resto = safe.partition(".")
+    if cabeca.rstrip(" ").upper() in _NOMES_RESERVADOS_WINDOWS:
+        safe = f"{cabeca.rstrip(' ')}_{ponto}{resto}"
     return safe or "untitled"
 
 

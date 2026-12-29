@@ -15,7 +15,9 @@ their own VaultManager.
 from __future__ import annotations
 
 import logging
+import os
 import re
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -287,6 +289,42 @@ def _retarget(content: str, old_stem: str, new_stem: str, old_rel: str = "") -> 
     return _LINK_RE.sub(sub, content)
 
 
+def _e_a_propria_nota(src: Path, dest: Path) -> bool:
+    """Se `dest`, que existe, e a propria `src` vista por um disco que nao distingue a caixa do nome.
+
+    Num disco assim, renomear "plano" para "Plano" achava `Plano.md` existindo, porque o nome novo
+    resolve para o arquivo de sempre, e a renomeacao era recusada com "already exists" (medido em
+    29/12/2026 num tmpfs montado com casefold). As duas condicoes juntas: a pasta nao lista o nome
+    novo com essa grafia exata, e os dois caminhos sao o mesmo arquivo. So a segunda nao basta: num
+    disco que distingue a caixa, dois nomes ligados ao mesmo arquivo (hard link) tambem sao "o mesmo
+    arquivo", e ali o nome novo ja tem dono.
+    """
+    try:
+        if dest.name in os.listdir(dest.parent):
+            return False
+        return os.path.samefile(src, dest)
+    except OSError:
+        return False
+
+
+def _renomear_em_dois_passos(src: Path, dest: Path) -> None:
+    """Troca so a grafia do nome, passando por um nome intermediario.
+
+    O `rename` direto entre duas grafias do mesmo nome nao mudou nada no disco em que isto foi medido
+    (tmpfs com casefold, Linux, 29/12/2026: `os.rename("sonda.md", "Sonda.md")` devolveu sem erro e a
+    pasta seguiu listando `sonda.md`). Pelo nome intermediario sao duas renomeacoes entre nomes
+    diferentes, que nao dependem de como o sistema trata a caixa. Se a segunda falha, a nota volta
+    ao nome de antes.
+    """
+    meio = src.with_name(f".{uuid.uuid4().hex}.tmp")
+    src.rename(meio)
+    try:
+        meio.rename(dest)
+    except OSError:
+        meio.rename(src)
+        raise
+
+
 def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> dict:
     """Rename a note and repoint every wikilink that referenced it.
 
@@ -324,8 +362,11 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     if new_stem == old_stem:
         return {"error": "New title resolves to the same filename"}
     dest = src.with_name(f"{new_stem}.md")
+    so_a_caixa = False
     if dest.exists():
-        return {"error": f"A note named {dest.name} already exists"}
+        so_a_caixa = _e_a_propria_nota(src, dest)
+        if not so_a_caixa:
+            return {"error": f"A note named {dest.name} already exists"}
 
     # Stage every file this touches before writing any of them.
     staged: list[tuple[Path, str, str]] = []          # (path, before, after)
@@ -373,7 +414,10 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
         for path, before, after in staged:
             gravar_nota(path, after)
             written.append((path, before))
-        src.rename(dest)
+        if so_a_caixa:
+            _renomear_em_dois_passos(src, dest)
+        else:
+            src.rename(dest)
     except OSError as e:
         for path, before in written:
             try:
