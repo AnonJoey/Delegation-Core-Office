@@ -131,7 +131,10 @@ def regra_agenda_falhando(ctx) -> list[Disparo]:
     if ctx.agenda is None:
         return []
     out = []
-    for nome in ctx.agenda.tarefas:
+    for nome, t in ctx.agenda.tarefas.items():
+        if not t.ligada:
+            # desligada nao roda mais: a falha antiga dela nunca zeraria e o alerta ficava aberto
+            continue
         e = ctx.agenda.estado(nome)
         if int(e.get("falhas_seguidas", 0)) >= 2:
             out.append(Disparo(nome, f"a tarefa agendada '{nome}' falhou {e['falhas_seguidas']} vezes seguidas",
@@ -485,6 +488,19 @@ def tarefas_em_vigor(cfg, acoes) -> tuple[list, list[str]]:
             erros.append(f"task '{t.nome}': unknown action '{t.acao}' (known: {', '.join(sorted(acoes))}); "
                          "the task was not scheduled")
     return conhecidas, erros
+
+
+def nomes_em_vigor(cfg) -> set[str]:
+    """Os nomes das tarefas que a agenda roda com esta config: na lista, validas e ligadas.
+
+    Para quem le o agenda.json fora do daemon (doctor, boletim). A entrada da tarefa desligada ou
+    tirada da lista continua no arquivo, com `falhas_seguidas` que nunca mais zera: sem este
+    filtro a falha antiga acusava para sempre.
+    """
+    # So os nomes das acoes interessam: as funcoes nao sao chamadas, e por isso nao e preciso
+    # montar um Vigia (que abriria e regravaria o estado do daemon).
+    tarefas, _ = tarefas_em_vigor(cfg, Vigia.acoes(None))
+    return {t.nome for t in tarefas if t.ligada}
 
 
 class Vigia:

@@ -103,7 +103,12 @@ def check_agenda(cfg, config_dir: Path | None = None) -> dict:
     except ValueError as e:
         return {"check": "scheduler", "status": "warn", "detail": f"agenda.json unreadable: {e}",
                 "fix": f"delete {arq}; the daemon rebuilds it"}
-    falhando = {n: e.get("ultimo_erro", "") for n, e in estado.items() if int(e.get("falhas_seguidas", 0)) >= 2}
+    # So as tarefas que a agenda ainda roda: a desligada ou tirada da lista fica no arquivo com a
+    # falha antiga, que nunca mais zera, e o `schedule_list` que o fix manda olhar nem a mostra.
+    from .vigia import nomes_em_vigor
+    em_vigor = nomes_em_vigor(cfg)
+    falhando = {n: e.get("ultimo_erro", "") for n, e in estado.items()
+                if n in em_vigor and int(e.get("falhas_seguidas", 0)) >= 2}
     if falhando:
         return {"check": "scheduler", "status": "error",
                 "detail": "; ".join(f"{n} failing: {erro[:80]}" for n, erro in falhando.items()),

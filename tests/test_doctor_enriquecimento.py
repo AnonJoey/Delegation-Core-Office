@@ -79,9 +79,10 @@ def test_agenda(tmp_path):
     (tmp_path / "agenda.json").write_text(json.dumps({"a": {"execucoes": 3}, "b": {}}))
     assert de.check_agenda(cfg, tmp_path) == {"check": "scheduler", "status": "ok",
                                               "detail": "2 task(s), 1 have run, none failing"}
-    (tmp_path / "agenda.json").write_text(json.dumps({"a": {"falhas_seguidas": 2, "ultimo_erro": "OSError: x"}}))
+    # o nome precisa ser de tarefa que a agenda roda: a falha de quem saiu da lista nao acusa mais
+    (tmp_path / "agenda.json").write_text(json.dumps({"alertas": {"falhas_seguidas": 2, "ultimo_erro": "OSError: x"}}))
     r = de.check_agenda(cfg, tmp_path)
-    assert r["status"] == "error" and "OSError" in r["detail"]
+    assert r["status"] == "error" and "alertas failing: OSError" in r["detail"]
     (tmp_path / "agenda.json").write_text("{quebrado")
     assert de.check_agenda(cfg, tmp_path)["status"] == "warn"
     assert de.check_agenda(_cfg(tmp_path, agenda_enabled=False), tmp_path)["status"] == "skip"
