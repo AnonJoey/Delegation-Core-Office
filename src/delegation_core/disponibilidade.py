@@ -63,6 +63,36 @@ def escondidas(cfg, tem_grafo=None) -> dict[str, dict]:
         for f in EXTRA_GRAFO:
             saida[f] = {"reason": "code-graph extra not installed (tree-sitter missing)",
                         "fix": 'pip install "delegation-core[graph]" and restart the daemon'}
+    for f, origem in bloqueadas_para_todos(getattr(cfg, "tool_policies", None)).items():
+        # setdefault: desligada pela chave e tambem bloqueada, o motivo que fica e o da chave.
+        saida.setdefault(f, {"reason": f"blocked for every client by {origem}",
+                             "fix": "remove that rule from tool_policies in config.json and restart the daemon"})
+    return saida
+
+
+def bloqueadas_para_todos(politicas) -> dict[str, str]:
+    """{ferramenta: regra} das que `tool_policies` bloqueia para TODO cliente.
+
+    Uma ferramenta que a politica recusa em toda chamada cabe na regra do modulo: certamente
+    nao funciona. Medido em 29/12/2026: com `"*": {"ask_vault": "block"}`, escrito para o modelo
+    local nao ser acordado, a ferramenta seguia anunciada e respondia `policy_blocked`.
+
+    So conta quando a regra de "*" bloqueia E nenhum cliente nomeado tem regra que a libere: em
+    politica.py a regra do cliente (pela ferramenta ou pela classe) vence a de "*", e a lista de
+    ferramentas e uma so para todos. `require_approval` e `rate_limit` ainda deixam chamar.
+    A politica e relida a cada chamada, mas a lista e montada na subida: tirar o bloqueio devolve
+    a ferramenta a lista no reinicio seguinte, como ja vale para as chaves `*_enabled`.
+    """
+    if not isinstance(politicas, dict) or not isinstance(politicas.get("*"), dict):
+        return {}
+    from . import escopos
+    from .governanca.politica import politica_efetiva
+    clientes = [c for c, regras in politicas.items() if c != "*" and isinstance(regras, dict)]
+    saida: dict[str, str] = {}
+    for f in sorted(escopos.LEITURA | escopos.ESCRITA):
+        acao, origem = politica_efetiva(politicas, "", f)
+        if acao == "block" and all(politica_efetiva(politicas, c, f)[0] == "block" for c in clientes):
+            saida[f] = origem
     return saida
 
 

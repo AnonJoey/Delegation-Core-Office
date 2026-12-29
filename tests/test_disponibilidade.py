@@ -72,3 +72,57 @@ def test_processos_desligados_escondem_so_o_que_escreve():
     assert not {"process_get", "process_list", "process_watchdog"} & set(e)
     assert "processos_enabled=false" in e["process_update"]["reason"]
     assert "process_create" not in disponibilidade.escondidas(Config(), tem_grafo=True)
+
+
+# ── ferramenta bloqueada para todo cliente pela politica ──────────────────────
+
+def test_bloqueada_para_todos_pela_politica_sai_da_lista():
+    """`"*": {"ask_vault": "block"}`: a ferramenta recusa toda chamada, entao nao e anunciada.
+
+    Medido em 29/12/2026: uma instalacao em modo agent bloqueou o `ask_vault` pela politica para o
+    modelo local nao ser acordado, e a ferramenta seguia no `tools/list`, com a descricao que manda
+    chama-la, e respondia `policy_blocked` a cada tentativa.
+    """
+    e = disponibilidade.escondidas(Config(tool_policies={"*": {"ask_vault": "block"}}), tem_grafo=True)
+    assert "ask_vault" in e
+    assert "tool_policies['*']['ask_vault']" in e["ask_vault"]["reason"]
+    assert "restart" in e["ask_vault"]["fix"]
+    assert "search_vault" not in e
+
+
+def test_cliente_com_regra_propria_que_libera_mantem_a_ferramenta_na_lista():
+    """A regra do cliente vence a de "*" (politica.py): para ele a ferramenta funciona."""
+    politicas = {"*": {"ask_vault": "block"}, "painel": {"ask_vault": "allow"}}
+    assert "ask_vault" not in disponibilidade.escondidas(Config(tool_policies=politicas), tem_grafo=True)
+    # A classe do cliente tambem vence a ferramenta de "*": ask_vault e de leitura.
+    politicas = {"*": {"ask_vault": "block"}, "painel": {"read": "rate_limit:10/60"}}
+    assert "ask_vault" not in disponibilidade.escondidas(Config(tool_policies=politicas), tem_grafo=True)
+    # Cliente que tambem bloqueia nao muda nada: segue bloqueada para todos.
+    politicas = {"*": {"ask_vault": "block"}, "painel": {"ask_vault": "block"}}
+    assert "ask_vault" in disponibilidade.escondidas(Config(tool_policies=politicas), tem_grafo=True)
+
+
+def test_so_bloqueio_esconde_e_so_o_de_todos():
+    base = set(disponibilidade.escondidas(Config(), tem_grafo=True))
+    for politicas in (
+        {"*": {"ask_vault": "require_approval"}},      # pede aprovacao: ainda da para chamar
+        {"*": {"ask_vault": "rate_limit:1/60"}},       # limite de taxa: ainda da para chamar
+        {"painel": {"ask_vault": "block"}},            # so um cliente: a lista e uma para todos
+        {"*": {"ask_vault": "bloquear"}},              # acao invalida nao vale (politica.acao_valida)
+        {"*": "block"},                                # forma errada: validar_politicas acusa, aqui nao esconde
+        None,
+    ):
+        assert set(disponibilidade.escondidas(Config(tool_policies=politicas), tem_grafo=True)) == base, politicas
+
+
+def test_bloqueio_de_classe_para_todos_esconde_a_classe_inteira():
+    e = disponibilidade.escondidas(Config(tool_policies={"*": {"destructive": "block"}}), tem_grafo=True)
+    from delegation_core.governanca.politica import DESTRUTIVAS
+    assert DESTRUTIVAS <= set(e)
+    assert "write_note" not in e and "search_vault" not in e
+
+
+def test_chave_de_config_explica_antes_da_politica():
+    """Desligada pela chave e bloqueada pela politica: o motivo e o da chave, que e o primeiro a mexer."""
+    cfg = Config(sonho_enabled=False, tool_policies={"*": {"dream_run": "block"}})
+    assert "sonho_enabled=false" in disponibilidade.escondidas(cfg, tem_grafo=True)["dream_run"]["reason"]
