@@ -267,3 +267,29 @@ def test_registro_com_item_que_nao_e_texto_nao_quebra_o_passo(casa, campo, intru
     assert passo["ok"] is True and passo["new_default_on"] == [] and passo["new_default_routines"] == []
     gravado = json.loads((casa / chaves_novas.REGISTRO).read_text(encoding="utf-8"))
     assert all(isinstance(x, str) for x in gravado["ligadas"] + gravado["rotinas"])
+
+
+def test_agenda_desligada_nao_diz_que_a_rotina_vai_rodar(casa, monkeypatch):
+    """Com `agenda_enabled: false` nenhuma rotina roda: o aviso lista as novas sem dizer que rodam."""
+    _config(casa, {"vault_path": "/v", "agenda_enabled": False})
+    primeira = chaves_novas.linhas_de_aviso(chaves_novas.conferir())
+    cabeca = next(l for l in primeira if "scheduled routine(s)" in l)
+    assert "run by default" not in cabeca and "agenda_enabled is false" in cabeca and cabeca.endswith(":")
+
+    antes = chaves_novas.rotinas_padrao()
+    nova = {"nome": "rotina-nova", "cron": "5 * * * *", "acao": "digestao"}
+    monkeypatch.setattr(chaves_novas, "rotinas_padrao", lambda: {**antes, "rotina-nova": nova})
+    linhas = chaves_novas.linhas_de_aviso(chaves_novas.conferir())
+    cabeca = next(l for l in linhas if "scheduled routine(s)" in l)
+    assert "will run" not in cabeca and "agenda_enabled is false" in cabeca and cabeca.endswith(":")
+    assert '  - rotina-nova (cron "5 * * * *", action digestao)' in linhas
+
+
+def test_agenda_ligada_segue_dizendo_que_a_rotina_vai_rodar(casa, monkeypatch):
+    _config(casa, {"vault_path": "/v", "agenda_enabled": True})
+    chaves_novas.conferir()
+    antes = chaves_novas.rotinas_padrao()
+    nova = {"nome": "rotina-nova", "cron": "5 * * * *", "acao": "digestao"}
+    monkeypatch.setattr(chaves_novas, "rotinas_padrao", lambda: {**antes, "rotina-nova": nova})
+    linhas = chaves_novas.linhas_de_aviso(chaves_novas.conferir())
+    assert any("arrived with this update and will run" in l for l in linhas)

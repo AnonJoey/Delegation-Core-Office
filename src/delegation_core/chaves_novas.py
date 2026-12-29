@@ -108,8 +108,12 @@ def conferir(gravar: bool = True) -> dict:
                                    "mostrado": True})
         except OSError:
             pass
-    return {"step": "new_default_on", "ok": True, "new_default_on": novas, "first_check": primeira,
-            "new_default_routines": rotinas_novas, "routines_first_check": rotinas_primeira}
+    passo = {"step": "new_default_on", "ok": True, "new_default_on": novas, "first_check": primeira,
+             "new_default_routines": rotinas_novas, "routines_first_check": rotinas_primeira}
+    if rotinas_novas and config_escrito.get("agenda_enabled") is False:
+        # Laco da agenda desligado: a rotina nova esta na lista padrao e nao roda.
+        passo["scheduler_off"] = True
+    return passo
 
 
 def linhas_de_aviso(passo: dict) -> list[str]:
@@ -121,7 +125,13 @@ def _linhas_de_rotina(passo: dict) -> list[str]:
     rotinas = passo.get("new_default_routines") or []
     if not rotinas:
         return []
-    if passo.get("routines_first_check"):
+    if passo.get("scheduler_off"):
+        chegada = ("are in the default schedule (first check on this install, so they are not necessarily new)"
+                   if passo.get("routines_first_check") else "arrived with this update")
+        cabeca = (f"{len(rotinas)} scheduled routine(s) {chegada}. None runs now, because agenda_enabled is false "
+                  "in config.json; they would run with the scheduler on, because config.json does not set "
+                  "agenda_tarefas:")
+    elif passo.get("routines_first_check"):
         cabeca = (f"{len(rotinas)} scheduled routine(s) run by default because config.json does not set "
                   "agenda_tarefas (first check on this install, so they are not necessarily new):")
     else:
