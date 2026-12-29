@@ -27,14 +27,15 @@ Endpoints:
   GET  /api/vault/notes?dir=&offset= notes inside one directory, paginated
   GET  /api/vault/find?q=            literal title/path lookup (no embeddings)
   GET  /api/vault/backlinks?path=    inbound + outbound wikilinks for one note
-  GET  /api/vault/note?path=...      one note's raw content
+  GET  /api/vault/note?path=...      one note's raw content, and its hash
   GET  /api/vault/search?q=...       search by meaning and by words, no reranker
   GET  /api/vault/graph              {nodes, edges} from [[wikilinks]] across the vault
   GET  /api/graphs                   previously built code graphs (graphbridge registry)
   GET  /api/processes?status=&query= tracked processes (ProcessTracker.list_processes)
   GET  /api/processes/get?id=...     full detail of one process
   POST /api/vault/note/create        {folder, title, content} -> new dated note
-  POST /api/vault/note/save          {path, content} -> overwrite + reindex
+  POST /api/vault/note/save          {path, content, expected_hash?} -> overwrite + reindex;
+                                     409 with current_hash if the note changed since that hash
   POST /api/vault/note/rename        {path, new_title} -> rename + repoint links
   POST /api/processes/create         {name, description, steps: [str]}
   POST /api/processes/update         {process_id, note, step_done, status}
@@ -1193,11 +1194,30 @@ class _Handler(BaseHTTPRequestHandler):
         if "content" not in data:
             self._send_json({"error": "content is required"}, status=400)
             return
-        from . import painel_historico
+        from . import memoria, painel_historico
+        from .notes import resolve_in_vault
+        # `expected_hash` e o hash que o GET da nota devolveu quando o editor a abriu. Se a nota mudou
+        # desde entao (um agente anexou pelo MCP, outra janela salvou), a gravacao e recusada com 409 e
+        # o hash atual, em vez de passar por cima sem aviso. Sem o campo a rota grava como sempre
+        # gravou: as telas antigas, embutidas no aplicativo de desktop, nao o mandam.
+        esperado = str(data.get("expected_hash") or "").strip()
+        alvo = resolve_in_vault(_cfg.vault, rel) if esperado else None
+        if alvo is not None and alvo.is_file():
+            conflito = memoria.conferir_hash(alvo, esperado)
+            if conflito:
+                self._send_json(conflito, status=409)
+                return
         painel_historico.antes_de_salvar(_cfg, rel)
         result = _notewriter.save_note(_vault, rel, str(data["content"]))
         if "error" not in result:
             painel_historico.depois_de_salvar(_cfg, rel, str(data["content"]))
+            if alvo is not None:
+                # O hash do que ficou no disco (a redacao de segredo pode ter mudado o texto), para
+                # o editor seguir editando sem reabrir a nota.
+                try:
+                    result["hash"] = memoria.hash_texto(alvo.read_bytes())
+                except OSError:
+                    pass
         self._send_json(result, status=400 if "error" in result else 200)
 
     def _registro_de_processos_desligado(self) -> bool:
@@ -1364,8 +1384,14 @@ class _Handler(BaseHTTPRequestHandler):
         if not target.is_file():
             self._send_json({"error": f"not found: {rel_path}"}, status=404)
             return
-        content = target.read_text(encoding="utf-8")
-        self._send_json({"path": rel_path, "title": _titulo_da_nota(content, target.stem), "content": content})
+        # Uma leitura so, para o hash ser o do texto devolvido: e o que o editor manda de volta em
+        # `expected_hash` ao salvar. O texto sai como o `read_text` o dava (quebras de linha universais).
+        import io
+        from . import memoria
+        dados = target.read_bytes()
+        content = io.TextIOWrapper(io.BytesIO(dados), encoding="utf-8").read()
+        self._send_json({"path": rel_path, "title": _titulo_da_nota(content, target.stem), "content": content,
+                         "hash": memoria.hash_texto(dados)})
 
     def _handle_vault_search(self, query) -> None:
         q = (query.get("q") or [""])[0]
