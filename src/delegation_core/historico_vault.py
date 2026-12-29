@@ -298,7 +298,7 @@ def restaurar(vault, rel: str, n: int) -> dict:
     "antes de restaurar", entao desfazer uma restauracao e restaurar de novo.
     Uma nota apagada do disco volta a existir no mesmo caminho.
     """
-    from .notes import resolve_in_vault
+    from .notes import gravar_nota, resolve_in_vault
     from .notewriter import save_note
 
     cfg = vault.cfg
@@ -320,7 +320,7 @@ def restaurar(vault, rel: str, n: int) -> dict:
         if not raiz_vault.presente(cfg.vault):
             return {"error": raiz_vault.mensagem(cfg.vault)}
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(texto, encoding="utf-8")
+        gravar_nota(dest, texto)
         folder = rel.split("/")[0]
         if vault.index_note(texto, {"title": dest.stem, "path": rel, "folder": folder}):
             vault.stamp_indexed([rel])

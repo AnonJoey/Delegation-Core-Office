@@ -27,7 +27,7 @@ from .vault import (
     safe_filename,
     yaml_quote_scalar,
 )
-from .notes import criar_nota
+from .notes import criar_nota, gravar_nota
 
 logger = logging.getLogger("notewriter")
 
@@ -66,7 +66,7 @@ def post_write_links(vault, note_path: Path, rel_path: str, folder: str, stem: s
             novos = [lk for lk in links.splitlines() if lk.strip() and not (existing_targets(lk) & ja)]
             updated = add_related_links(atual, novos)
             if updated != atual:
-                note_path.write_text(updated, encoding="utf-8")
+                gravar_nota(note_path, updated)
                 vault.index_note(updated, {"title": stem, "path": rel_path, "folder": folder})
             inject_backlinks(vault, stem,
                              [h["path"] for h in hits
@@ -223,7 +223,8 @@ def save_note(vault, rel_path: str, content: str) -> dict:
     content = sem_nul(content)
     content, cobertos = _proteger(cfg, content)
     try:
-        dest.write_text(content, encoding="utf-8")
+        # Troca atomica: com write_text, a falha no meio deixava a nota cortada (ver notes.gravar_nota).
+        gravar_nota(dest, content)
     except OSError as e:
         return {"error": f"Write failed: {e}"}
 
@@ -370,13 +371,13 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     written: list[tuple[Path, str]] = []
     try:
         for path, before, after in staged:
-            path.write_text(after, encoding="utf-8")
+            gravar_nota(path, after)
             written.append((path, before))
         src.rename(dest)
     except OSError as e:
         for path, before in written:
             try:
-                path.write_text(before, encoding="utf-8")
+                gravar_nota(path, before)
             except OSError:
                 logger.error("Rollback failed for %s — vault may be inconsistent", path)
         return {"error": f"Rename failed, changes rolled back: {e}"}

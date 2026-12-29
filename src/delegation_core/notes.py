@@ -25,6 +25,8 @@ import json
 import logging
 import os
 import re
+import stat
+import tempfile
 import threading
 import unicodedata
 from pathlib import Path, PurePosixPath
@@ -333,6 +335,81 @@ def criar_nota(dest: Path, texto: str) -> Path:
             raise
         return candidato
     raise FileExistsError(f"no free name for {dest.name} up to -{_MAX_SUFIXO_DE_NOTA}")
+
+
+def gravar_nota(dest: Path, texto: str) -> None:
+    """Grava o texto inteiro da nota em `dest` sem que ela passe por um estado truncado.
+
+    `Path.write_text` abre em modo "w", que trunca, e so depois escreve: uma falha no meio (disco
+    cheio, cota, processo morto) deixava a nota cortada e sem o texto de antes. Medido em 29/12/2026
+    com RLIMIT_FSIZE de 4096 num processo filho, gravando 10.000 bytes sobre uma nota de 10.000: o
+    arquivo final ficava com 4096 bytes e nenhum do texto original.
+
+    Aqui o texto vai para um temporario de nome unico na mesma pasta (`tempfile.mkstemp`), com fsync,
+    e a troca e feita por `arquivos_json.substituir`. Se um passo falha, a nota fica como estava e o
+    temporario sai. O nome do temporario comeca com ponto e termina em `.tmp`, entao nenhum `*.md` da
+    varredura do vault casa com ele, e nao leva o nome da nota, para nao passar do limite de nome de
+    arquivo numa nota de nome longo.
+
+    O que fica igual a `write_text(texto, encoding="utf-8")`: a codificacao, o fim de linha (o padrao
+    de `open` em modo texto), o modo de permissao da nota (`mkstemp` cria o arquivo legivel e gravavel
+    so pelo dono, segundo a documentacao do modulo `tempfile`, entao o modo da nota e copiado para o
+    temporario antes da troca) e o destino de um atalho simbolico (a troca cai no arquivo apontado).
+    Tres casos seguem pela escrita direta, porque a troca mudaria o comportamento ou nao tem como ser
+    feita: nota que ainda nao existe (nao ha texto de antes a perder; nasce com "x" e sai se a escrita
+    falha), nota com mais de um nome no disco (hard link: a troca separaria os nomes) e pasta em que o
+    processo nao pode criar arquivo.
+    """
+    from . import arquivos_json  # pelo modulo, e nao pelo nome importado no topo: o teste que troca
+    #                              `arquivos_json.substituir` por uma falha precisa ser obedecido aqui
+
+    alvo = Path(os.path.realpath(dest))
+    try:
+        st = os.stat(alvo)
+    except FileNotFoundError:
+        st = None
+    if st is None:
+        try:
+            fh = open(alvo, "x", encoding="utf-8")
+        except FileExistsError:
+            st = os.stat(alvo)  # nasceu entre a pergunta e a criacao: segue pela troca
+        else:
+            try:
+                with fh:
+                    fh.write(texto)
+            except BaseException:
+                try:
+                    alvo.unlink()
+                except OSError:
+                    pass
+                raise
+            return
+    if st.st_nlink > 1:
+        _gravar_no_lugar(alvo, texto)
+        return
+    try:
+        fd, nome_tmp = tempfile.mkstemp(prefix=".nota-", suffix=".tmp", dir=alvo.parent)
+    except PermissionError:
+        _gravar_no_lugar(alvo, texto)
+        return
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(texto)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(nome_tmp, stat.S_IMODE(st.st_mode))
+        arquivos_json.substituir(nome_tmp, alvo)
+    finally:
+        try:
+            os.unlink(nome_tmp)
+        except OSError:
+            pass  # depois da troca o temporario ja nao existe
+
+
+def _gravar_no_lugar(alvo: Path, texto: str) -> None:
+    """A escrita de antes (trunca e escreve), para os casos em que `gravar_nota` nao pode trocar o arquivo."""
+    with open(alvo, "w", encoding="utf-8") as fh:
+        fh.write(texto)
 
 
 #: Caracteres que um escalar YAML entre aspas duplas NAO aceita literais e que

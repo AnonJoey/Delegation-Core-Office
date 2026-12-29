@@ -20,6 +20,8 @@ Texto em comum (servidor, 10/12/2026):
 import logging
 import re
 
+from .notes import gravar_nota
+
 logger = logging.getLogger("merger")
 
 _MAX_INCOMING = 32 * 1024    # characters of extracted text
@@ -135,7 +137,7 @@ def try_merge(
             + f"\n\n---\n*Merged from `{filename}` - {today}*\n\n"
             + note_content
         )
-        existing_path.write_text(merged, encoding="utf-8")
+        gravar_nota(existing_path, merged)
         vault_manager.index_note(
             merged,
             {"title": hit["title"], "path": hit["path"], "folder": hit.get("folder", folder)},

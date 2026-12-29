@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .notes import _aliases_em_ordem, frontmatter_aliases, yaml_quote_scalar  # noqa: F401  (mora no notes; reexportada)
+from .notes import gravar_nota
 
 logger = logging.getLogger("linker")
 
@@ -216,7 +217,7 @@ def inject_backlinks(vault_manager, source_stem: str, target_paths: list,
             updated_content = add_related_links(content, [f"- {format_link(source_stem, source_title)}"])
             if updated_content == content:
                 continue
-            f.write_text(updated_content, encoding="utf-8")
+            gravar_nota(f, updated_content)
             vault_manager.index_note(
                 updated_content,
                 {"title": f.stem, "path": rel_path,
@@ -346,7 +347,7 @@ def relink_folder(
             if updated == atual:
                 continue
 
-            f.write_text(updated, encoding="utf-8")
+            gravar_nota(f, updated)
             vault_manager.index_note(updated, {
                 "title": f.stem,
                 "path": self_path,

@@ -36,7 +36,7 @@ from .config import resolve_folder
 from .sidecar import is_sidecar, load as load_sidecar, resolve_folder_hint, sidecar_for
 from .splitter import inject_sibling_links, should_split
 from .synthesizer import synthesize
-from .notes import criar_nota
+from .notes import criar_nota, gravar_nota
 from .vault import safe_filename, yaml_quote_scalar, yaml_unquote_scalar
 
 from .config import lang_instruction as _frase_de_idioma, with_lang as _com_idioma
@@ -251,7 +251,7 @@ async def heal(engine, vault_manager) -> dict:
                                     if h.get("similarity", 0) >= cfg.search_threshold]
                     inject_backlinks(vault_manager, note_stem, linked_paths)
 
-                note_path.write_text(healed_content, encoding="utf-8")
+                gravar_nota(note_path, healed_content)
                 vault_manager.index_note(
                     healed_content,
                     {"title": orig_fm.get("title") or note_stem, "path": note["path"], "folder": folder},
@@ -665,10 +665,10 @@ async def _write_summary(engine, cfg, results: dict):
     section  = f"\n\n## Run {date_str}\n\n{body}\n"
     existing = summary_path.read_text(encoding="utf-8") if summary_path.exists() else ""
     if existing:
-        summary_path.write_text(existing.rstrip() + section, encoding="utf-8")
+        gravar_nota(summary_path, existing.rstrip() + section)
     else:
-        summary_path.write_text(
+        gravar_nota(
+            summary_path,
             f"---\ntitle: Maintenance {week}\ndate: {datetime.now().strftime('%Y-%m-%d')}\n"
             f"tags: [maintenance]\n---\n{section}",
-            encoding="utf-8",
         )

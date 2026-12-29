@@ -28,6 +28,7 @@ from pathlib import Path
 
 from .extractor import extract_pages
 from .linker import add_related_links, existing_targets, format_link
+from .notes import gravar_nota
 
 logger = logging.getLogger("splitter")
 
@@ -188,7 +189,7 @@ def inject_sibling_links(vault_manager, note_paths: list[str], cfg) -> int:
             if not new_links:
                 continue
             updated_content = add_related_links(content, new_links)
-            abs_path.write_text(updated_content, encoding="utf-8")
+            gravar_nota(abs_path, updated_content)
             vault_manager.index_note(updated_content, {
                 "title": stem,
                 "path":  rel,
