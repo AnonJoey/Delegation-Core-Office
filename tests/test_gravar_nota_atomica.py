@@ -188,6 +188,22 @@ def test_pasta_sem_permissao_de_criar_arquivo_ainda_grava(nota):
     assert nota.read_text(encoding="utf-8") == "texto novo\n"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="modo de permissao POSIX")
+def test_nota_somente_leitura_continua_recusando_a_escrita(nota):
+    """A troca pede permissao na pasta, nao no arquivo: sem a guarda, a nota protegida seria reescrita."""
+    if os.geteuid() == 0:
+        pytest.skip("root grava em arquivo somente leitura")
+    os.chmod(nota, 0o444)
+    try:
+        with pytest.raises(PermissionError):
+            notes.gravar_nota(nota, "texto novo\n")
+        assert nota.read_text(encoding="utf-8") == "# Plano\n\ntexto de antes\n"
+        assert stat.S_IMODE(nota.stat().st_mode) == 0o444
+    finally:
+        os.chmod(nota, 0o644)
+    assert _so_a_nota(nota.parent) == ["plano.md"]
+
+
 def test_o_temporario_nao_e_visto_como_nota(nota, monkeypatch):
     """No instante da troca o temporario esta na pasta: nenhum `*.md` pode casar com ele."""
     de_verdade = arquivos_json.substituir

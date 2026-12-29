@@ -372,10 +372,12 @@ def gravar_nota(dest: Path, texto: str) -> None:
     de `open` em modo texto), o modo de permissao da nota (`mkstemp` cria o arquivo legivel e gravavel
     so pelo dono, segundo a documentacao do modulo `tempfile`, entao o modo da nota e copiado para o
     temporario antes da troca) e o destino de um atalho simbolico (a troca cai no arquivo apontado).
-    Tres casos seguem pela escrita direta, porque a troca mudaria o comportamento ou nao tem como ser
+    Quatro casos seguem pela escrita direta, porque a troca mudaria o comportamento ou nao tem como ser
     feita: nota que ainda nao existe (nao ha texto de antes a perder; nasce com "x" e sai se a escrita
-    falha), nota com mais de um nome no disco (hard link: a troca separaria os nomes) e pasta em que o
-    processo nao pode criar arquivo.
+    falha), nota com mais de um nome no disco (hard link: a troca separaria os nomes), pasta em que o
+    processo nao pode criar arquivo, e nota que o processo nao pode gravar (somente leitura: a troca
+    passaria por cima dela, porque trocar um arquivo pede permissao na pasta e nao no arquivo; pela
+    escrita direta ela continua recusando, como antes).
     """
     from . import arquivos_json  # pelo modulo, e nao pelo nome importado no topo: o teste que troca
     #                              `arquivos_json.substituir` por uma falha precisa ser obedecido aqui
@@ -401,7 +403,7 @@ def gravar_nota(dest: Path, texto: str) -> None:
                     pass
                 raise
             return
-    if st.st_nlink > 1:
+    if st.st_nlink > 1 or not os.access(alvo, os.W_OK):
         _gravar_no_lugar(alvo, texto)
         return
     try:
