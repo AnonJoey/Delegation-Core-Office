@@ -6,6 +6,10 @@ let apiToken = "";
 let currentNotePath = null;
 let currentRawMode = false;
 let currentNoteContent = "";
+// Hash the open note had when it was read (GET /api/vault/note). Sent back on save as expected_hash, so the
+// server refuses (HTTP 409) to write over a note that an agent or another window changed in the meantime.
+let currentNoteHash = "";
+let noteChangedSinceOpened = false;
 let isServerActive = true;
 
 // A porta e o token so se sabem depois do main() perguntar ao Tauri (ou ler ?port= e ?token=). Ate 15/12/2026 o
@@ -28,7 +32,11 @@ async function lerResposta(res, path) {
   if (res.status === 401) avisarTokenRecusado();
   let body = null;
   try { body = await res.json(); } catch { body = null; }
-  if (!res.ok) throw new Error(body?.error || `${path}: HTTP ${res.status}`);
+  if (!res.ok) {
+    const erro = new Error(body?.error || `${path}: HTTP ${res.status}`);
+    erro.status = res.status;
+    throw erro;
+  }
   if (body === null) throw new Error(`${path}: empty or non-JSON response`);
   return body;
 }
@@ -1128,6 +1136,8 @@ async function selectNote(path, el) {
   try {
     const note = await apiGet(`/api/vault/note?path=${encodeURIComponent(path)}`);
     currentNoteContent = note.content;
+    currentNoteHash = note.hash || "";
+    noteChangedSinceOpened = false;
 
     titleEl.textContent = note.title;
     titleEl.title = note.title;
@@ -1221,7 +1231,7 @@ function setupNoteActions() {
   });
 
   document.getElementById("btn-edit-note").addEventListener("click", () => enterEditMode());
-  document.getElementById("btn-cancel-edit").addEventListener("click", () => exitEditMode());
+  document.getElementById("btn-cancel-edit").addEventListener("click", () => cancelEdit());
   document.getElementById("btn-save-note").addEventListener("click", () => saveCurrentNote());
   document.getElementById("btn-new-note").addEventListener("click", () => createNoteHere());
   document.getElementById("btn-rename-note").addEventListener("click", () => renameCurrentNote());
@@ -1268,16 +1278,31 @@ function exitEditMode() {
   editorStatus("");
 }
 
+async function cancelEdit() {
+  exitEditMode();
+  // After a refused save the panes still show the text from before the change: load the note as it is now.
+  if (noteChangedSinceOpened && currentNotePath) await selectNote(currentNotePath, null);
+}
+
 async function saveCurrentNote() {
   if (!currentNotePath) return;
   const content = document.getElementById("note-editor").value;
   editorStatus("Saving…");
   try {
-    const res = await apiPost("/api/vault/note/save", { path: currentNotePath, content });
+    const payload = { path: currentNotePath, content };
+    if (currentNoteHash) payload.expected_hash = currentNoteHash;
+    const res = await apiPost("/api/vault/note/save", payload);
     if (res.error) throw new Error(res.error);
     exitEditMode();
     await selectNote(currentNotePath, null);   // re-read from disk, re-render, refresh links
   } catch (e) {
+    if (e.status === 409) {
+      // The note changed after it was opened. Nothing was written; the text typed here stays in the editor.
+      noteChangedSinceOpened = true;
+      editorStatus("Not saved: this note was changed after you opened it (by an agent or another window). "
+        + "Your text is still in the editor. Copy it, then press Cancel to load the note as it is now.", true);
+      return;
+    }
     editorStatus(`Save failed: ${e.message}`, true);
   }
 }
