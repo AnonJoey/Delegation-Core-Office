@@ -106,3 +106,24 @@ def test_cli(instalacao, tmp_path, capsys):
     assert portabilidade.cmd_import(ns(path=str(tmp_path / "p.zip"), map=None, apply=False, vault="")) == 0
     assert "dry run" in capsys.readouterr().out
     assert portabilidade.cmd_backup(ns(status=False, keep=3)) == 0
+
+
+def test_import_com_vault_guarda_o_anterior_de_notas_de_mesmo_nome(instalacao, tmp_path):
+    """Duas notas com o mesmo nome em pastas diferentes: a copia de seguranca guarda as duas."""
+    from pathlib import Path
+    _, vault = instalacao
+    (vault / "Fixes").mkdir()
+    (vault / "Decisions" / "README.md").write_text("decisoes v1")
+    (vault / "Fixes" / "README.md").write_text("fixes v1")
+    portabilidade.exportar(tmp_path / "pac.zip", com_vault=True)
+    (vault / "Decisions" / "README.md").write_text("decisoes editada depois do export")
+    (vault / "Fixes" / "README.md").write_text("fixes editada depois do export")
+
+    r = portabilidade.importar(tmp_path / "pac.zip", aplicar=True, vault_destino=vault)
+
+    copia = Path(r["backup_dir"])
+    guardadas = {p.relative_to(copia).as_posix(): p.read_text() for p in copia.rglob("README.md")}
+    assert guardadas == {"vault/Decisions/README.md": "decisoes editada depois do export",
+                         "vault/Fixes/README.md": "fixes editada depois do export"}
+    assert (vault / "Decisions" / "README.md").read_text() == "decisoes v1"
+

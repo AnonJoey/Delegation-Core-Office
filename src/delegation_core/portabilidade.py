@@ -193,7 +193,12 @@ def importar(origem: Path, mapa: list[tuple[str, str]] | None = None, aplicar: b
             try:
                 rel = alvo.relative_to(base)
             except ValueError:
-                rel = Path("vault") / alvo.name
+                # Nota do vault: o caminho dentro do vault, nao so o nome. Com o nome
+                # so, duas notas iguais em pastas diferentes dividiam uma copia.
+                try:
+                    rel = Path("vault") / alvo.relative_to(Path(vault_destino))
+                except (ValueError, TypeError):
+                    rel = Path("vault") / alvo.name
             copia = backup / rel
             copia.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(alvo, copia)
