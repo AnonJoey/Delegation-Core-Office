@@ -58,7 +58,7 @@ def coletar(cfg, config_dir: Path, desde: float, tracker=None) -> dict:
     agenda = _json(config_dir / "agenda.json")
     if agenda:
         # so as tarefas que a agenda ainda roda: a falha antiga da desligada ou removida nunca zera
-        from .vigia import nomes_em_vigor
+        from .tarefas_agenda import nomes_em_vigor
         em_vigor = nomes_em_vigor(cfg)
         fatos["tarefas_falhando"] = {n: e.get("ultimo_erro", "") for n, e in agenda.items()
                                      if n in em_vigor and int(e.get("falhas_seguidas", 0)) >= 1}

@@ -551,7 +551,7 @@ def _heartbeat(monkeypatch, tmp_path):
             return {}
 
     class Tracker:
-        def summary(self):
+        def summary(self, **_):
             return {}
 
     monkeypatch.setattr(server, "_engine", Engine())

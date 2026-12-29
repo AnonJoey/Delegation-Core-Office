@@ -89,16 +89,16 @@ def check_ocr() -> dict:
 
 
 def check_agenda(cfg, config_dir: Path | None = None) -> dict:
-    from . import vigia
     from .config import CONFIG_DIR
+    from .tarefas_agenda import ACOES, tarefas_em_vigor
 
     if not getattr(cfg, "agenda_enabled", True):
         return {"check": "scheduler", "status": "skip", "detail": "agenda_enabled=false"}
     # O doctor roda fora do daemon: confere a lista da config ele mesmo, com a funcao que o Vigia
-    # usa (so os nomes das acoes interessam, as funcoes nao sao chamadas). Os erros da lista so
+    # usa. Os erros da lista so
     # apareciam em `schedule_list` e num aviso na partida do daemon; se a entrada recusada fosse
     # a `alertas`, nenhum alerta era avaliado e nada dizia.
-    tarefas, erros_de_config = vigia.tarefas_em_vigor(cfg, vigia.Vigia.acoes(None))
+    tarefas, erros_de_config = tarefas_em_vigor(cfg, ACOES)
     problemas = [(e if e.startswith("agenda_tarefas") else f"agenda_tarefas: {e}")[:220] for e in erros_de_config[:3]]
     if len(erros_de_config) > 3:
         problemas.append(f"{len(erros_de_config) - 3} more agenda_tarefas error(s)")
