@@ -467,6 +467,26 @@ def avisar(cfg, config_dir: Path, eventos: list[dict]) -> None:
 
 # ── o vigia ─────────────────────────────────────────────────────────────────
 
+def tarefas_em_vigor(cfg, acoes) -> tuple[list, list[str]]:
+    """A lista da config (ou a padrao) ja conferida: as tarefas que entram na agenda e os erros.
+
+    `acoes`: os nomes de acao que existem. Tarefa com acao que nao existe ficava na agenda:
+    `rodar` devolvia erro sem passar por `Agenda.executar`, a ancora nao andava e ela era chamada
+    a cada ciclo para sempre, sem falha contada e sem alerta (29/12/2026). Agora sai da agenda
+    e vira erro de config, como o cron invalido.
+    """
+    lista = getattr(cfg, "agenda_tarefas", None)
+    tarefas, erros = tarefas_de_config(TAREFAS_PADRAO if lista is None else lista)
+    conhecidas = []
+    for t in tarefas:
+        if t.acao in acoes:
+            conhecidas.append(t)
+        else:
+            erros.append(f"task '{t.nome}': unknown action '{t.acao}' (known: {', '.join(sorted(acoes))}); "
+                         "the task was not scheduled")
+    return conhecidas, erros
+
+
 class Vigia:
     """A agenda, o motor de alertas e as acoes, montados sobre os objetos do daemon."""
 
@@ -478,8 +498,7 @@ class Vigia:
         self.tracker = tracker
         self.config_dir = Path(config_dir or CONFIG_DIR)
         self.submeter = submeter  # jobs.submit, para acoes que ja tem exclusividade la
-        lista = getattr(cfg, "agenda_tarefas", None)
-        tarefas, self.erros_de_config = tarefas_de_config(TAREFAS_PADRAO if lista is None else lista)
+        tarefas, self.erros_de_config = tarefas_em_vigor(cfg, self.acoes())
         self.agenda = Agenda(self.config_dir / "agenda.json", tarefas, substituir=substituir)
         self.agenda.destravar_orfas()
         self.alertas = MotorDeAlertas(self.config_dir / "alertas.json", regras_padrao(), substituir=substituir)

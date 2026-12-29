@@ -65,3 +65,33 @@ def test_ligada_booleana_vale():
     ok, erros = tarefas_de_config([{**ALERTAS, "ligada": False}, {**ALERTAS, "nome": "b", "ligada": True},
                                    {**ALERTAS, "nome": "c"}])
     assert erros == [] and [(t.nome, t.ligada) for t in ok] == [("alertas", False), ("b", True), ("c", True)]
+
+
+# ── acao que nao existe ─────────────────────────────────────────────────────
+
+def test_acao_que_nao_existe_sai_da_agenda_e_vira_erro(tmp_path):
+    """Erro de digitacao, ou config que cita uma acao de versao mais nova depois de um rollback: a
+    tarefa ficava na agenda, era chamada a cada ciclo para sempre e nada registrava."""
+    from datetime import datetime, timedelta
+
+    v = _vigia(tmp_path, [{"nome": "baixar", "cron": "*/30 * * * *", "acao": "baixar_nuven"}, dict(ALERTAS)])
+    assert list(v.agenda.tarefas) == ["alertas"]
+    assert len(v.erros_de_config) == 1
+    erro = v.erros_de_config[0]
+    assert "'baixar'" in erro and "unknown action 'baixar_nuven'" in erro and "not scheduled" in erro
+    assert "baixar_nuvem" in erro  # as acoes que existem vem na mensagem
+
+    chamadas = []
+    rodar = v.rodar
+    v.rodar = lambda nome, agora=None: chamadas.append(nome) or rodar(nome, agora=agora)
+    v.acoes = lambda: {"alertas": lambda a: {"abertos": 0}}
+    t = datetime(2026, 12, 29, 9, 0, 5)
+    for _ in range(360):  # 3 horas de ciclos de 30 s
+        v.ciclo(agora=t)
+        t += timedelta(seconds=30)
+    assert chamadas and set(chamadas) == {"alertas"}
+
+
+def test_lista_padrao_so_tem_acao_que_existe(tmp_path):
+    v = _vigia(tmp_path, None)
+    assert v.erros_de_config == [] and len(v.agenda.tarefas) == len(vigia.TAREFAS_PADRAO)
