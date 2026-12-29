@@ -7,8 +7,10 @@ dict, e nem todas criavam a pasta antes de gravar.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
+import secrets
 import time
 from pathlib import Path
 
@@ -77,6 +79,45 @@ def substituir(origem: str | Path, alvo: str | Path) -> None:
                 raise
             time.sleep(espera)
             espera = min(espera * 2, _ESPERA_MAX_S)
+
+
+#: Como o `tempfile.mkstemp` abre o temporario dele: so cria, nunca abre um arquivo que ja existe.
+_SO_CRIAR = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+
+
+def gravar_por_temporario(caminho: Path, texto: str, prefixo: str = "") -> None:
+    """Escreve `texto` num temporario de nome unico, na pasta de `caminho`, e troca.
+
+    Nome unico porque dois escritores com o mesmo `<arquivo>.tmp` dividiam o temporario: a troca de um
+    levava o texto do outro, talvez pela metade, e a do outro dava FileNotFoundError (medido em
+    25/12/2026 com o `proposals.tmp`). O nome e `<prefixo><arquivo>.<8 hex>.tmp`: termina em `.tmp`,
+    que e o que as varreduras ja pulam, e `prefixo="."` o esconde de quem lista a pasta de notas.
+
+    Faz o que o `mkstemp` faz, menos o modo: o `mkstemp` cria 0600 e a troca levaria esse modo ao
+    arquivo final. Aqui o temporario nasce como o `write_text` de antes o criava, 0o666 menos a umask,
+    que so o sistema conhece sem troca-la. Qualquer falha apaga o temporario: com nome unico, a
+    gravacao seguinte nao passa por cima do que sobrou.
+    """
+    caminho = Path(caminho)
+    for _ in range(100):
+        tmp = os.path.join(caminho.parent, f"{prefixo}{caminho.name}.{secrets.token_hex(4)}.tmp")
+        try:
+            fd = os.open(tmp, _SO_CRIAR, 0o666)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise FileExistsError(errno.EEXIST, "no free temporary name next to", str(caminho))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(texto)
+        substituir(tmp, caminho)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def gravar_json(caminho: Path, dados) -> None:
