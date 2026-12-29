@@ -91,6 +91,14 @@ def check_hooks(settings_path: Path | None = None) -> dict:
             "detail": "SessionStart and SessionEnd run delegation-core-hook"}
 
 
+def _mesma_pasta(a: Path, b: Path) -> bool:
+    """Os dois nomes levam ao mesmo diretorio (outra caixa em disco sem distincao, ou link)."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def check_vault_folders(cfg) -> dict:
     """Configured folders must exist, and no case-variant sibling may shadow one."""
     # Vazio, `Path("")` e a pasta atual, que existe: a conferencia rodava nela. Um config.json
@@ -118,6 +126,13 @@ def check_vault_folders(cfg) -> dict:
             continue
         canonical = lowered.get(child.name.lower())
         if canonical and child.name != canonical:
+            # Disco sem distincao de caixa (o padrao do APFS e do NTFS): `Reference/` no disco e a
+            # propria `reference/` do config. O reindex e a listagem entram por `vault / "reference"`
+            # e leem as notas; nao ha sombra. Medido em 29/12/2026 num diretorio casefold: o doctor
+            # dizia "1 note(s) invisible to search" de uma nota que a listagem devolvia, e mandava
+            # remover "the stray directory", que ali e a pasta configurada.
+            if _mesma_pasta(child, vault / canonical):
+                continue
             n = len(list(child.rglob("*.md")))
             shadows.append(f"{child.name}/ shadows {canonical}/ ({n} note(s) invisible to search)")
 
