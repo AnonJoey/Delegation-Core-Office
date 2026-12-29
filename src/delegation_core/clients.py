@@ -164,7 +164,7 @@ def install_antigravity(cfg: Config) -> dict:
 
     data: dict = {}
     if ANTIGRAVITY_CONFIG.exists():
-        raw = ANTIGRAVITY_CONFIG.read_text(encoding="utf-8").strip()
+        raw = ANTIGRAVITY_CONFIG.read_text(encoding="utf-8-sig").strip()  # com ou sem BOM, como _ler_settings
         if raw:
             try:
                 loaded = json.loads(raw)
@@ -216,7 +216,7 @@ def install_claude_desktop(cfg: Config, target_path: Path | None = None) -> dict
 
     data: dict = {}
     if config_file.exists():
-        raw = config_file.read_text(encoding="utf-8").strip()
+        raw = config_file.read_text(encoding="utf-8-sig").strip()  # com ou sem BOM, como _ler_settings
         if raw:
             try:
                 loaded = json.loads(raw)
@@ -344,7 +344,7 @@ def install_chrome_antigravity(target_path: Path | None = None) -> dict:
     config_file.parent.mkdir(parents=True, exist_ok=True)
     data: dict = {}
     if config_file.exists():
-        raw = config_file.read_text(encoding="utf-8").strip()
+        raw = config_file.read_text(encoding="utf-8-sig").strip()  # com ou sem BOM, como _ler_settings
         if raw:
             try:
                 data = json.loads(raw)
@@ -419,15 +419,18 @@ def _e_nosso(comando: str) -> bool:
 def _ler_settings(path: Path) -> tuple[dict | None, str | None]:
     if not path.exists():
         return {}, None
-    raw = path.read_text(encoding="utf-8").strip()
+    # utf-8-sig: um BOM no inicio nao faz parte do texto JSON, e quem le pode ignora-lo (RFC 8259,
+    # secao 8.1). O PowerShell 5.1 grava UTF-8 com BOM (`Out-File -Encoding utf8`), e com ele o
+    # registro dos hooks parava em "not valid JSON" num arquivo valido. A gravacao sai sem BOM.
+    raw = path.read_text(encoding="utf-8-sig").strip()
     if not raw:
         return {}, None
     try:
         dados = json.loads(raw)
     except json.JSONDecodeError:
-        return None, "settings.json is not valid JSON, not touching it"
+        return None, f"{path.name} is not valid JSON, not touching it"
     if not isinstance(dados, dict):
-        return None, "settings.json is not an object, not touching it"
+        return None, f"{path.name} is not an object, not touching it"
     return dados, None
 
 

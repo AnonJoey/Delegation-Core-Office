@@ -1228,7 +1228,7 @@ def repair_client_configs() -> dict:
     ja_configurado = False
     if alvo.is_file():
         try:
-            dados = json.loads(alvo.read_text(encoding="utf-8"))
+            dados = json.loads(alvo.read_text(encoding="utf-8-sig"))  # com ou sem BOM
             ja_configurado = "delegation-core" in (dados.get("mcpServers") or {})
         except (OSError, json.JSONDecodeError):
             ja_configurado = False

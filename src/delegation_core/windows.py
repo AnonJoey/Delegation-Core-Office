@@ -89,7 +89,7 @@ def _atomic_write(path: Path, text: str) -> None:
 def read_client_config() -> dict:
     if not CLIENT_CONFIG.exists():
         return {}
-    return json.loads(CLIENT_CONFIG.read_text(encoding="utf-8"))
+    return json.loads(CLIENT_CONFIG.read_text(encoding="utf-8-sig"))  # com ou sem BOM (RFC 8259, 8.1)
 
 
 def write_client_config(cfg: dict) -> None:
