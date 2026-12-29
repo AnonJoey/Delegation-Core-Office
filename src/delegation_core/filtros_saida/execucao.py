@@ -19,6 +19,11 @@ Desvio declarado: no RTK a resposta pronta do filtro (`match_output` e `on_empty
 "terraform plan: no changes detected") sai tambem quando o comando falhou. Aqui, com codigo de saida
 diferente de 0, ela da lugar a saida original inteira seguida de `[exit code N]` (`exibir`). Com
 codigo 0, e para comando que falhou sem resposta pronta, nada muda.
+
+Outro desvio declarado: o RTK guarda a saida crua e nao a remove. Aqui o que vai para o arquivo passa
+por `cobrir` (credenciais cobertas, pela chave `redigir_segredos`; o hash segue sendo o do original)
+e cada gravacao tira o que passou de `MANTER_DIAS`. O `recall` de uma saida que tinha credencial
+devolve a marca `[REDIGIDO:...]` no lugar dela.
 """
 
 from __future__ import annotations
@@ -36,6 +41,10 @@ from .motor import Filtro, _linhas, _truncar, _ANSI
 logger = logging.getLogger("filtros_saida")
 
 MIN_BYTES_FALHA = 500
+# Por quantos dias uma saida guardada fica no disco. A dica de `recall` serve a sessao que a recebeu
+# e aos dias seguintes; medido numa instalacao em 25/12/2026: 287 saidas guardadas desde 05/10,
+# nenhuma removida. E o prazo que as aprovacoes resolvidas ja tem (`governanca.aprovacoes.limpar`).
+MANTER_DIAS = 30
 # Quanto cada processo espera o arquivo de saidas destravar antes de desistir. O `shell` roda a
 # cada comando Bash do agente, sempre como processo novo, e varios podem chegar juntos.
 BUSY_TIMEOUT_MS = 5000
@@ -154,8 +163,41 @@ def _con() -> sqlite3.Connection:
             logger.warning("saidas.sqlite3 sem WAL: %s", e)
         c.execute("CREATE TABLE IF NOT EXISTS s (hash TEXT PRIMARY KEY, comando TEXT, conteudo BLOB, "
                   "total INTEGER, mostrado_ate INTEGER, codigo INTEGER, criado REAL)")
+        # A poda roda a cada gravacao: com o indice ela nao le o conteudo das linhas que ficam.
+        c.execute("CREATE INDEX IF NOT EXISTS s_criado ON s (criado)")
         _CON[caminho] = c
     return _CON[caminho]
+
+
+def cobrir(conteudo: str) -> str:
+    """O conteudo como vai para o disco: com as credenciais cobertas (`segredos.proteger`, pela mesma
+    chave `redigir_segredos` que vale para as notas) e com o mesmo numero de linhas.
+
+    A saida de comando traz o que o comando imprimiu: `env`, um `cat` de .env, um cabecalho de
+    `curl -v`. O agente ja viu essa saida na resposta; o que muda e o que fica no arquivo e o que o
+    `recall` devolve depois, a quem tiver o hash."""
+    from .. import config
+    from ..segredos import padroes
+    cfg = config.Config.load()
+    if not getattr(cfg, "redigir_segredos", True):
+        return conteudo
+    # A chave privada e o unico padrao de varias linhas, e `redigir` faz dela uma linha so. O
+    # `recall --from N` conta linhas do que o agente ja viu: a marca leva as quebras do bloco.
+    for p in padroes.PADROES:
+        if p.tipo == "chave_privada":
+            conteudo = p.regex.sub(lambda m: "[REDIGIDO:chave_privada]" + "\n" * m.group(0).count("\n"), conteudo)
+    return padroes.proteger(cfg, conteudo)[0]
+
+
+def podar(c: sqlite3.Connection, agora: float) -> None:
+    """Tira das duas tabelas o que passou de `MANTER_DIAS`. Chamado com a trava, na mesma transacao
+    da gravacao. A tabela `ccr` e criada por `compressao.ccr` e pode nao existir ainda."""
+    corte = agora - MANTER_DIAS * 86400
+    c.execute("DELETE FROM s WHERE criado < ?", (corte,))
+    try:
+        c.execute("DELETE FROM ccr WHERE criado < ?", (corte,))
+    except sqlite3.OperationalError:  # sem a tabela `ccr`: nada a podar nela
+        pass
 
 
 def contar_linhas(b: bytes) -> int:
@@ -169,6 +211,8 @@ def guardar(conteudo: str, comando: str, codigo: int | None = None, mostrado_ate
     b = conteudo.encode("utf-8")
     if not b:
         return None
+    # O hash e o do original, como no RTK: e a chave que a dica de `recall` leva. O que vai para o
+    # disco e o texto com as credenciais cobertas (`cobrir`), com as mesmas linhas.
     h = hashlib.sha256(comando.encode("utf-8") + b"\x00" + b).hexdigest()[:12]
     total = contar_linhas(b)
     if not _ESCRITOR:
@@ -177,10 +221,17 @@ def guardar(conteudo: str, comando: str, codigo: int | None = None, mostrado_ate
         if atendido:
             return g
     try:
+        b = cobrir(conteudo).encode("utf-8")
+    except Exception as e:  # noqa: BLE001 - sem conseguir cobrir nao guarda: o chamador mostra a saida inteira
+        logger.warning("saida nao guardada, a redacao falhou (%s): %s", type(e).__name__, e)
+        return None
+    try:
         with _TRAVA:
             c = _con()
+            agora = time.time()
             c.execute("INSERT OR REPLACE INTO s VALUES (?, ?, ?, ?, ?, ?, ?)",
-                      (h, comando, b, total, mostrado_ate, codigo, time.time()))
+                      (h, comando, b, total, mostrado_ate, codigo, agora))
+            podar(c, agora)
             c.commit()
     except sqlite3.Error as e:
         # Um traceback no lugar da saida do comando e o pior resultado possivel. Sem guarda o

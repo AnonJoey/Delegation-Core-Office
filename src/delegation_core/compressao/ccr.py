@@ -5,6 +5,11 @@ linhas, o texto inteiro vai para um armazenamento com chave (md5, 24 hex) e o
 comprimido termina com `Retrieve more: hash=<chave>`. Aqui o armazenamento e a
 mesma base do `filtros_saida` (`saidas.sqlite3`), numa tabela propria, e
 `recall_output` le as duas.
+
+O que vai para o disco e o texto com as credenciais cobertas (`execucao.cobrir`,
+pela chave `redigir_segredos`), e cada gravacao tira das duas tabelas o que
+passou de `execucao.MANTER_DIAS`. A chave continua sendo a que o compressor
+calculou sobre o original: ninguem a recalcula a partir do que foi guardado.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ class Guarda:
     def _con(self):
         c = execucao._con()
         c.execute("CREATE TABLE IF NOT EXISTS ccr (chave TEXT PRIMARY KEY, conteudo TEXT, criado REAL)")
+        c.execute("CREATE INDEX IF NOT EXISTS ccr_criado ON ccr (criado)")
         return c
 
     def put(self, chave: str, conteudo: str) -> None:
@@ -31,9 +37,12 @@ class Guarda:
             from .. import cliente_fino
             if cliente_fino.guardar_ccr(chave, conteudo):
                 return
+        conteudo = execucao.cobrir(conteudo)
         with execucao._TRAVA:
             c = self._con()
-            c.execute("INSERT OR REPLACE INTO ccr VALUES (?, ?, ?)", (chave, conteudo, time.time()))
+            agora = time.time()
+            c.execute("INSERT OR REPLACE INTO ccr VALUES (?, ?, ?)", (chave, conteudo, agora))
+            execucao.podar(c, agora)
             c.commit()
 
     def get(self, chave: str) -> str | None:
