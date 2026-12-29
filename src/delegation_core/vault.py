@@ -1464,10 +1464,17 @@ class VaultManager:
             rel = f.relative_to(self.cfg.vault).as_posix()
             fm = self._parse_frontmatter(updated)
             title = fm.get("title") or f.name[:-3]
-            self.index_note(updated, {"title": title, "path": rel, "folder": folder})
+            indexada = self.index_note(updated, {"title": title, "path": rel, "folder": folder})
             r = {"status": "ok", "path": rel, "appended_chars": len(append_content)}
             if cobertos:
                 r["secrets_redacted"] = cobertos
+            if not indexada:
+                # index_note devolve False quando as linhas nao entraram, e o retorno era ignorado: a
+                # resposta dizia so `status: ok` com o texto fora do indice. O texto esta no arquivo,
+                # entao o status fica; o que muda e que quem chamou fica sabendo.
+                r["indexed"] = False
+                r["warning"] = ("The text was appended to the file, but the index did not take it: search "
+                                "does not see the new text until the note is indexed again (a vault reindex).")
             return r
         except Exception as e:
             return {"error": str(e)}
