@@ -1429,11 +1429,11 @@
   {
    "arquivos": 141,
    "caminho": "",
-   "linhas": 36193,
+   "linhas": 36743,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 36193
+    "autoral": 36743
    }
   },
   {
@@ -1449,21 +1449,21 @@
   {
    "arquivos": 37,
    "caminho": "compressao/",
-   "linhas": 10867,
+   "linhas": 10875,
    "nome": "compressao",
    "origem": "headroom",
    "por_origem": {
-    "headroom": 10867
+    "headroom": 10875
    }
   },
   {
    "arquivos": 24,
    "caminho": "filtros_saida/",
-   "linhas": 4102,
+   "linhas": 4147,
    "nome": "filtros_saida",
    "origem": "rtk",
    "por_origem": {
-    "rtk": 4102
+    "rtk": 4147
    }
   },
   {
@@ -1480,11 +1480,11 @@
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1479,
+   "linhas": 1503,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1479
+    "autoral": 1503
    }
   },
   {
@@ -1549,6 +1549,16 @@
    }
   },
   {
+   "arquivos": 3,
+   "caminho": "agenda/",
+   "linhas": 407,
+   "nome": "agenda",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 407
+   }
+  },
+  {
    "arquivos": 6,
    "caminho": "governanca/",
    "linhas": 404,
@@ -1579,16 +1589,6 @@
    }
   },
   {
-   "arquivos": 3,
-   "caminho": "agenda/",
-   "linhas": 346,
-   "nome": "agenda",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 346
-   }
-  },
-  {
    "arquivos": 2,
    "caminho": "consulta_grafo/",
    "linhas": 340,
@@ -1616,6 +1616,16 @@
    "origem": "ai-memory",
    "por_origem": {
     "ai-memory": 240
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "segredos/",
+   "linhas": 166,
+   "nome": "segredos",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 166
    }
   },
   {
@@ -1677,16 +1687,6 @@
    "por_origem": {
     "autoral": 108
    }
-  },
-  {
-   "arquivos": 2,
-   "caminho": "segredos/",
-   "linhas": 84,
-   "nome": "segredos",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 84
-   }
   }
  ],
  "origens": [
@@ -1718,7 +1718,7 @@
    "licencas": [
     "Apache-2.0"
    ],
-   "linhas": 4102,
+   "linhas": 4147,
    "modo": [
     "copiado",
     "portado"
@@ -1738,7 +1738,7 @@
    "licencas": [
     "Apache-2.0"
    ],
-   "linhas": 10867,
+   "linhas": 10875,
    "modo": [
     "copiado",
     "portado"
@@ -1803,13 +1803,13 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 90934,
-  "linhas_autorais": 44363,
+  "linhas": 91704,
+  "linhas_autorais": 45080,
   "modulos": 26,
   "testes": {
-   "arquivos": 428,
-   "funcoes": 4082
+   "arquivos": 449,
+   "funcoes": 4285
   }
  },
- "versao": "0.18.0"
+ "versao": "0.18.1"
 }
