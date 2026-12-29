@@ -77,13 +77,31 @@ class Tarefa:
 
 
 def tarefas_de_config(lista: list[dict]) -> tuple[list[Tarefa], list[str]]:
-    """Le a lista da config. Tarefa com cron invalido fica de fora e vira erro legivel."""
+    """Le a lista da config. Tarefa com cron invalido fica de fora e vira erro legivel.
+
+    Valor que nao e lista nao agenda nada e diz o tipo recebido: `true` levantava TypeError em quem
+    monta a agenda, e `false`, `0` e `""` viravam lista vazia sem erro nenhum (29/12/2026).
+    """
+    if lista is None:
+        return [], []
+    if not isinstance(lista, (list, tuple)):
+        return [], [f"agenda_tarefas must be a list of tasks ([] turns every routine off), "
+                    f"got {type(lista).__name__}: no routine was scheduled"]
     ok, erros = [], []
     nomes = set()
-    for i, d in enumerate(lista or []):
+    for i, d in enumerate(lista):
+        if not isinstance(d, dict):
+            erros.append(f"task {i}: must be an object with nome, cron and acao, got {type(d).__name__}")
+            continue
+        ligada = d.get("ligada", True)
+        if not isinstance(ligada, bool):
+            # bool("false") e True: a tarefa que a pessoa desligou com texto continuava rodando
+            erros.append(f"task {i} ('{d.get('nome', '')}'): ligada must be true or false, "
+                         f"got {type(ligada).__name__}; the task was left out")
+            continue
         try:
             t = Tarefa(nome=str(d["nome"]), cron=str(d["cron"]), acao=str(d["acao"]),
-                       argumentos=dict(d.get("argumentos") or {}), ligada=bool(d.get("ligada", True)))
+                       argumentos=dict(d.get("argumentos") or {}), ligada=ligada)
             t.expressao()
             janela = d.get("so_na_janela", False)
             if not isinstance(janela, bool):
