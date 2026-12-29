@@ -212,3 +212,28 @@ def test_historico_nao_cria_arquivos_ao_checar(tmp_path):
     antes = sorted(p.name for p in banco.parent.iterdir())
     de.check_historico(_cfg(tmp_path))
     assert sorted(p.name for p in banco.parent.iterdir()) == antes
+
+
+def test_agenda_mostra_os_erros_da_lista_da_config(tmp_path):
+    """Os erros de `agenda_tarefas` so apareciam em `schedule_list` e num aviso na partida do
+    daemon. Se a entrada recusada fosse a `alertas`, nenhum alerta era avaliado e nada dizia."""
+    alertas = {"nome": "alertas", "cron": "*/10 * * * *", "acao": "alertas"}
+    # a lista inteira invalida, ainda sem estado gravado: o erro da config vem antes do aviso de estado
+    r = de.check_agenda(_cfg(tmp_path, agenda_tarefas=True), tmp_path)
+    assert r["status"] == "error" and r["detail"].startswith("agenda_tarefas must be a list") and "got bool" in r["detail"]
+    assert "config.json" in r["fix"]
+    # uma entrada recusada, as outras em dia
+    (tmp_path / "agenda.json").write_text(json.dumps({"alertas": {"execucoes": 3}}))
+    errada = {"nome": "baixar", "cron": "*/30 * * * *", "acao": "baixar_nuven"}
+    r = de.check_agenda(_cfg(tmp_path, agenda_tarefas=[alertas, errada]), tmp_path)
+    assert r["status"] == "error" and r["detail"].startswith("agenda_tarefas: task 'baixar': unknown action 'baixar_nuven'")
+    # erro de config e tarefa falhando: os dois aparecem
+    (tmp_path / "agenda.json").write_text(json.dumps({"alertas": {"falhas_seguidas": 2, "ultimo_erro": "OSError: x"}}))
+    r = de.check_agenda(_cfg(tmp_path, agenda_tarefas=[alertas, {**alertas, "nome": "b", "ligada": "false"}]), tmp_path)
+    assert r["status"] == "error"
+    assert "ligada must be true or false" in r["detail"] and "alertas failing: OSError" in r["detail"]
+    assert "config.json" in r["fix"] and "schedule_list" in r["fix"]
+    # lista certa: nada muda
+    (tmp_path / "agenda.json").write_text(json.dumps({"alertas": {"execucoes": 3}}))
+    assert de.check_agenda(_cfg(tmp_path, agenda_tarefas=[alertas]), tmp_path)["status"] == "ok"
+    assert de.check_agenda(_cfg(tmp_path, agenda_tarefas=True, agenda_enabled=False), tmp_path)["status"] == "skip"

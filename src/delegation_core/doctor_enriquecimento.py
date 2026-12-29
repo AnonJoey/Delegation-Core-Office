@@ -89,30 +89,44 @@ def check_ocr() -> dict:
 
 
 def check_agenda(cfg, config_dir: Path | None = None) -> dict:
+    from . import vigia
     from .config import CONFIG_DIR
 
     if not getattr(cfg, "agenda_enabled", True):
         return {"check": "scheduler", "status": "skip", "detail": "agenda_enabled=false"}
+    # O doctor roda fora do daemon: confere a lista da config ele mesmo, com a funcao que o Vigia
+    # usa (so os nomes das acoes interessam, as funcoes nao sao chamadas). Os erros da lista so
+    # apareciam em `schedule_list` e num aviso na partida do daemon; se a entrada recusada fosse
+    # a `alertas`, nenhum alerta era avaliado e nada dizia.
+    tarefas, erros_de_config = vigia.tarefas_em_vigor(cfg, vigia.Vigia.acoes(None))
+    problemas = [(e if e.startswith("agenda_tarefas") else f"agenda_tarefas: {e}")[:220] for e in erros_de_config[:3]]
+    if len(erros_de_config) > 3:
+        problemas.append(f"{len(erros_de_config) - 3} more agenda_tarefas error(s)")
+    consertos = ["correct agenda_tarefas in config.json and restart the daemon"] if erros_de_config else []
     arq = Path(config_dir or CONFIG_DIR) / "agenda.json"
+    estado, aviso = {}, None
     if not arq.is_file():
-        return {"check": "scheduler", "status": "warn",
-                "detail": "no scheduler state yet: the daemon has not run with the scheduler",
-                "fix": "restart the daemon (delegation-core service install)"}
-    try:
-        estado = json.loads(arq.read_text(encoding="utf-8"))
-    except ValueError as e:
-        return {"check": "scheduler", "status": "warn", "detail": f"agenda.json unreadable: {e}",
-                "fix": f"delete {arq}; the daemon rebuilds it"}
+        aviso = {"check": "scheduler", "status": "warn",
+                 "detail": "no scheduler state yet: the daemon has not run with the scheduler",
+                 "fix": "restart the daemon (delegation-core service install)"}
+    else:
+        try:
+            estado = json.loads(arq.read_text(encoding="utf-8"))
+        except ValueError as e:
+            aviso = {"check": "scheduler", "status": "warn", "detail": f"agenda.json unreadable: {e}",
+                     "fix": f"delete {arq}; the daemon rebuilds it"}
     # So as tarefas que a agenda ainda roda: a desligada ou tirada da lista fica no arquivo com a
     # falha antiga, que nunca mais zera, e o `schedule_list` que o fix manda olhar nem a mostra.
-    from .vigia import nomes_em_vigor
-    em_vigor = nomes_em_vigor(cfg)
+    em_vigor = {t.nome for t in tarefas if t.ligada}
     falhando = {n: e.get("ultimo_erro", "") for n, e in estado.items()
                 if n in em_vigor and int(e.get("falhas_seguidas", 0)) >= 2}
     if falhando:
-        return {"check": "scheduler", "status": "error",
-                "detail": "; ".join(f"{n} failing: {erro[:80]}" for n, erro in falhando.items()),
-                "fix": "schedule_list shows the error; logs(source='server', grep='agenda') shows context"}
+        problemas += [f"{n} failing: {erro[:80]}" for n, erro in falhando.items()]
+        consertos.append("schedule_list shows the error; logs(source='server', grep='agenda') shows context")
+    if problemas:
+        return {"check": "scheduler", "status": "error", "detail": "; ".join(problemas), "fix": "; ".join(consertos)}
+    if aviso:
+        return aviso
     rodaram = sum(1 for e in estado.values() if e.get("execucoes"))
     return {"check": "scheduler", "status": "ok", "detail": f"{len(estado)} task(s), {rodaram} have run, none failing"}
 
