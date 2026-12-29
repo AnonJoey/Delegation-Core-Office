@@ -180,20 +180,24 @@ def existing_targets(content: str) -> set:
     return {m.strip() for m in _WIKILINK_RE.findall(content)}
 
 
+_RELATED_LIST_RE = re.compile(r"(?:[ \t]*[-*+][ \t][^\n]*(?:\n|\Z)|[ \t]*\n)*")
+
+
 def add_related_links(content: str, new_links: list) -> str:
-    """Append new_links into the `## Related` section, creating it if absent.
-    Never removes or reorders existing wikilinks."""
+    """Append new_links at the end of the list under `## Related`, creating the section if absent.
+    Never removes or reorders existing wikilinks; text after the list stays after it."""
     if not new_links:
         return content
     block = "\n".join(new_links)
     match = re.search(r"\n##+\s*Related\s*\n", content)
     if match:
-        insert_pos = match.end()
-        next_section = re.search(r"\n##+\s+", content[insert_pos:])
-        if next_section:
-            cut = insert_pos + next_section.start()
-            return content[:cut].rstrip() + "\n" + block + "\n" + content[cut:]
-        return content.rstrip() + "\n" + block + "\n"
+        # The block is the heading plus the list and blank lines right below it (the rule of
+        # busca_hibrida._RELATED): the new link goes at the end of that list. Until 29/12/2026 it went
+        # before the next heading or to the end of the file, after text appended by vault_update_note.
+        end = _RELATED_LIST_RE.match(content, match.end()).end()
+        cut = len(content[:end].rstrip())
+        rest = content[cut:]
+        return content[:cut] + "\n" + block + (rest if rest.strip() else "\n")
     return content.rstrip() + "\n\n## Related\n" + block + "\n"
 
 
