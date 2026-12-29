@@ -491,6 +491,18 @@ def update(check_only: bool = False, restart: bool = True,
             return resultado
 
         passos.extend(_finish_in_new_code(raiz))
+        sem_registro = next((p for p in passos
+                             if p.get("step") == "register_service" and not p.get("ok")), None)
+        if sem_registro is not None:
+            # O codigo novo esta instalado, mas o daemon nao ficou registrado
+            # para subir no login: o resultado nao pode sair "ok".
+            resultado["status"] = "service_not_registered"
+            resultado["detail"] = (
+                "The new code is installed, but the service manager did not register "
+                f"the daemon to start at login ({sem_registro.get('status')}): "
+                f"{sem_registro.get('detail') or 'no detail'}\n"
+                "Run `delegation-core service install` and read its answer."
+            )
     finally:
         # Whatever happened above, the machine does not get left without a
         # daemon it had before this command ran.
@@ -512,6 +524,16 @@ def update(check_only: bool = False, restart: bool = True,
     return resultado
 
 
+#: Respostas de `service.install()` com que o passo `register_service` sai feito.
+#: "unsupported" entra: num sistema sem integracao nao ha o que registrar, e o
+#: proprio resultado ja diz para rodar o daemon a mao. Com
+#: "written_but_not_started" (o systemctl ou o launchctl devolveu erro) e
+#: "failed" (nem a tarefa agendada nem a pasta Startup do Windows) o daemon nao
+#: sobe no login, e qualquer resposta que esta lista nao conheca conta como
+#: falha. Ate 29/12/2026 o passo saia `ok: True` com todas elas.
+SERVICO_REGISTRADO = ("installed", "unsupported")
+
+
 def finish_update(root: Path) -> list[dict]:
     """The steps of `update` that come after `pip install`.
 
@@ -525,7 +547,9 @@ def finish_update(root: Path) -> list[dict]:
     passos.append({"step": "register_hooks", "ok": ganchos["status"] != "error", **ganchos})
     codex_hooks = register_codex_session_hook()
     passos.append({"step": "register_codex_hooks", "ok": codex_hooks["status"] != "error", **codex_hooks})
-    passos.append({"step": "register_service", "ok": True, **service.install()})
+    registro = service.install()
+    passos.append({"step": "register_service",
+                   "ok": registro.get("status") in SERVICO_REGISTRADO, **registro})
     if not is_editable():
         # Roda no codigo novo (processo filho): `__file__` aqui e o pacote recem instalado.
         velhos = arquivos_so_no_instalado(root)
