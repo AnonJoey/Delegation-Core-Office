@@ -489,6 +489,12 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     snippet_chars caps snippet length (0 = default); lower it when you only need
     titles and paths, since in agent mode every snippet is spent from your context.
     """
+    # Abaixo de 1 vira 1, como em vault_list_notes e vault_find_notes. Ate 29/12/2026 limit=0 e limit=-1
+    # respondiam "No results" com notas que casavam, e com since/until o corte `[:limit]` devolvia todas
+    # menos a ultima (limit=-1) ou nenhuma (limit=0).
+    limit = max(1, int(limit))
+    # Negativo e o padrao, como em vault_find_similar: cortava o trecho ate ficar vazio.
+    snippet_chars = max(0, int(snippet_chars))
     scope = (scope or _default_scope()).strip().lower()
     if scope not in ESCOPOS_DE_BUSCA:
         return json.dumps(erros.entrada_invalida(
