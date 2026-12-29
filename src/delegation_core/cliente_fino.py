@@ -51,7 +51,7 @@ def _destino() -> tuple[int, str] | None:
     if os.environ.get(DESLIGAR):
         return None
     try:
-        with open(os.path.join(_pasta_config(), "config.json"), encoding="utf-8") as f:
+        with open(os.path.join(_pasta_config(), "config.json"), encoding="utf-8-sig") as f:
             dados = json.load(f)
     except (OSError, ValueError):
         return None

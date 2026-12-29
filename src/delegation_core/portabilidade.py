@@ -81,7 +81,7 @@ def exportar(destino: Path, com_vault: bool = False) -> dict:
     tiradas: list[str] = []
     cfg_dados = {}
     if config.CONFIG_FILE.is_file():
-        cfg_dados = json.loads(config.CONFIG_FILE.read_text(encoding="utf-8"))
+        cfg_dados = json.loads(config.CONFIG_FILE.read_text(encoding="utf-8-sig"))
         limpo, tiradas = limpar_config(cfg_dados)
         arquivos["config.json"] = json.dumps(limpo, indent=2).encode("utf-8")
     for rel in ESTADOS:
@@ -166,7 +166,7 @@ def importar(origem: Path, mapa: list[tuple[str, str]] | None = None, aplicar: b
         if nome == "config.json":
             novo = _trocar(json.loads(b), mapa)
             if config.CONFIG_FILE.is_file():
-                atual = json.loads(config.CONFIG_FILE.read_text(encoding="utf-8"))
+                atual = json.loads(config.CONFIG_FILE.read_text(encoding="utf-8-sig"))
                 for k in ("server_token", "client_tokens"):
                     if atual.get(k):
                         novo[k] = atual[k]  # o segredo desta maquina fica

@@ -27,7 +27,7 @@ def ler_politicas(caminho_config) -> dict:
         return {}
     if _CACHE.get("m") != m:
         try:
-            _CACHE["p"] = dict(json.loads(p.read_text(encoding="utf-8")).get("tool_policies") or {})
+            _CACHE["p"] = dict(json.loads(p.read_text(encoding="utf-8-sig")).get("tool_policies") or {})
         except (OSError, ValueError, TypeError):
             _CACHE["p"] = {}
         _CACHE["m"] = m

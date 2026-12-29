@@ -16,7 +16,7 @@ CONFIG_PATH = Path.home() / ".delegation_core" / "config.json"
 
 def _config() -> dict:
     try:
-        d = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        d = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}

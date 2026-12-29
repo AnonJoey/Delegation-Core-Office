@@ -165,7 +165,7 @@ def check_config_keys(config_file: Path | None = None) -> dict:
     if not caminho.exists():
         return {"check": "config_keys", "status": "ok", "detail": "sem config.json (valores padrao)"}
     try:
-        dados = json.loads(caminho.read_text(encoding="utf-8"))
+        dados = json.loads(caminho.read_text(encoding="utf-8-sig"))
         if not isinstance(dados, dict):
             raise ValueError("a raiz nao e um objeto")
     except (OSError, ValueError) as e:

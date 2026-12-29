@@ -113,7 +113,7 @@ def guardar_revisao_anterior(arquivo: Path, novo_texto: str) -> Path | None:
     reverte o que ela grava.
     """
     try:
-        atual = arquivo.read_text(encoding="utf-8")
+        atual = arquivo.read_text(encoding="utf-8-sig")
     except OSError:
         return None
     if atual == novo_texto:
@@ -858,7 +858,7 @@ class Config:
                     CONFIG_FILE.chmod(0o600)
                 except OSError:
                     pass
-                data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+                data = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
                 known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
                 cfg = cls(**known)
                 if "search_threshold" not in data:

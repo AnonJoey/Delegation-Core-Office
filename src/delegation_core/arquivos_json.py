@@ -27,7 +27,7 @@ _ESPERA_MAX_S = 0.25
 def ler_json(caminho: Path, tipo: type = dict):
     """O conteudo, se for do `tipo` pedido; senao um `tipo()` vazio. Nunca levanta."""
     try:
-        dados = json.loads(Path(caminho).read_text(encoding="utf-8"))
+        dados = json.loads(Path(caminho).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return tipo()
     return dados if isinstance(dados, tipo) else tipo()

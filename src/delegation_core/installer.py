@@ -653,7 +653,7 @@ def configured_vault_path() -> str:
     still is, and to refuse the uninstall if it sits somewhere unsafe.
     """
     try:
-        dados = json.loads((CONFIG_DIR / "config.json").read_text(encoding="utf-8"))
+        dados = json.loads((CONFIG_DIR / "config.json").read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         return ""
     valor = dados.get("vault_path", "")
@@ -706,7 +706,7 @@ def config_is_unreadable() -> bool:
     if not p.exists():
         return False
     try:
-        json.loads(p.read_text(encoding="utf-8"))
+        json.loads(p.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         return True
     return False
