@@ -36,7 +36,8 @@ from .config import resolve_folder
 from .sidecar import is_sidecar, load as load_sidecar, resolve_folder_hint, sidecar_for
 from .splitter import inject_sibling_links, should_split
 from .synthesizer import synthesize
-from .vault import safe_filename, unique_note_path, yaml_quote_scalar, yaml_unquote_scalar
+from .notes import criar_nota
+from .vault import safe_filename, yaml_quote_scalar, yaml_unquote_scalar
 
 from .config import lang_instruction as _frase_de_idioma, with_lang as _com_idioma
 
@@ -354,10 +355,10 @@ async def run(engine, vault_manager) -> dict:
                 safe = safe_filename(f.stem)
                 caminho = cfg.vault / folder / f"{today_str}-{safe}.md"
                 caminho.parent.mkdir(parents=True, exist_ok=True)
-                caminho = unique_note_path(caminho)
                 corpo = ensure_aliases(
                     raw_text, [clean_display(f"{today_str}-{safe}"), f.stem])
-                caminho.write_text(corpo, encoding="utf-8")
+                # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
+                caminho = criar_nota(caminho, corpo)
                 rel_toco = caminho.relative_to(cfg.vault).as_posix()
                 vault_manager.index_note(
                     corpo, {"title": f.stem, "path": rel_toco, "folder": folder})
@@ -438,8 +439,7 @@ async def run(engine, vault_manager) -> dict:
                 final = ensure_aliases(final, [clean_display(f"{today_str}-{safe}"), f.stem])
                 dest = cfg.vault / folder / f"{today_str}-{safe}.md"
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest = unique_note_path(dest)
-                dest.write_text(final, encoding="utf-8")
+                dest = criar_nota(dest, final)
                 rel = dest.relative_to(cfg.vault).as_posix()
                 vault_manager.index_note(final, {"title": f.stem, "path": rel, "folder": folder})
                 results["classified"].append(f"{f.name} → {rel}")
@@ -533,8 +533,7 @@ async def _process_sections(
                 final = ensure_aliases(final, [clean_display(f"{today_str}-{safe}"), label])
                 dest  = cfg.vault / folder / f"{today_str}-{safe}.md"
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest = unique_note_path(dest)
-                dest.write_text(final, encoding="utf-8")
+                dest = criar_nota(dest, final)
                 rel = dest.relative_to(cfg.vault).as_posix()
                 vault_manager.index_note(final, {"title": title, "path": rel, "folder": folder})
                 results["classified"].append(f"{src.name}[{title}] → {rel}")

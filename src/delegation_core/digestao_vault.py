@@ -342,16 +342,16 @@ def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
     2026-06-18...`. Segredo coberto, indexado e carimbado como no create_note.
     """
     from datetime import datetime
-    from .notes import compose_note, safe_filename, unique_note_path
+    from .notes import compose_note, criar_nota, safe_filename
     from .notewriter import _proteger
 
     cfg = vault.cfg
     dia = data or datetime.now().strftime("%Y-%m-%d")
     pasta = _sessoes(cfg)
-    dest = unique_note_path(pasta / f"{dia}-{safe_filename(titulo)}.md")
     texto, _ = _proteger(cfg, compose_note(titulo, corpo, dia))
     try:
-        dest.write_text(texto, encoding="utf-8")
+        # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
+        dest = criar_nota(pasta / f"{dia}-{safe_filename(titulo)}.md", texto)
     except OSError as e:
         return {"error": f"Write failed: {e}"}
     rel = dest.relative_to(cfg.vault).as_posix()

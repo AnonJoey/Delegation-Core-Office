@@ -295,6 +295,46 @@ def unique_note_path(dest: Path) -> Path:
         n += 1
 
 
+#: Teto de sufixos que `criar_nota` tenta. So existe para a funcao terminar se o sistema de arquivos
+#: responder "ja existe" para todo nome; um dia com dez mil notas do mesmo titulo nao e caso real.
+_MAX_SUFIXO_DE_NOTA = 10_000
+
+
+def criar_nota(dest: Path, texto: str) -> Path:
+    """Cria a nota em `dest`, ou em `dest` com -2, -3, ... se o nome ja tem dono, e devolve o caminho criado.
+
+    O nome e tomado pela propria criacao (`open(..., "x")`), e nao por um `exists()` perguntado antes
+    da escrita, como com `unique_note_path` seguido de `write_text`. Entre a pergunta e a escrita cabia
+    outro escritor: medido em 29/12/2026 com a janela alargada em 50 ms, duas criacoes do mesmo titulo
+    no mesmo dia respondiam ok com o mesmo caminho e sobrava um arquivo so. A trava das ferramentas MCP
+    nao cobre o painel, a agenda, o hook de sessao nem outro processo.
+
+    O modo "x" falha com FileExistsError se o arquivo existe, em qualquer plataforma (documentacao do
+    Python, funcao embutida `open`: "open for exclusive creation, failing if the file already exists").
+    Codificacao e fim de linha sao os de `Path.write_text(texto, encoding="utf-8")`, que era a escrita
+    de antes. Se a escrita falha, o arquivo pela metade sai: o nome foi criado por esta chamada.
+    """
+    dest = Path(dest)
+    stem, suffix = dest.stem, dest.suffix
+    for n in range(1, _MAX_SUFIXO_DE_NOTA + 1):
+        candidato = dest if n == 1 else dest.with_name(f"{stem}-{n}{suffix}")
+        try:
+            fh = open(candidato, "x", encoding="utf-8")
+        except FileExistsError:
+            continue
+        try:
+            with fh:
+                fh.write(texto)
+        except BaseException:
+            try:
+                candidato.unlink()
+            except OSError:
+                pass
+            raise
+        return candidato
+    raise FileExistsError(f"no free name for {dest.name} up to -{_MAX_SUFIXO_DE_NOTA}")
+
+
 #: Caracteres que um escalar YAML entre aspas duplas NAO aceita literais e que
 #: por isso saem como `\xNN`. Medido varrendo os 256 primeiros codepoints: 64
 #: deles quebram ou deformam o bloco, e sao exatamente estes mais o `\x85`.

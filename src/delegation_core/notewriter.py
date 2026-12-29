@@ -25,9 +25,9 @@ from .vault import (
     resolve_in_vault,
     resolve_vault_folder,
     safe_filename,
-    unique_note_path,
     yaml_quote_scalar,
 )
+from .notes import criar_nota
 
 logger = logging.getLogger("notewriter")
 
@@ -142,7 +142,7 @@ def create_note(vault, folder: str, title: str, content: str,
     frontmatter que o chamador manda no `content` com `tags` proprio vence, pela
     mesma regra de mesclagem das outras chaves.
 
-    Filename is `{date}-{safe title}.md`, disambiguated by unique_note_path so a
+    Filename is `{date}-{safe title}.md`, disambiguated by criar_nota (-2, -3, ...) so a
     second note with the same title on the same day cannot overwrite the first —
     that collision used to destroy both the file and its index row.
     """
@@ -166,14 +166,15 @@ def create_note(vault, folder: str, title: str, content: str,
         extras = tuple(extras) + (("tags", "[" + ", ".join(yaml_quote_scalar(e) for e in limpas) + "]"),)
     dest = cfg.vault / folder / f"{today}-{safe_filename(title)}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest = unique_note_path(dest)
     # compose_note rather than concatenation: callers routinely include their own
     # frontmatter block, which stacked a second one under the generated block and
     # silently turned every key they wrote into body text.
     full = sem_nul(compose_note(title, content, today, ai_generated=ai_generated, extras=extras))
     full, cobertos = _proteger(cfg, full)
     try:
-        dest.write_text(full, encoding="utf-8")
+        # criar_nota toma o nome na propria criacao: com unique_note_path e write_text, duas criacoes do
+        # mesmo titulo no mesmo dia recebiam o mesmo caminho e uma sumia (ver notes.criar_nota).
+        dest = criar_nota(dest, full)
     except OSError as e:
         return {"error": f"Write failed: {e}"}
 

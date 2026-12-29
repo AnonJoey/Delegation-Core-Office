@@ -26,7 +26,8 @@ def export(vault, title: str, summary: str, key_decisions: str = "") -> dict:
     from .config import resolve_folder
     folder = resolve_folder("sessions", cfg.vault_folders) or cfg.vault_folders[0]
 
-    from .vault import compose_note, safe_filename, unique_note_path
+    from .notes import criar_nota
+    from .vault import compose_note, safe_filename
     from . import raiz_vault
     # A pasta Sessions pode nascer aqui; a raiz do vault nao (raiz_vault.py).
     if not raiz_vault.presente(cfg.vault):
@@ -35,7 +36,6 @@ def export(vault, title: str, summary: str, key_decisions: str = "") -> dict:
     date_str = datetime.now().strftime("%Y-%m-%d")
     dest = cfg.vault / folder / f"{date_str}-{safe}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest = unique_note_path(dest)
 
     decisions_list = separar(key_decisions)
 
@@ -72,7 +72,8 @@ def export(vault, title: str, summary: str, key_decisions: str = "") -> dict:
     full = compose_note(title, "---\ntype: session\n---\n\n" + "\n".join(lines), date_str)
     from .notewriter import _proteger
     full, cobertos = _proteger(cfg, full)
-    dest.write_text(full, encoding="utf-8")
+    # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
+    dest = criar_nota(dest, full)
     rel = dest.relative_to(cfg.vault).as_posix()
     # Carimba so em sucesso: ver a nota em notewriter.create_note. Sem isto, o
     # digest de sessao que acabou de ser escrito e reembutido inteiro no
