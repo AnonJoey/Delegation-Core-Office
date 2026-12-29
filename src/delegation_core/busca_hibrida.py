@@ -70,7 +70,10 @@ logger = logging.getLogger("busca_hibrida")
 
 _FM = re.compile(r"^---\n.*?\n---\n?", re.S)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
-_RELATED = re.compile(r"\n## Related\n(?:.*\n?)*?(?=\n## |\Z)")
+# So o titulo e as linhas de lista e em branco logo abaixo dele. Ate 29/12/2026 ia ate o proximo `## ` ou o
+# fim do arquivo, e o texto anexado depois do bloco (vault_update_note) saia do indice lexico e do texto do
+# reordenador junto com os links. `linker.add_related_links` acha o fim do bloco pela mesma regra.
+_RELATED = re.compile(r"\n## Related\n(?:[ \t]*[-*+][ \t][^\n]*(?:\n|\Z)|[ \t]*\n)*")
 
 #: Nao reescanear o disco a cada busca: 10 mil stats custam ~0,1 s.
 INTERVALO_SINCRONIA = 30.0
