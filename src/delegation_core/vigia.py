@@ -53,9 +53,11 @@ TAREFAS_PADRAO = [
     # em hora com lote pequeno e prazo, e sai logo quando nao ha pendente. Fora do expediente desde
     # 28/12/2026 (das 19h as 7h, hora local): cada rodada pode deixar o modelo local, uns 10 GB,
     # ocupado ate 15 min, e numa instalacao medida ela rodava de hora em hora no horario de trabalho.
-    # Sao 13 rodadas por dia, contra 24.
+    # Sao 13 rodadas por dia, contra 24. `so_na_janela`: a maquina que dormiu a noite e acorda
+    # as 09:00 nao roda a rodada perdida, espera as 19:27 (sem isso a regra do atraso a disparava
+    # no primeiro ciclo do dia, dentro do expediente que o cron evita).
     {"nome": "digestao-continua", "cron": "27 0-7,19-23 * * *", "acao": "digestao",
-     "argumentos": {"maximo": 6, "prazo_s": 900, "em_segundo_plano": True}},
+     "argumentos": {"maximo": 6, "prazo_s": 900, "em_segundo_plano": True}, "so_na_janela": True},
     {"nome": "fatos-noturno", "cron": "47 4 * * *", "acao": "fatos", "argumentos": {"maximo": 40}},
     {"nome": "baixar-notas-da-nuvem", "cron": "*/30 * * * *", "acao": "baixar_nuvem",
      "argumentos": {"maximo": 200}},

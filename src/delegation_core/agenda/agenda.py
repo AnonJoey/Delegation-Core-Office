@@ -20,6 +20,17 @@ nucleo disso.
 - **Atraso nao vira rajada.** Se o daemon ficou fora durante varios horarios, a
   tarefa roda uma vez so e a ancora pula para agora. Doze reindex seguidos
   depois de uma noite desligado nao servem a ninguem.
+- **Tarefa `so_na_janela` nao recupera fora de hora.** A regra acima roda a tarefa
+  atrasada assim que o daemon volta, a qualquer hora: e o que uma maquina que dorme
+  de noite precisa para o reindex acontecer. Para a tarefa cujo cron escolhe as horas
+  de proposito (a digestao continua, fora do expediente), a mesma regra a disparava
+  as 09:00, quando a maquina acordava. Com `so_na_janela`, a execucao atrasada so
+  acontece se a hora atual ainda esta entre as do cron; senao a ancora pula para
+  agora e a tarefa espera o proximo horario dela.
+- **Relogio que recuou nao cala a agenda.** Ancora no futuro (fuso trocado num
+  notebook, acerto manual) deixava toda tarefa parada ate o relogio alcancar a
+  ancora: 4 horas sem nenhuma, nem a dos alertas, numa troca de 4 horas. A ancora
+  adiantada volta para agora.
 - **Falha conta.** `falhas_seguidas` volta a zero no primeiro sucesso; e o que
   o alerta de falha le.
 
@@ -38,10 +49,17 @@ import time
 import traceback
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .cron import Cron, CronInvalido
+
+#: O laco do daemon olha a agenda a cada 30 s e uma tarefa sincrona pode segurar a
+#: seguinte por alguns minutos: ate aqui a execucao conta como na hora, nao como atrasada.
+ATRASO_TOLERADO = timedelta(minutes=5)
+#: Recuo de relogio menor que isto e acerto de NTP: mexer na ancora ai fazia a
+#: tarefa que acabou de rodar ficar devida de novo no mesmo minuto.
+RECUO_TOLERADO = timedelta(minutes=5)
 
 
 @dataclass
@@ -51,6 +69,8 @@ class Tarefa:
     acao: str
     argumentos: dict = field(default_factory=dict)
     ligada: bool = True
+    #: Atrasada, so roda se a hora atual ainda esta entre as do cron (ver "Regras").
+    so_na_janela: bool = False
 
     def expressao(self) -> Cron:
         return Cron.ler(self.cron)
@@ -65,6 +85,10 @@ def tarefas_de_config(lista: list[dict]) -> tuple[list[Tarefa], list[str]]:
             t = Tarefa(nome=str(d["nome"]), cron=str(d["cron"]), acao=str(d["acao"]),
                        argumentos=dict(d.get("argumentos") or {}), ligada=bool(d.get("ligada", True)))
             t.expressao()
+            janela = d.get("so_na_janela", False)
+            if not isinstance(janela, bool):
+                raise ValueError(f"so_na_janela must be true or false, got {janela!r}")
+            t.so_na_janela = janela
         except (KeyError, TypeError, ValueError, CronInvalido) as e:
             erros.append(f"tarefa {i}: {e}")
             continue
@@ -129,15 +153,27 @@ class Agenda:
                 if e.get("rodando"):
                     continue
                 ancora = datetime.fromisoformat(e["ancora"])
+                if ancora - agora > RECUO_TOLERADO:
+                    e["ancora"] = agora.isoformat(timespec="seconds")
+                    mudou = True
+                    continue
                 try:
-                    devida = t.expressao().proxima(ancora) <= agora
+                    expressao = t.expressao()
+                    prevista = expressao.proxima(ancora)
                 except CronInvalido:
                     # A tarefa cujo cron nao da para calcular fica de fora sozinha.
                     # A excecao saindo deste laco parava TODAS as tarefas; o erro
                     # dela aparece em `proximas`.
                     continue
-                if devida:
-                    saida.append(t)
+                if prevista > agora:
+                    continue
+                if t.so_na_janela and agora - prevista > ATRASO_TOLERADO and not expressao.hora_casa(agora):
+                    e["ancora"] = agora.isoformat(timespec="seconds")
+                    e["pulada"] = {"prevista": prevista.isoformat(timespec="minutes"),
+                                   "em": agora.isoformat(timespec="seconds")}
+                    mudou = True
+                    continue
+                saida.append(t)
             if mudou:
                 self._gravar()
         return saida
