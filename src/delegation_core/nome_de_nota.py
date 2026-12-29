@@ -24,6 +24,10 @@ def resolver_unica(vault, nota: str) -> tuple[Path | None, dict | None]:
     """
     from . import erros
     from .notes import resolve_in_vault
+    if not nota.strip().removesuffix(".md").strip():
+        # "" esta contido em todo nome: sem esta recusa o pedido vazio (ou so ".md", ou so espacos)
+        # casava todas as notas, e num vault de uma nota so resolvia para ela, tambem para escrever.
+        return None, erros.entrada_invalida("note name is empty; pass the vault-relative path or the file name")
     raiz = Path(vault.cfg.vault)
     caminho = nota if nota.endswith(".md") else (nota + ".md" if "/" in nota else "")
     if caminho:
