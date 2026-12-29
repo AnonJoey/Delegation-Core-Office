@@ -530,10 +530,9 @@ def cmd_service(args):
 
     for key, value in result.items():
         console.print(f"[bold]{key}[/bold]: {value}")
-    # main() descarta o valor de retorno dos comandos, entao um `return 1` aqui
-    # nunca virava codigo de saida. As instrucoes da migracao do indice encadeiam
-    # estes comandos: sair com 0 depois de falhar faria o passo seguinte rodar
-    # com o daemon ainda no ar.
+    # As instrucoes da migracao do indice encadeiam estes comandos: sair com 0
+    # depois de falhar faria o passo seguinte rodar com o daemon ainda no ar.
+    # O sys.exit e de quando o main() descartava o retorno dos comandos.
     if result.get("status") in ("unsupported", "failed"):
         sys.exit(1)
     return 0
@@ -2678,6 +2677,9 @@ def main():
     elif args.command in extras:
         return extras[args.command](args) or 0
     elif args.command in dispatch:
-        dispatch[args.command](args)
+        # O retorno inteiro do comando e o codigo de saida do processo. bool e subclasse
+        # de int e nao e codigo (True viraria 1); dict e texto tambem nao.
+        retorno = dispatch[args.command](args)
+        return retorno if type(retorno) is int else 0
     else:
         parser.print_help()

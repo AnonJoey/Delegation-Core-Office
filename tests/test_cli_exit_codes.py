@@ -99,3 +99,52 @@ def test_note_list_empty_folder_is_not_an_error(cli_env, capsys):
     FakeVaultManager.notes = []
     assert cmd_note_list(argparse.Namespace(folder="decisions", limit=20)) is None
     assert "No notes" in capsys.readouterr().out
+
+
+# ── o retorno inteiro do comando e o codigo de saida do processo (29/12/2026) ──
+# `main()` descartava o retorno dos comandos do `dispatch`: `update` recusado, `post-install`
+# sem fonte e os outros que fazem `return 1` saiam com 0.
+
+def _codigo_de_saida(monkeypatch, *argv) -> int:
+    """O codigo com que o executavel sairia: o wrapper faz `sys.exit(entrada_rapida.main())`."""
+    import sys
+
+    from delegation_core import entrada_rapida
+    monkeypatch.setattr(sys, "argv", ["delegation-core", *argv])
+    try:
+        retorno = entrada_rapida.main()
+    except SystemExit as e:
+        retorno = e.code
+    return 0 if retorno is None else retorno
+
+
+@pytest.mark.parametrize("resultado, esperado", [
+    ({"status": "refused_dirty_checkout", "steps": [], "detail": "1 uncommitted change(s)"}, 1),
+    ({"status": "refused_no_upstream", "steps": [], "detail": "detached HEAD"}, 1),
+    ({"status": "cannot_locate_source", "steps": [], "detail": "no source"}, 1),
+    ({"status": "failed", "steps": [{"step": "pip_install", "ok": False}], "detail": "pip install failed"}, 1),
+    ({"status": "ok", "steps": [], "version_before": "0"}, 0),
+])
+def test_update_recusado_ou_falho_nao_sai_com_zero(monkeypatch, resultado, esperado):
+    from delegation_core import installer
+    monkeypatch.setattr(installer, "update", lambda **k: resultado)
+    assert _codigo_de_saida(monkeypatch, "update", "--channel", "branch") == esperado
+
+
+def test_post_install_sem_fonte_nao_sai_com_zero(monkeypatch):
+    """O install.py avisa quando este passo sai diferente de 0; com 0 o aviso nunca saia."""
+    from delegation_core import installer
+    monkeypatch.setattr(installer, "source_root", lambda: None)
+    monkeypatch.setattr(installer, "post_install", lambda raiz: pytest.fail("rodou sem fonte"))
+    assert _codigo_de_saida(monkeypatch, "post-install") == 1
+
+
+@pytest.mark.parametrize("retorno, esperado", [
+    (None, 0), (0, 0), (1, 1), (3, 3),
+    (True, 0), (False, 0),                      # bool e subclasse de int: True nao e codigo 1
+    ({"status": "failed"}, 0), ("texto", 0), ([1], 0),
+])
+def test_so_o_retorno_inteiro_vira_codigo_de_saida(monkeypatch, retorno, esperado):
+    from delegation_core import cli
+    monkeypatch.setattr(cli, "cmd_status", lambda args: retorno)
+    assert _codigo_de_saida(monkeypatch, "status") == esperado
