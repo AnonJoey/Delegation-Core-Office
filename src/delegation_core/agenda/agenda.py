@@ -221,9 +221,16 @@ class Agenda:
 
     def executar(self, tarefa: Tarefa, executor: Callable[[dict], object],
                  agora: datetime | None = None) -> dict:
-        """Roda uma vez, registra resultado e duracao, e move a ancora para agora."""
+        """Roda uma vez, registra resultado e duracao, e move a ancora para agora.
+
+        A tarefa que ja esta rodando neste processo nao roda de novo: volta
+        `{"skipped": "running"}` sem tocar no estado. So `devidas` olhava a marca, e um pedido
+        manual junto com o laco rodava a mesma tarefa duas vezes ao mesmo tempo (29/12/2026).
+        """
         agora = agora or datetime.now()
         with self._trava:
+            if self._estado.get(tarefa.nome, {}).get("rodando"):
+                return {"skipped": "running", "task": tarefa.nome}
             e = self._estado.setdefault(tarefa.nome, {})
             antes = {k: e[k] for k in ("rodando", "ancora") if k in e}
             e["rodando"] = True
