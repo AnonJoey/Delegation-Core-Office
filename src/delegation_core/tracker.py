@@ -10,6 +10,7 @@ import json
 import logging
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from .arquivos_json import substituir
@@ -119,15 +120,17 @@ class ProcessTracker:
 
     # ── public API ────────────────────────────────────────────────────────────
 
+    @contextmanager
     def _travado(self):
         """Trava de thread E de processo: daemon, painel e CLI gravam o mesmo
-        arquivo, e o claim so e atomico se ninguem ler no meio."""
-        from contextlib import ExitStack
+        arquivo, e o claim so e atomico se ninguem ler no meio.
+
+        As duas num `with` so: se a de arquivo falha (o `.lock` nao abre, ou o
+        prazo acaba), a de thread e solta. Numa pilha devolvida sem fechar ela
+        ficava presa e a escrita seguinte pendurava (medido em 29/12/2026)."""
         from .locking import arquivo_travado
-        pilha = ExitStack()
-        pilha.enter_context(self._lock)
-        pilha.enter_context(arquivo_travado(self.store_path))
-        return pilha
+        with self._lock, arquivo_travado(self.store_path):
+            yield
 
     def create(self, name: str, description: str = "", steps: list | None = None,
                parent: str = "", blocked_by: list | None = None) -> dict:
