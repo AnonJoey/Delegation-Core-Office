@@ -127,3 +127,25 @@ def test_import_com_vault_guarda_o_anterior_de_notas_de_mesmo_nome(instalacao, t
                          "vault/Fixes/README.md": "fixes editada depois do export"}
     assert (vault / "Decisions" / "README.md").read_text() == "decisoes v1"
 
+
+
+@pytest.mark.parametrize("cfg", [{"engine_mode": "agent"}, {"vault_path": ""}, {"vault_path": None}])
+def test_export_com_vault_sem_vault_path_nao_empacota_a_pasta_atual(cfg, tmp_path, monkeypatch, capsys):
+    """`vault_path` vazio ou ausente nao pode virar Path(""), que e a pasta de onde o comando rodou."""
+    solta = tmp_path / "pasta-qualquer"
+    (solta / "sub").mkdir(parents=True)
+    (solta / "nota.md").write_text("nao e do vault")
+    (solta / "sub" / "outra.md").write_text("tambem nao")
+    monkeypatch.chdir(solta)
+    config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    config.CONFIG_FILE.write_text(json.dumps(cfg))
+
+    codigo = portabilidade.cmd_export(SimpleNamespace(path=str(tmp_path / "p.zip"), with_vault=True))
+
+    with zipfile.ZipFile(tmp_path / "p.zip") as z:
+        nomes = z.namelist()
+        manifesto = json.loads(z.read("manifest.json"))
+    assert codigo == 0
+    assert [n for n in nomes if n.startswith("vault/")] == []
+    assert manifesto["source_vault"] == ""
+    assert "no vault note was packed" in capsys.readouterr().out

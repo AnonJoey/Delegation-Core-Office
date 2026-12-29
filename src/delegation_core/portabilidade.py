@@ -89,8 +89,14 @@ def exportar(destino: Path, com_vault: bool = False) -> dict:
         if p.is_file():
             arquivos[f"state/{rel}"] = p.read_bytes()
     vault_n = 0
-    vault = Path(cfg_dados.get("vault_path") or "")
-    if com_vault and vault.is_dir():
+    # `vault_path` vazio ou ausente nao vira Path(""): isso e a pasta de onde o
+    # comando rodou, e os .md dela iam para o pacote como se fossem o vault.
+    vault_txt = str(cfg_dados.get("vault_path") or "").strip()
+    vault = Path(vault_txt) if vault_txt else None
+    vault_fora = ""
+    if com_vault and vault is None:
+        vault_fora = "vault_path is not set in config.json"
+    if com_vault and vault is not None and vault.is_dir():
         for p in sorted(vault.rglob("*.md")):
             rel = p.relative_to(vault)
             if any(parte.startswith(".") for parte in rel.parts):
@@ -102,7 +108,7 @@ def exportar(destino: Path, com_vault: bool = False) -> dict:
         "version": __version__,
         "created": datetime.now().isoformat(timespec="seconds"),
         "source_config_dir": str(base),
-        "source_vault": str(vault) if vault else "",
+        "source_vault": vault_txt,
         "scrubbed_keys": tiradas,
         "files": {nome: _sha(b) for nome, b in arquivos.items()},
     }
@@ -113,6 +119,7 @@ def exportar(destino: Path, com_vault: bool = False) -> dict:
             z.writestr(nome, b)
     substituir(tmp, destino)
     return {"path": str(destino), "files": len(arquivos), "vault_notes": vault_n,
+            "vault_skipped": vault_fora,
             "scrubbed_keys": tiradas, "bytes": destino.stat().st_size}
 
 
@@ -249,6 +256,8 @@ def cmd_export(args) -> int:
     print(f"exported {r['files']} files ({r['bytes']} bytes) to {r['path']}")
     if r["scrubbed_keys"]:
         print(f"secrets left out: {', '.join(r['scrubbed_keys'])}")
+    if r["vault_skipped"]:
+        print(f"no vault note was packed: {r['vault_skipped']}")
     return 0
 
 
