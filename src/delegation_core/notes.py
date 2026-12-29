@@ -372,12 +372,13 @@ def gravar_nota(dest: Path, texto: str) -> None:
     de `open` em modo texto), o modo de permissao da nota (`mkstemp` cria o arquivo legivel e gravavel
     so pelo dono, segundo a documentacao do modulo `tempfile`, entao o modo da nota e copiado para o
     temporario antes da troca) e o destino de um atalho simbolico (a troca cai no arquivo apontado).
-    Quatro casos seguem pela escrita direta, porque a troca mudaria o comportamento ou nao tem como ser
-    feita: nota que ainda nao existe (nao ha texto de antes a perder; nasce com "x" e sai se a escrita
-    falha), nota com mais de um nome no disco (hard link: a troca separaria os nomes), pasta em que o
-    processo nao pode criar arquivo, e nota que o processo nao pode gravar (somente leitura: a troca
-    passaria por cima dela, porque trocar um arquivo pede permissao na pasta e nao no arquivo; pela
-    escrita direta ela continua recusando, como antes).
+    Cinco casos seguem pela escrita direta, a de antes, porque a troca mudaria o comportamento ou nao
+    tem como ser feita: nota que ainda nao existe (nao ha texto de antes a perder; nasce com "x" e sai
+    se a escrita falha), nota com mais de um nome no disco (hard link: a troca separaria os nomes),
+    pasta em que o processo nao pode criar arquivo, nota que o processo nao pode gravar (somente
+    leitura: medido em Linux, a troca passava por cima dela, porque so pede permissao na pasta; pela
+    escrita direta ela continua recusando) e troca negada com PermissionError (`substituir` ja insistiu
+    o que tinha de insistir; ver o comentario dele sobre destino aberto no Windows).
     """
     from . import arquivos_json  # pelo modulo, e nao pelo nome importado no topo: o teste que troca
     #                              `arquivos_json.substituir` por uma falha precisa ser obedecido aqui
@@ -417,7 +418,12 @@ def gravar_nota(dest: Path, texto: str) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         os.chmod(nome_tmp, stat.S_IMODE(st.st_mode))
-        arquivos_json.substituir(nome_tmp, alvo)
+        try:
+            arquivos_json.substituir(nome_tmp, alvo)
+        except PermissionError:
+            # A troca nao foi permitida. A escrita direta e o que havia antes desta funcao: onde ela
+            # tambem nao pode, levanta o erro dela, como antes.
+            _gravar_no_lugar(alvo, texto)
     finally:
         try:
             os.unlink(nome_tmp)

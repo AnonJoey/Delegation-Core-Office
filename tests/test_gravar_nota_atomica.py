@@ -204,6 +204,18 @@ def test_nota_somente_leitura_continua_recusando_a_escrita(nota):
     assert _so_a_nota(nota.parent) == ["plano.md"]
 
 
+def test_troca_negada_cai_na_escrita_direta(nota, monkeypatch):
+    """Troca recusada com PermissionError (destino aberto no Windows, segundo `arquivos_json.substituir`):
+    a nota e gravada como era antes do helper, e o temporario sai."""
+    def negada(origem, alvo):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(arquivos_json, "substituir", negada)
+    notes.gravar_nota(nota, "texto novo\n")
+    assert nota.read_text(encoding="utf-8") == "texto novo\n"
+    assert _so_a_nota(nota.parent) == ["plano.md"]
+
+
 def test_o_temporario_nao_e_visto_como_nota(nota, monkeypatch):
     """No instante da troca o temporario esta na pasta: nenhum `*.md` pode casar com ele."""
     de_verdade = arquivos_json.substituir
