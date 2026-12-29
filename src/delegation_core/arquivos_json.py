@@ -124,10 +124,4 @@ def gravar_json(caminho: Path, dados) -> None:
     """Grava por arquivo temporario e troca, para nunca deixar JSON pela metade."""
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
-    tmp = caminho.with_suffix(caminho.suffix + ".tmp")
-    tmp.write_text(json.dumps(dados, indent=2, ensure_ascii=False), encoding="utf-8")
-    try:
-        substituir(tmp, caminho)
-    except PermissionError:
-        tmp.unlink(missing_ok=True)
-        raise
+    gravar_por_temporario(caminho, json.dumps(dados, indent=2, ensure_ascii=False))

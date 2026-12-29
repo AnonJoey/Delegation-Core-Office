@@ -27,7 +27,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from .arquivos_json import gravar_por_temporario, ler_json, substituir
+from .arquivos_json import gravar_por_temporario, ler_json
 from .locking import arquivo_travado
 
 
@@ -245,9 +245,9 @@ def _gravar_arquivo(cfg):
         if p is None:
             return {"error": f"Path outside the vault: {rel}"}
         texto, _ = _proteger(cfg, texto)
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(texto, encoding="utf-8")
-        substituir(tmp, p)
+        # Temporario oculto (ponto na frente) e que nao termina em `.md`: fica dentro do vault,
+        # e `<nota>.md.tmp` aparecia para o editor de notas e para o sync.
+        gravar_por_temporario(p, texto, prefixo=".")
         return {"status": "ok"}
     return gravar
 
