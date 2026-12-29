@@ -438,13 +438,17 @@ async def run(engine, vault_manager) -> dict:
                 note_content = raw_text
 
             hits = vault_manager.search(note_content[:600], limit=5)
+            cobertos: list = []
 
             if no_merge:
                 merged, merged_path = False, None
             else:
-                merged, merged_path = try_merge(vault_manager, hits, raw_text, note_content, folder, f.name, today_str)
+                merged, merged_path = try_merge(vault_manager, hits, raw_text, note_content, folder, f.name, today_str,
+                                                cobertura=cobertos)
 
             if merged:
+                if cobertos:
+                    results.setdefault("secrets_redacted", []).append(f"{f.name}: {cobertos[0]}")
                 results["merged"].append(f"{f.name} → {merged_path}")
             else:
                 links = wikilinks(hits, cfg.merge_threshold, cfg.vault)
@@ -535,14 +539,18 @@ async def _process_sections(
                 note_content = section_text
 
             hits = vault_manager.search(note_content[:600], limit=5)
+            cobertos: list = []
             if no_merge:
                 merged, merged_path = False, None
             else:
                 merged, merged_path = try_merge(
-                    vault_manager, hits, section_text, note_content, folder, label, today_str
+                    vault_manager, hits, section_text, note_content, folder, label, today_str,
+                    cobertura=cobertos,
                 )
 
             if merged:
+                if cobertos:
+                    results.setdefault("secrets_redacted", []).append(f"{src.name}[{title}]: {cobertos[0]}")
                 results["merged"].append(f"{src.name}[{title}] → {merged_path}")
             else:
                 links = wikilinks(hits, cfg.merge_threshold, cfg.vault)

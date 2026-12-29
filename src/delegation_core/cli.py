@@ -1276,13 +1276,14 @@ def _inject_related_links(vault, note_path, rel_path: str, folder: str, stem: st
     """Best-effort forward wikilinks + backlinks after a direct CLI write, mirroring
     server.py's _post_write_links(): BGE search only, no llama.cpp call needed."""
     from .linker import inject_backlinks, wikilinks
+    from .notes import gravar_nota
     try:
         content = note_path.read_text(encoding="utf-8")
         hits = [h for h in vault.search(content[:600], limit=6) if h.get("path") != rel_path][:5]
         links = wikilinks(hits, vault.cfg.merge_threshold, vault.cfg.vault)
         if links:
             updated = content.rstrip() + f"\n\n## Related\n{links}\n"
-            note_path.write_text(updated, encoding="utf-8")
+            gravar_nota(note_path, updated)
             vault.index_note(updated, {"title": stem, "path": rel_path, "folder": folder})
             inject_backlinks(vault, stem, [h["path"] for h in hits
                                            if h.get("similarity", 0) >= vault.cfg.merge_threshold])

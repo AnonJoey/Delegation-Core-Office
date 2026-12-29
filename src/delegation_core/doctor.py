@@ -58,7 +58,7 @@ def check_hooks(settings_path: Path | None = None) -> dict:
     path = settings_path or CLAUDE_SETTINGS
     fix = "delegation-core update  (registers the session hooks)"
     try:
-        dados = _json.loads(path.read_text(encoding="utf-8") or "{}") if path.exists() else {}
+        dados = _json.loads(path.read_text(encoding="utf-8-sig") or "{}") if path.exists() else {}
     except (OSError, ValueError) as e:
         return {"check": "hooks", "status": "warn",
                 "detail": f"{path} unreadable ({type(e).__name__}): hooks not checked"}

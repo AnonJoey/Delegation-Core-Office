@@ -26,6 +26,7 @@ import logging
 import os
 import re
 import stat
+import sys
 import tempfile
 import threading
 import unicodedata
@@ -354,6 +355,35 @@ def criar_nota(dest: Path, texto: str) -> Path:
     raise FileExistsError(f"no free name for {dest.name} up to -{_MAX_SUFIXO_DE_NOTA}")
 
 
+def _copiar_atributos(origem: Path, destino: str) -> None:
+    """Leva os atributos estendidos (etiquetas do gerenciador de arquivos, ACL) para o temporario.
+
+    Melhor esforco: um atributo que o sistema recusa fica de fora. O Python so expoe essas chamadas no
+    Linux; no macOS a copia e do `copyfile(3)` da libc, so com atributos e ACL (nem datas nem texto).
+    No Windows nada e copiado.
+    """
+    if sys.platform == "darwin":
+        import ctypes
+        try:
+            copyfile = ctypes.CDLL(None).copyfile
+            copyfile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]
+            copyfile(os.fsencode(origem), os.fsencode(destino), None, (1 << 0) | (1 << 2))  # COPYFILE_ACL | _XATTR
+        except (OSError, AttributeError):
+            pass
+        return
+    if not hasattr(os, "listxattr"):
+        return
+    try:
+        nomes = os.listxattr(origem)
+    except OSError:
+        return
+    for nome in nomes:
+        try:
+            os.setxattr(destino, nome, os.getxattr(origem, nome))
+        except OSError:
+            continue
+
+
 def gravar_nota(dest: Path, texto: str) -> None:
     """Grava o texto inteiro da nota em `dest` sem que ela passe por um estado truncado.
 
@@ -372,13 +402,14 @@ def gravar_nota(dest: Path, texto: str) -> None:
     de `open` em modo texto), o modo de permissao da nota (`mkstemp` cria o arquivo legivel e gravavel
     so pelo dono, segundo a documentacao do modulo `tempfile`, entao o modo da nota e copiado para o
     temporario antes da troca) e o destino de um atalho simbolico (a troca cai no arquivo apontado).
-    Cinco casos seguem pela escrita direta, a de antes, porque a troca mudaria o comportamento ou nao
+    Seis casos seguem pela escrita direta, a de antes, porque a troca mudaria o comportamento ou nao
     tem como ser feita: nota que ainda nao existe (nao ha texto de antes a perder; nasce com "x" e sai
     se a escrita falha), nota com mais de um nome no disco (hard link: a troca separaria os nomes),
     pasta em que o processo nao pode criar arquivo, nota que o processo nao pode gravar (somente
     leitura: medido em Linux, a troca passava por cima dela, porque so pede permissao na pasta; pela
     escrita direta ela continua recusando) e troca negada com PermissionError (`substituir` ja insistiu
-    o que tinha de insistir; ver o comentario dele sobre destino aberto no Windows).
+    o que tinha de insistir; ver o comentario dele sobre destino aberto no Windows) e nota de outro dono
+    ou grupo (o arquivo novo nasceria com os deste processo).
     """
     from . import arquivos_json  # pelo modulo, e nao pelo nome importado no topo: o teste que troca
     #                              `arquivos_json.substituir` por uma falha precisa ser obedecido aqui
@@ -417,7 +448,12 @@ def gravar_nota(dest: Path, texto: str) -> None:
             fh.write(texto)
             fh.flush()
             os.fsync(fh.fileno())
+        novo = os.stat(nome_tmp)
+        if (novo.st_uid, novo.st_gid) != (st.st_uid, st.st_gid):
+            _gravar_no_lugar(alvo, texto)
+            return
         os.chmod(nome_tmp, stat.S_IMODE(st.st_mode))
+        _copiar_atributos(alvo, nome_tmp)
         try:
             arquivos_json.substituir(nome_tmp, alvo)
         except PermissionError:

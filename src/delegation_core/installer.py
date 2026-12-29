@@ -513,11 +513,10 @@ def update(check_only: bool = False, restart: bool = True,
                    ready=pronto, **partida)
             if not pronto:
                 resultado["status"] = "started_but_not_answering"
-                resultado.setdefault(
-                    "detail",
-                    "The service manager accepted the start but the daemon did "
-                    "not answer on its port within 60s. Check its log.",
-                )
+                sem_resposta = ("The service manager accepted the start but the daemon did "
+                                "not answer on its port within 60s. Check its log.")
+                # o detalhe de uma falha anterior (registro do servico) continua, depois deste
+                resultado["detail"] = "\n".join(filter(None, [sem_resposta, resultado.get("detail")]))
 
     resultado["steps"] = passos
     resultado["stale_dist_copies"] = stale_dist_copies()

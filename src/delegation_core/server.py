@@ -2576,6 +2576,7 @@ def dream_apply(old: str, new: str) -> str:
     reg = sonho_vault.achados(_vault.cfg)
     if reg is None:
         return json.dumps(erros.desligado("dreaming is disabled (sonho_enabled=false)"))
+    from .notes import gravar_nota
     achado = next((f for f in reg.todos() if f["old"] == old and f["new"] == new), None)
     if achado is None:
         return json.dumps(erros.nao_encontrado(f"No open finding for {old} updated by {new}. dream_findings lists them."))
@@ -2597,7 +2598,7 @@ def dream_apply(old: str, new: str) -> str:
     with historico_vault.sob_historico(_vault.cfg, f"dream_apply {old}"):
         try:
             novo_texto = texto.rstrip("\n") + "\n" + bloco
-            arq.write_text(novo_texto, encoding="utf-8")
+            gravar_nota(arq, novo_texto)
             _vault.index_note(novo_texto, {"title": arq.stem, "path": old, "folder": arq.parent.name})
         except Exception as e:  # noqa: BLE001
             return json.dumps(erros.falha(f"dream_apply could not write {old}: {e}"))

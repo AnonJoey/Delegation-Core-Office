@@ -31,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .extractor import SUPPORTED, extract, is_no_text_stub
+from .notes import gravar_nota
 from .vault import safe_filename
 
 logger = logging.getLogger("repair")
@@ -168,9 +169,9 @@ def _troca_o_corpo(nota: Path, toco: str) -> None:
 
     if fim_fm != -1:
         fm = texto[4:fim_fm]
-        nota.write_text(f"---\n{fm}\n{aviso}---\n\n{corpo}", encoding="utf-8")
+        gravar_nota(nota, f"---\n{fm}\n{aviso}---\n\n{corpo}")
     else:
-        nota.write_text(f"---\n{aviso}---\n\n{corpo}", encoding="utf-8")
+        gravar_nota(nota, f"---\n{aviso}---\n\n{corpo}")
 
 
 def aplicar(cfg, *, arquivar: bool = False) -> dict:

@@ -27,7 +27,7 @@ def _json(caminho: Path, raiz: str, esperado: dict) -> tuple[str, str]:
     if not caminho.exists():
         return "not_installed", ""
     try:
-        bruto = caminho.read_text(encoding="utf-8").strip()
+        bruto = caminho.read_text(encoding="utf-8-sig").strip()
         dados = json.loads(bruto) if bruto else {}
     except (OSError, ValueError) as e:
         return "invalid", f"{type(e).__name__}"
@@ -48,7 +48,7 @@ def _codex(cfg) -> tuple[str, str]:
     if not clients.CODEX_CONFIG.exists():
         return "not_installed", ""
     try:
-        dados = tomllib.loads(clients.CODEX_CONFIG.read_text(encoding="utf-8"))
+        dados = tomllib.loads(clients.CODEX_CONFIG.read_text(encoding="utf-8-sig"))
     except (OSError, tomllib.TOMLDecodeError) as e:
         return "invalid", type(e).__name__
     atual = (dados.get("mcp_servers") or {}).get(clients.SELF)

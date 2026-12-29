@@ -359,6 +359,23 @@ def test_daemon_que_nao_responde_apos_subir_e_reportado(cenario, monkeypatch):
     monkeypatch.setattr(installer, "service", _NaoAtende)
     r = installer.update()
     assert r["status"] == "started_but_not_answering"
+    assert "did not answer" in r["detail"]
+
+
+def test_daemon_mudo_depois_de_registro_que_falhou_traz_os_dois_detalhes(cenario, monkeypatch):
+    class _NadaFunciona(installer.service):
+        @staticmethod
+        def install():
+            return {"status": "failed", "detail": "Access is denied."}
+
+        @staticmethod
+        def is_up(wait_seconds=0.0):
+            return wait_seconds == 0.0
+
+    monkeypatch.setattr(installer, "service", _NadaFunciona)
+    r = installer.update()
+    assert r["status"] == "started_but_not_answering"
+    assert "did not answer" in r["detail"] and "Access is denied." in r["detail"]
     assert "60s" in r["detail"]
 
 

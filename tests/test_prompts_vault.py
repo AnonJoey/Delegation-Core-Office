@@ -39,3 +39,8 @@ def test_prompts_registrados():
     import delegation_core.server as server
     nomes = {p.name for p in asyncio.run(server.mcp.list_prompts())}
     assert {"brief", "ask"} <= nomes
+
+
+def test_brief_diz_quantos_processos_ficaram_de_fora(tmp_path):
+    texto = prompts_vault.brief(tmp_path, tmp_path, {"active": [], "active_count": 4, "stale_count": 4})
+    assert "- 4 active but not updated recently" in texto

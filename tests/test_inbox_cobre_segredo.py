@@ -164,3 +164,14 @@ def test_merge_com_redigir_segredos_desligado_nao_cobre(tmp_path):
     ok, _ = merger.try_merge(vault, hits, base, base + f"GITHUB_TOKEN={TOKEN}\n",
                              "Decisions", "deploy.txt", "2026-12-29")
     assert ok and TOKEN in nota.read_text(encoding="utf-8")
+
+
+def test_merge_do_inbox_diz_o_que_cobriu(tmp_path, organizer, monkeypatch):
+    """O merge cobria e so escrevia no log: o resultado da manutencao nao dizia nada."""
+    vault = _vault(tmp_path)
+    _nota, base, hits = _nota_parecida(vault)
+    monkeypatch.setattr(vault, "search", lambda *a, **k: hits, raising=False)
+    (vault.cfg.vault / "_inbox" / "deploy.txt").write_text(base + f"GITHUB_TOKEN={TOKEN}\n", encoding="utf-8")
+    r = _rodar(organizer, vault)
+    assert r["merged"] and not r["errors"], r
+    assert r["secrets_redacted"] == ["deploy.txt: {'github': 1}"]

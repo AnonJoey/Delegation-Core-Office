@@ -130,3 +130,25 @@ def test_export_e_import_leem_o_config_com_bom(arquivo, tmp_path):
     portabilidade.importar(pacote, aplicar=True)
     depois = json.loads(arquivo.read_text(encoding="utf-8-sig"))
     assert depois["server_token"] == "t" * 32  # o segredo desta maquina fica
+
+
+def test_configs_de_cliente_com_bom(tmp_path, monkeypatch):
+    """Cursor e OpenCode (escrita), o registro de clientes e o Codex (leitura) e os ganchos no doctor."""
+    from delegation_core import clientes_extra, clients, doctor, registro_clientes
+    from delegation_core.config import Config
+    cfg = Config(server_token="t" * 32)
+    entrada = clientes_extra.opencode_entry(cfg)
+    arq = tmp_path / "cliente.json"
+    arq.write_bytes(b"\xef\xbb\xbf" + json.dumps({"outro": 1, "mcp": {clients.SELF: entrada}}).encode())
+    assert registro_clientes._json(arq, "mcp", entrada)[0] == "aligned"
+    assert clientes_extra._instalar("opencode", arq, "mcp", entrada)["status"] != "error"
+    assert json.loads(arq.read_text(encoding="utf-8-sig"))["outro"] == 1
+
+    codex = tmp_path / "config.toml"
+    codex.write_bytes(b"\xef\xbb\xbf" + clients.codex_block(cfg).encode())
+    monkeypatch.setattr(clients, "CODEX_CONFIG", codex)
+    assert registro_clientes._codex(cfg)[0] == "aligned"
+
+    ajustes = tmp_path / "settings.json"
+    ajustes.write_bytes(b"\xef\xbb\xbf{}")
+    assert "unreadable" not in doctor.check_hooks(ajustes)["detail"]

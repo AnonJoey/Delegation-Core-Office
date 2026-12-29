@@ -95,11 +95,13 @@ def try_merge(
     folder: str,
     filename: str,
     today: str,
+    cobertura: list | None = None,
 ) -> tuple[bool, str]:
     """Attempt to merge note_content into an existing near-duplicate.
 
     Returns (merged: bool, target_path: str).
     target_path is the vault-relative path merged into, or "" when not merged.
+    What was redacted from the incoming text is appended to `cobertura` when given.
 
     Merge is skipped when:
       - the root folder is in _NEVER_MERGE_FOLDERS
@@ -137,6 +139,8 @@ def try_merge(
         note_content, cobertos = proteger(cfg, note_content)
         if cobertos:
             logger.info("Merge of %s into %s: secrets redacted %s", filename, hit["path"], cobertos)
+            if cobertura is not None:
+                cobertura.append(cobertos)
         merged = (
             existing_text
             # Hifen: este marcador vai para o CORPO da nota no vault, e a

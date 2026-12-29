@@ -149,6 +149,45 @@ def test_o_modo_de_permissao_da_nota_fica(nota):
         assert nota.read_text(encoding="utf-8") == f"texto com modo {modo:o}\n"
 
 
+@pytest.mark.skipif(not hasattr(os, "setxattr"), reason="o Python so expoe atributos estendidos no Linux")
+def test_as_etiquetas_da_nota_ficam(nota):
+    try:
+        os.setxattr(nota, "user.xdg.tags", b"cliente,urgente")
+    except OSError:
+        pytest.skip("sistema de arquivos sem atributos estendidos")
+    notes.gravar_nota(nota, "texto novo\n")
+    assert nota.read_text(encoding="utf-8") == "texto novo\n"
+    assert os.getxattr(nota, "user.xdg.tags") == b"cliente,urgente"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="dono e grupo sao do POSIX")
+def test_nota_de_outro_dono_e_gravada_no_lugar(nota, monkeypatch):
+    """A troca daria ao arquivo o dono deste processo: segue a escrita direta, no mesmo inode."""
+    real, inode = os.stat, os.stat(nota).st_ino
+
+    def outro_dono(p, *a, **k):
+        r = real(p, *a, **k)
+        if str(p).endswith(".tmp"):
+            campos = list(r)
+            campos[4] += 1
+            return os.stat_result(campos)
+        return r
+    monkeypatch.setattr(notes.os, "stat", outro_dono)
+    notes.gravar_nota(nota, "texto novo\n")
+    monkeypatch.undo()
+    assert nota.read_text(encoding="utf-8") == "texto novo\n" and os.stat(nota).st_ino == inode
+    assert not list(nota.parent.glob(".nota-*"))
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="copyfile(3) e do macOS")
+def test_as_etiquetas_da_nota_ficam_no_macos(nota):
+    subprocess.run(["xattr", "-w", "com.example.etiqueta", "urgente", str(nota)], check=True)
+    notes.gravar_nota(nota, "texto novo\n")
+    assert nota.read_text(encoding="utf-8") == "texto novo\n"
+    r = subprocess.run(["xattr", "-p", "com.example.etiqueta", str(nota)], capture_output=True, text=True)
+    assert r.stdout.strip() == "urgente", r.stderr
+
+
 def test_atalho_simbolico_continua_atalho(nota, tmp_path):
     fora = tmp_path / "fora"
     fora.mkdir()
@@ -313,7 +352,8 @@ def test_restaurar_nota_apagada_recria_o_arquivo(vault, nota, monkeypatch):
 
 #: Modulos que gravam nota. `notes.py` fica fora: e onde o helper mora.
 ESCRITORES = ["notewriter.py", "linker.py", "historico_vault.py", "organizer.py", "merger.py", "splitter.py",
-              "session.py", "digestao_vault.py", "vault.py", "boletim.py", "sonho_vault.py"]
+              "session.py", "digestao_vault.py", "vault.py", "boletim.py", "sonho_vault.py",
+              "repair.py"]
 
 
 def _write_text_que_nao_e_json(arquivo: Path) -> list[int]:

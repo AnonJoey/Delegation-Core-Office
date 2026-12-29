@@ -42,7 +42,7 @@ def _instalar(cliente: str, caminho: Path, raiz: str, entrada: dict) -> dict:
     caminho.parent.mkdir(parents=True, exist_ok=True)
     dados: dict = {}
     if caminho.exists():
-        bruto = caminho.read_text(encoding="utf-8").strip()
+        bruto = caminho.read_text(encoding="utf-8-sig").strip()
         if bruto:
             try:
                 lido = json.loads(bruto)
