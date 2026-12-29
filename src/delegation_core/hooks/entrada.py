@@ -43,6 +43,33 @@ def _passo(nome: str, fazer: Callable[[], object]) -> None:
         sys.stderr.write(f"delegation-core-hook: {nome} falhou: {type(e).__name__}: {e}\n")
 
 
+def _pipes_em_utf8() -> None:
+    """Le e escreve UTF-8 nos tres fluxos, qualquer que seja a codificacao do pipe.
+
+    O cliente manda o JSON do hook e le a resposta em UTF-8. No Windows, antes
+    do Python 3.15 (PEP 686, modo UTF-8 por padrao), um pipe abre na pagina
+    ANSI (documentacao de `sys.stdout`: "Non-character devices such as disk
+    files and pipes use the system locale encoding (i.e. the ANSI codepage)"),
+    com erro estrito na saida. Um titulo
+    de processo ou nome de nota com emoji levantava UnicodeEncodeError no
+    `print`, o `_passo` engolia o erro e o resumo do inicio de sessao saia
+    vazio; acento saia em cp1252, que o cliente le como UTF-8 invalido; e o
+    caminho da transcricao com acento chegava trocado ao fim de sessao.
+
+    `errors` vai por extenso porque `reconfigure(encoding=...)` sem ele volta
+    ao estrito (documentacao de `io.TextIOWrapper.reconfigure`). Na saida,
+    "replace": um nome de arquivo com byte invalido chega do disco como
+    substituto solto (PEP 383), e o hook troca o caractere em vez de calar. No
+    stderr fica o "backslashreplace" que o interpretador ja usa, e na entrada
+    o estrito: payload que nao e UTF-8 continua virando payload vazio em `main`.
+    """
+    for fluxo, erros in ((sys.stdin, "strict"), (sys.stdout, "replace"), (sys.stderr, "backslashreplace")):
+        try:
+            fluxo.reconfigure(encoding="utf-8", errors=erros)
+        except Exception:  # fluxo ausente (None) ou trocado por um objeto sem reconfigure
+            pass
+
+
 def session_start(raw: str = "") -> None:
     from . import session_start_brief
     _passo("session_start_brief", session_start_brief.main)
@@ -209,6 +236,7 @@ def session_end_file(payload: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _pipes_em_utf8()
     args = sys.argv[1:] if argv is None else argv
     evento = args[0] if args else ""
     if evento == "session-start":
