@@ -57,6 +57,22 @@ logger = logging.getLogger("organizer")
 _VAULT_MERGE_RE = re.compile(r"^vault_merge:\s*(\S+)\s*$", re.MULTILINE)
 
 
+def _cobrir_segredos(cfg, texto: str, origem: str, results: dict) -> str:
+    """O texto da nota do `_inbox` com segredo coberto, como `write_note` e a ingestao ja fazem.
+
+    Este caminho gravava e indexava o texto extraido do documento como veio. Medido em 29/12/2026: um
+    `.txt` com um token do GitHub no `_inbox` virava nota com o token cru no `.md` e no indice, com
+    `redigir_segredos` ligado. `segredos.proteger` le a mesma chave e devolve o texto intacto quando
+    ela esta desligada. O que foi coberto entra em `results["secrets_redacted"]`, por arquivo de origem.
+    """
+    from .segredos import proteger
+
+    texto, cobertos = proteger(cfg, texto)
+    if cobertos:
+        results.setdefault("secrets_redacted", []).append(f"{origem}: {cobertos}")
+    return texto
+
+
 def _merge_forbidden(sc: dict | None, raw_text: str) -> bool:
     """True if this source explicitly opts out of merging into an existing note."""
     if sc and str(sc.get("no_merge", "")).strip().lower() in ("true", "yes", "on", "1"):
@@ -357,6 +373,7 @@ async def run(engine, vault_manager) -> dict:
                 caminho.parent.mkdir(parents=True, exist_ok=True)
                 corpo = ensure_aliases(
                     raw_text, [clean_display(f"{today_str}-{safe}"), f.stem])
+                corpo = _cobrir_segredos(cfg, corpo, f.name, results)
                 # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
                 caminho = criar_nota(caminho, corpo)
                 rel_toco = caminho.relative_to(cfg.vault).as_posix()
@@ -437,6 +454,7 @@ async def run(engine, vault_manager) -> dict:
                 # v6: register the readable title as an Obsidian alias so `[[Title]]`
                 # links resolve even though the file is named `YYYY-MM-DD-slug.md`.
                 final = ensure_aliases(final, [clean_display(f"{today_str}-{safe}"), f.stem])
+                final = _cobrir_segredos(cfg, final, f.name, results)
                 dest = cfg.vault / folder / f"{today_str}-{safe}.md"
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest = criar_nota(dest, final)
@@ -531,6 +549,7 @@ async def _process_sections(
                 final = note_content + (f"\n\n## Related\n{links}" if links else "")
                 safe  = safe_filename(f"{src.stem}–{title}")
                 final = ensure_aliases(final, [clean_display(f"{today_str}-{safe}"), label])
+                final = _cobrir_segredos(cfg, final, f"{src.name}[{title}]", results)
                 dest  = cfg.vault / folder / f"{today_str}-{safe}.md"
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest = criar_nota(dest, final)

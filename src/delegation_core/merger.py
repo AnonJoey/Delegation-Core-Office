@@ -130,6 +130,13 @@ def try_merge(
         if comum < _MIN_TEXTO_EM_COMUM:
             logger.debug("Skipping merge into %s: %.0f%% of the text in common", hit["path"], 100 * comum)
             continue
+        # O texto que chega do `_inbox` passa pela cobertura de segredo antes de entrar na nota, como o
+        # texto anexado por `vault_update_note`. So o que chega: a nota que ja existe fica como esta.
+        # `proteger` devolve o texto intacto com `redigir_segredos` desligado.
+        from .segredos import proteger
+        note_content, cobertos = proteger(cfg, note_content)
+        if cobertos:
+            logger.info("Merge of %s into %s: secrets redacted %s", filename, hit["path"], cobertos)
         merged = (
             existing_text
             # Hifen: este marcador vai para o CORPO da nota no vault, e a
