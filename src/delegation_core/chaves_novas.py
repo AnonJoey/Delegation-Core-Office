@@ -67,6 +67,12 @@ def _caminhos() -> tuple[Path, Path]:
     return config.CONFIG_FILE, config.CONFIG_DIR / REGISTRO
 
 
+def _so_texto(itens: list) -> set[str]:
+    """Os itens que sao texto. Um numero ou um objeto no registro (editado a mao, corrompido)
+    levantava TypeError na comparacao e o passo falhava em todo update dali em diante."""
+    return {i for i in itens if isinstance(i, str)}
+
+
 def conferir(gravar: bool = True) -> dict:
     """{"step", "ok", "new_default_on", "first_check", "new_default_routines", "routines_first_check"}.
 
@@ -83,13 +89,13 @@ def conferir(gravar: bool = True) -> dict:
     mostrado = gravado.get("mostrado") is True
     anterior = gravado.get("ligadas")
     primeira = not (mostrado and isinstance(anterior, list))
-    base = set() if primeira else set(anterior)
+    base = set() if primeira else _so_texto(anterior)
     novas = sorted((agora - base) - escritas)
 
     rotinas = rotinas_padrao()
     rotinas_antes = gravado.get("rotinas")
     rotinas_primeira = not (mostrado and isinstance(rotinas_antes, list))
-    base_rotinas = set() if rotinas_primeira else set(rotinas_antes)
+    base_rotinas = set() if rotinas_primeira else _so_texto(rotinas_antes)
     # Com agenda_tarefas escrita (mesmo vazia), a lista padrao nao roda: nao ha rotina nova a avisar.
     usa_padrao = config_escrito.get("agenda_tarefas") is None
     rotinas_novas = [rotinas[n] for n in sorted(set(rotinas) - base_rotinas)] if usa_padrao else []

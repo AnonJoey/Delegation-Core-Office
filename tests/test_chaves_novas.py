@@ -253,3 +253,17 @@ def test_cmd_update_imprime_o_aviso_que_o_filho_devolve(casa, monkeypatch, capsy
     cli.cmd_update(argparse.Namespace(check=False, no_restart=False, channel="branch", rollback=False))
     saida = capsys.readouterr().out
     assert '"a_enabled": false' in saida and '- r (cron "1 * * * *", action x)' in saida
+
+
+@pytest.mark.parametrize("campo, intruso", [("ligadas", 7), ("rotinas", {"nome": "x"}), ("rotinas", None)])
+def test_registro_com_item_que_nao_e_texto_nao_quebra_o_passo(casa, campo, intruso):
+    """Registro editado a mao ou corrompido: o item estranho e ignorado, e o registro sai so com texto."""
+    _config(casa, {"vault_path": "/v"})
+    registro = {"ligadas": sorted(chaves_novas.ligadas_por_padrao()),
+                "rotinas": sorted(chaves_novas.rotinas_padrao()), "mostrado": True}
+    registro[campo] = registro[campo] + [intruso]
+    (casa / chaves_novas.REGISTRO).write_text(json.dumps(registro), encoding="utf-8")
+    passo = chaves_novas.conferir()
+    assert passo["ok"] is True and passo["new_default_on"] == [] and passo["new_default_routines"] == []
+    gravado = json.loads((casa / chaves_novas.REGISTRO).read_text(encoding="utf-8"))
+    assert all(isinstance(x, str) for x in gravado["ligadas"] + gravado["rotinas"])
