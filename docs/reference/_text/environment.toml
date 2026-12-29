@@ -18,6 +18,10 @@ description = "Memory cap, in MB, for the background graph rebuild started by th
 [DELEGATION_CORE_HOME]
 description = "Folder of the DAG run history (`dag_executions.db`) kept by `dag_run`. Default `~/.delegation_core`, also when the variable is set but empty. The rest of the program's state always lives in `~/.delegation_core`."
 
+# installer.py, cli.py
+[DELEGATION_CORE_PAI_MOSTRA_AVISO]
+description = "Set to `1` by `delegation-core update` for the `update-finish` step it starts: the caller prints the notice of keys and routines that are on by default, so the step may record it as shown. Not meant to be set by hand."
+
 # instancia.py, cli.py, dashboard/src-tauri/src/lib.rs
 [DELEGATION_CORE_PAI_PID]
 description = "Parent PID watched by `instancia.vigiar_pai_do_ambiente()` when the desktop app starts `delegation-core run`. If the parent exits unexpectedly, the daemon shuts itself down gracefully."

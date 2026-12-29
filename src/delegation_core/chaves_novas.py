@@ -44,13 +44,18 @@ from .arquivos_json import gravar_json, ler_json
 
 REGISTRO = "chaves_ligadas_por_padrao.json"
 
+#: Chaves ligadas por padrao que mudam custo ou memoria e nao terminam em `_enabled`. A
+#: `busca_reordenar` passou a valer no Mac entre a v0.17.0 e a v0.18.0 (na CPU), numa instalacao
+#: que tinha decidido ficar sem o reordenador, e o aviso nao a citava (relato de 29/12/2026).
+OUTRAS_CHAVES = ("busca_reordenar",)
+
 
 def ligadas_por_padrao() -> set[str]:
-    """As chaves `*_enabled` cujo padrao, no codigo carregado agora, e `true`."""
+    """As chaves `*_enabled`, e as de `OUTRAS_CHAVES`, cujo padrao no codigo carregado agora e `true`."""
     from .config import Config
     saida = set()
     for campo in dataclasses.fields(Config):
-        if campo.name.endswith("_enabled") and campo.default is True:
+        if (campo.name.endswith("_enabled") or campo.name in OUTRAS_CHAVES) and campo.default is True:
             saida.add(campo.name)
     return saida
 
@@ -157,5 +162,5 @@ def _linhas_de_chave(passo: dict) -> list[str]:
     linhas += [f"  - {k}" for k in novas]
     linhas.append("To keep one off, write it as false in config.json and restart the daemon:")
     linhas += [f'  "{k}": false' for k in novas]
-    linhas.append("See docs/reference/feature-flags.md.")
+    linhas.append("See docs/reference/feature-flags.md and docs/reference/config.md.")
     return linhas

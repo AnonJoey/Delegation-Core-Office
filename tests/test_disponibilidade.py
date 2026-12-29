@@ -126,3 +126,21 @@ def test_chave_de_config_explica_antes_da_politica():
     """Desligada pela chave e bloqueada pela politica: o motivo e o da chave, que e o primeiro a mexer."""
     cfg = Config(sonho_enabled=False, tool_policies={"*": {"dream_run": "block"}})
     assert "sonho_enabled=false" in disponibilidade.escondidas(cfg, tem_grafo=True)["dream_run"]["reason"]
+
+
+def test_tool_policy_sem_argumento_lista_a_ferramenta_escondida_pela_politica(monkeypatch, tmp_path):
+    """A bloqueada para todos sai do tools/list; o `tool_policy()` percorria so a lista e nao a dizia."""
+    import delegation_core.config as config_mod
+    import delegation_core.server as server
+    politicas = {"*": {"ask_vault": "block"}}
+    arq = tmp_path / "config.json"
+    arq.write_text(json.dumps({"tool_policies": politicas}), encoding="utf-8")
+    monkeypatch.setattr(config_mod, "CONFIG_FILE", arq)
+
+    class SemFerramentas:
+        async def list_tools(self):
+            return []
+    monkeypatch.setattr(server, "mcp", SemFerramentas())
+    monkeypatch.setattr(server, "_OCULTAS", disponibilidade.escondidas(Config(tool_policies=politicas), tem_grafo=True))
+    r = json.loads(asyncio.run(server.tool_policy()))
+    assert [(p["tool"], p["action"]) for p in r["policies"]] == [("ask_vault", "block")]

@@ -293,3 +293,18 @@ def test_agenda_ligada_segue_dizendo_que_a_rotina_vai_rodar(casa, monkeypatch):
     monkeypatch.setattr(chaves_novas, "rotinas_padrao", lambda: {**antes, "rotina-nova": nova})
     linhas = chaves_novas.linhas_de_aviso(chaves_novas.conferir())
     assert any("arrived with this update and will run" in l for l in linhas)
+
+
+def test_o_aviso_cobre_o_reordenador_da_busca(casa):
+    """`busca_reordenar` nao termina em `_enabled` e passou a valer no Mac num update, sem aviso (29/12/2026)."""
+    _config(casa, {"vault_path": "/v"})
+    passo = chaves_novas.conferir()
+    assert "busca_reordenar" in passo["new_default_on"]
+    assert '  "busca_reordenar": false' in chaves_novas.linhas_de_aviso(passo)
+    (casa / chaves_novas.REGISTRO).unlink()
+    _config(casa, {"vault_path": "/v", "busca_reordenar": False})
+    assert "busca_reordenar" not in chaves_novas.conferir()["new_default_on"]
+
+
+def test_toda_outra_chave_existe_e_nasce_ligada():
+    assert set(chaves_novas.OUTRAS_CHAVES) <= chaves_novas.ligadas_por_padrao()
