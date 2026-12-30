@@ -29,6 +29,12 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **`test-drive --dir` no longer removes a folder that already existed.** It deleted the whole folder on exit, with whatever was in it. Only a folder the command created is removed.
+- **A synthesised note is no longer cut at a paragraph that starts with "This is", "Note that", "File:" or "Rules:".** Everything after it was dropped. Code blocks in the note keep their fences, and a heading that only has subsections stays.
+- **A comment inside a code block does not split a file from `_inbox`.** `# install` in a script became the title of a note, and the block was broken in two.
+- **On Windows the scheduled tasks are registered without the default 72 hour limit**, after which Task Scheduler stops the daemon, and also run on battery. Written from the Microsoft documentation and not yet run on a Windows machine; when the change is refused, `service install` says so.
+- **The systemd unit and the launchd plist accept a path with spaces, `%`, `$` or `&`.**
+- **Setup accepts a vault path pasted between quotes** and shows the default MLX model and the `[y/N]` hint, which the terminal formatting swallowed.
 - **`export_session` answers with the reason when the note cannot be written** (disk full, folder without permission); the error went up as an exception.
 - **The repair of notes made from empty sources passes over a note that is not UTF-8** and over the trash folder. One such note stopped the whole search.
 - **One damaged byte in `search_feedback.jsonl` no longer hides every vote**, and a question with a Unicode line separator is read back whole.

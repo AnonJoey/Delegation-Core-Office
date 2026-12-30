@@ -33,13 +33,29 @@ from .notes import gravar_nota
 logger = logging.getLogger("splitter")
 
 _HEADING_RE = re.compile(r"^(#{1,2})\s+(.+)$", re.MULTILINE)
+_CERCA_RE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+
+
+def _trechos_cercados(text: str) -> list[tuple[int, int]]:
+    """Onde estao os blocos de codigo. O `# comentario` de um script virava titulo e partia o bloco em duas notas."""
+    trechos, abre, inicio, pos = [], "", 0, 0
+    for linha in text.splitlines(keepends=True):
+        m = _CERCA_RE.match(linha)
+        if m and not abre:
+            abre, inicio = m.group(1), pos
+        elif m and m.group(1)[0] == abre[0] and len(m.group(1)) >= len(abre) and not m.group(2).strip():
+            trechos.append((inicio, pos))
+            abre = ""
+        pos += len(linha)
+    return trechos  # a cerca que nao fecha nao conta: o resto do texto ficaria sem nenhuma secao
 
 
 # ── Tier-1: structural splits ─────────────────────────────────────────────────
 
 def _split_by_headings(text: str) -> list[tuple[str, str]]:
     """Split markdown/plain text by H1/H2 headings. Returns [] if < 2 found."""
-    matches = list(_HEADING_RE.finditer(text))
+    cercados = _trechos_cercados(text)
+    matches = [m for m in _HEADING_RE.finditer(text) if not any(a <= m.start() < b for a, b in cercados)]
     if len(matches) < 2:
         return []
 

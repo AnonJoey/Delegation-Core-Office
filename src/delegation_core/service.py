@@ -31,6 +31,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
+
 from .procs import sem_janela
 
 logger = logging.getLogger("service")
@@ -118,6 +120,12 @@ def _windows_launcher_text(visible: bool = False) -> str:
     return f"@echo off\r\n{comando}\r\n"
 
 
+def _exec_do_systemd(caminho: str) -> str:
+    """O caminho como a unit le: `%` abre um especificador, `$` uma variavel, e o espaco separa argumentos."""
+    literal = caminho.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
+    return f'"{literal}"' if literal != caminho or " " in caminho or "'" in caminho else caminho
+
+
 def systemd_unit_text() -> str:
     return f"""[Unit]
 Description=delegation-core MCP daemon
@@ -131,7 +139,7 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStart={_executable()} run
+ExecStart={_exec_do_systemd(_executable())} run
 Restart=on-failure
 RestartSec=5
 # The daemon writes to a ChromaDB index that cannot be interrupted safely, and
@@ -164,7 +172,7 @@ def launchd_plist_text() -> str:
   <key>Label</key><string>{LAUNCHD_LABEL}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>{_executable()}</string>
+    <string>{xml_escape(_executable())}</string>
     <string>run</string>
   </array>
   <key>RunAtLoad</key><true/>
@@ -216,6 +224,21 @@ def _run(cmd: list[str], timeout: int = 30) -> tuple[int, str]:
         return 124, f"{cmd[0]} timed out after {timeout}s"
 
 
+def sem_limite_de_tempo(tarefa: str) -> bool:
+    """Tira da tarefa do Agendador o prazo de 72 horas e as regras de bateria. False se nao deu; a tarefa fica como estava.
+
+    O Agendador encerra a tarefa 72 horas depois do inicio, por padrao, e o `schtasks /Create` nao tem opcao para isso
+    (learn.microsoft.com, TaskSettings.ExecutionTimeLimit): o daemon parava no terceiro dia ligado e so voltava no
+    logon seguinte. Escrito pela documentacao em 30/12/2026; ainda nao rodado num Windows.
+    """
+    ajuste = ("Set-ScheduledTask -ErrorAction Stop -TaskName '" + tarefa + "' -Settings (New-ScheduledTaskSettingsSet "
+              "-ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null")
+    codigo, saida = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ajuste], timeout=60)
+    if codigo != 0:
+        logger.warning("scheduled task %s keeps the default 72 hour limit: %s", tarefa, saida[:300])
+    return codigo == 0
+
+
 def install(visible: bool = False, iniciar: bool = True) -> dict:
     """Register the daemon to start at login. `visible` is Windows-only: keep a
     console window for the daemon (for diagnosing a daemon that did not come up).
@@ -259,9 +282,12 @@ def install(visible: bool = False, iniciar: bool = True) -> dict:
         if code == 0:
             WIN_STARTUP_CMD.unlink(missing_ok=True)
             WIN_STARTUP_VBS.unlink(missing_ok=True)
+            dica = "The task runs at logon; start it now with `schtasks /Run /TN delegation-core`."
+            if not sem_limite_de_tempo(SERVICE_NAME):
+                dica += (" Its time limit could not be changed: Windows stops it after 72 hours. In Task Scheduler, open"
+                         " its Settings tab and clear \"Stop the task if it runs longer than\".")
             return {"platform": system, "unit": f"Task Scheduler: {SERVICE_NAME}",
-                    "status": "installed", "detail": out,
-                    "hint": "The task runs at logon; start it now with `schtasks /Run /TN delegation-core`."}
+                    "status": "installed", "detail": out, "hint": dica}
         try:
             WIN_STARTUP_DIR.mkdir(parents=True, exist_ok=True)
             WIN_STARTUP_CMD.write_text(_windows_launcher_text(visible), encoding="utf-8")

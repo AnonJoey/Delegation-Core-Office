@@ -234,17 +234,20 @@ _PROMPTS: dict[str, dict[str, str]] = {
 
 _TRAILING_CHATTER_RE = re.compile(
     r"\n\n+(?:Este[ ]é|Esta[ ]é|Aqui[ ]está|Note[ ]que|Observe[ ]que|"
-    r"This[ ]is|Here[ ]is|Note[ ]that)[^\n].*$",
+    # O comentario do modelo sobre a propria nota vem no fim: com um titulo depois dele, e paragrafo da nota.
+    r"This[ ]is|Here[ ]is|Note[ ]that)[^\n](?:(?!\n#{1,6} ).)*$",
     re.IGNORECASE | re.DOTALL,
 )
 
 _PROMPT_LEAK_PATTERNS = [
-    re.compile(r"\n+(?:REGRAS|RULES|FORMATO|OUTPUT)\s*:\s*\n.*$", re.DOTALL | re.IGNORECASE),
+    # So em maiusculas, como no gabarito: `Rules:` e `Regras:` sao texto comum, e a nota acabava ali.
+    re.compile(r"\n+(?:REGRAS|RULES|FORMATO|OUTPUT)\s*:\s*\n.*$", re.DOTALL),
     re.compile(r"\n+(?:Metadados do sidecar|Sidecar metadata).*$", re.DOTALL | re.IGNORECASE),
-    re.compile(r"\n+(?:Arquivo|File|Formato|Format|Data de ingestão|Ingestion date)\s*:.*\n.*$", re.DOTALL | re.IGNORECASE),
+    re.compile(r"\n+(?:Arquivo|File|Formato|Format|Data de ingestão|Ingestion date)\s*:[^\n]*"
+               r"\n(?:Formato|Format|Data de ingestão|Ingestion date)\s*:.*$", re.DOTALL | re.IGNORECASE),
     re.compile(r"\n+(?:Texto[- ]fonte|Source text)\s*:\s*\n.*$", re.DOTALL | re.IGNORECASE),
-    re.compile(r"\n+\[Page\s+\d+\].*$", re.DOTALL | re.IGNORECASE),
-    re.compile(r"\n+##+ +Metadados.*$", re.DOTALL | re.IGNORECASE),
+    re.compile(r"\n+\[Page\s+\d+\](?:(?!\n#{1,6} ).)*$", re.DOTALL | re.IGNORECASE),
+    re.compile(r"\n+##+ +Metadados.*?(?=\n#{1,2} |\Z)", re.DOTALL | re.IGNORECASE),
 ]
 
 # Frontmatter fields the LLM fills with arbitrary free text (as opposed to
@@ -317,22 +320,48 @@ def _drop_placeholder_sections(content: str) -> str:
     parts = re.split(r"(^##+ [^\n]+$)", content, flags=re.MULTILINE)
     if len(parts) <= 1:
         return content
-    out = [parts[0]]
-    i = 1
-    while i < len(parts):
-        heading, body = parts[i], (parts[i + 1] if i + 1 < len(parts) else "")
+    out: list[str] = []
+    abaixo = 0  # nivel do titulo que ficou logo depois
+    for i in range(len(parts) - 2, 0, -2):
+        heading, body = parts[i], parts[i + 1]
+        nivel = len(heading) - len(heading.lstrip("#"))
         non_empty = [l.strip() for l in body.split("\n") if l.strip()]
-        if non_empty and not all(_PLACEHOLDER_RE.search(l) for l in non_empty):
-            out.extend([heading, body])
-        i += 2
-    return "".join(out)
+        # Titulo sem texto proprio fica quando ha subsecao dele: `## Decisoes` sumia e `### Financeiro` ficava solto.
+        if (abaixo > nivel) if not non_empty else not all(_PLACEHOLDER_RE.search(l) for l in non_empty):
+            out[:0] = [heading, body]
+            abaixo = nivel
+    return parts[0] + "".join(out)
+
+
+_ABRE_CERCA_RE = re.compile(r"\s*```(?:markdown|md|yaml)?\s*$", re.IGNORECASE)
+_CERCA_NUA_RE = re.compile(r"\s*```\s*$")
+
+
+def _sem_cerca_da_nota(raw: str) -> str:
+    """Tira a cerca que o modelo poe em volta da nota (ou so do frontmatter) e deixa os blocos de codigo dela.
+
+    Toda linha de cerca saia, e o codigo da nota virava texto corrido, com os `# comentarios` como titulos."""
+    linhas = raw.split("\n")
+    cheias = [i for i, l in enumerate(linhas) if l.strip()]
+    for n, i in enumerate(cheias[:-1]):
+        if _ABRE_CERCA_RE.match(linhas[i]) and (n == 0 or linhas[cheias[n + 1]].strip() == "---"):
+            break
+    else:
+        return raw
+    cercas = [j for j in range(i + 1, len(linhas)) if linhas[j].lstrip().startswith("```")]
+    nuas = [j for j in cercas if _CERCA_NUA_RE.match(linhas[j])]
+    fora = {i}
+    if nuas and linhas[nuas[0] - 1].strip() == "---" and cercas[0] == nuas[0]:
+        fora.add(nuas[0])                      # so o frontmatter estava cercado
+    elif len(cercas) % 2 and nuas:
+        fora.add(nuas[-1])                     # impar: a ultima fecha a da nota
+    return "\n".join(l for j, l in enumerate(linhas) if j not in fora)
 
 
 def sanitize_note(raw: str) -> str:
     """Strip reasoning blocks, code fences, echoed prompt scaffolding, trailing chatter, and placeholder sections."""
     raw = _strip_think_tags(raw)
-    lines = [l for l in raw.split("\n") if not re.match(r"^\s*```", l)]
-    cleaned = "\n".join(lines).strip()
+    cleaned = _sem_cerca_da_nota(raw).strip()
     for pattern in _PROMPT_LEAK_PATTERNS:
         cleaned = pattern.sub("", cleaned).strip()
     cleaned = _TRAILING_CHATTER_RE.sub("", cleaned).strip()
