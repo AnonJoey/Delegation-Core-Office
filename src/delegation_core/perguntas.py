@@ -163,15 +163,18 @@ def responder(raiz: Path, qid: str, revisao_esperada: int, resposta: str, eviden
 
 
 def listar(estado: str = "open", assunto: str = "", raiz: Path | None = None) -> list[dict]:
-    itens = _ler()
+    # Entrada editada a mao sem um campo derrubava a lista inteira.
+    vazia = {"id": "", "question": "", "topic": "", "status": "open", "severity": "medium", "created": "",
+             "supporting": [], "contradicting": []}
+    itens = [{**vazia, **{k: x for k, x in i.items() if x is not None}} for i in _ler() if isinstance(i, dict)]
     if estado == "open":
         itens = [i for i in itens if i["status"] in ABERTOS]
     elif estado != "all":
         itens = [i for i in itens if i["status"] == estado]
     if assunto:
-        itens = [i for i in itens if assunto.lower() in (i["topic"] + " " + i["question"]).lower()]
+        itens = [i for i in itens if assunto.lower() in f"{i['topic']} {i['question']}".lower()]
     ordem = {s: n for n, s in enumerate(reversed(SEVERIDADES))}
-    itens = sorted(itens, key=lambda i: (ordem[i["severity"]], i["created"]))
+    itens = sorted(itens, key=lambda i: (ordem.get(str(i["severity"]), 0), str(i["created"])))
     if raiz is not None:
         # Evidencia que sumiu do vault (nota esquecida, renomeada) aparece, nao some em silencio.
         for i in itens:

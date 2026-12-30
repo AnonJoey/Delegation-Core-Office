@@ -374,7 +374,7 @@ def find_source_maps(root: Path, limit: int = 20) -> list[dict]:
             continue
         exts: dict[str, int] = {}
         for s in data.get("sources") or []:
-            ext = Path(s).suffix.lower() or "(none)"
+            ext = Path(s or "").suffix.lower() or "(none)"
             exts[ext] = exts.get(ext, 0) + 1
         found.append({
             "map": str(m),
@@ -405,6 +405,7 @@ def extract_source_maps(source_path: str, out_dir: str, limit: int = 20) -> dict
 
     written = 0
     roots: dict[str, int] = {}
+    gravados: dict[Path, str] = {}
     for entry in maps:
         try:
             data = json.loads(Path(entry["map"]).read_text(encoding="utf-8"))
@@ -412,14 +413,21 @@ def extract_source_maps(source_path: str, out_dir: str, limit: int = 20) -> dict
             logger.warning("Could not parse %s: %s", entry["map"], e)
             continue
         for src, content in zip(data.get("sources") or [], data.get("sourcesContent") or []):
-            if not content:
-                continue
-            parts = [p for p in Path(src).parts if p not in ("..", ".")]
+            if not content or not isinstance(content, str) or not isinstance(src, str):
+                continue  # `null` e valido num mapa
+            # Sem a raiz: um caminho absoluto no mapa descartava `out_dir` e sobrescrevia o fonte do projeto.
+            parts = [p for p in Path(src).parts if p not in ("..", ".", Path(src).anchor)]
             if not parts:
                 continue
             rel = Path(*parts)
             roots[rel.parts[0]] = roots.get(rel.parts[0], 0) + 1
-            dest = out / rel
+            dest, n = out / rel, 1
+            while gravados.get(dest, content) != content:  # dois pacotes com o mesmo `../src/index.ts`
+                n += 1
+                dest = out / rel.with_name(f"{rel.stem}~{n}{rel.suffix}")
+            if dest in gravados or not dest.resolve().is_relative_to(out):
+                continue
+            gravados[dest] = content
             dest.parent.mkdir(parents=True, exist_ok=True)
             _gravar_gerada(dest, content)
             written += 1
@@ -427,6 +435,18 @@ def extract_source_maps(source_path: str, out_dir: str, limit: int = 20) -> dict
     return {"status": "ok", "source_path": str(root), "out_dir": str(out),
             "maps_used": len(maps), "files_written": written,
             "top_level": dict(sorted(roots.items(), key=lambda kv: -kv[1]))}
+
+
+def de_outra_pasta(cfg, graph_name: str, root: Path) -> str:
+    """A pasta de que o grafo `graph_name` foi feito, quando e outro projeto e ainda existe; senao "".
+
+    Uma dentro da outra (o grafo de `repo/src` e o gancho de `repo`) e o mesmo projeto, e o atalho que ficou no lugar
+    de um repositorio movido tambem."""
+    dono = str((_load_registry(cfg).get(graph_name) or {}).get("source_path") or "")
+    if not dono or not Path(dono).is_dir():
+        return ""
+    real = Path(dono).resolve()
+    return "" if real == root or real in root.parents or root in real.parents else dono
 
 
 def preview_graph(cfg, source_path: str, name: str | None = None,
@@ -549,6 +569,13 @@ async def build_graph(cfg, vault_manager, source_path: str,
 
     graph_name = _slugify(name or root.name)
     out_dir = cfg.graphs_dir / graph_name
+
+    # O nome vem da pasta: `clienteA/app` e `clienteB/app` dividiam o grafo, e o segundo apagava o primeiro.
+    dono = de_outra_pasta(cfg, graph_name, root)
+    if dono and not (name and force):
+        return {"error": f"Graph '{graph_name}' was built from {dono}, not from {root}. Pass another name to build "
+                         "this folder, or that name with force=true to replace it.",
+                "name": graph_name, "source_path": dono}
 
     if out_dir.exists() and not force and (out_dir / "graph.json").exists():
         return {

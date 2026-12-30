@@ -7,6 +7,7 @@ mesmo cache por mtime dos tokens, entao mudar a politica nao pede reinicio.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -98,7 +99,9 @@ class PoliticaMiddleware(Middleware):
 
     async def on_call_tool(self, context, call_next):
         msg = context.message
-        motivo = self.decidir(self._cliente(), getattr(msg, "name", ""), getattr(msg, "arguments", None))
+        # Noutra thread: a aprovacao espera a trava do arquivo, que a CLI pode estar segurando.
+        motivo = await asyncio.to_thread(self.decidir, self._cliente(), getattr(msg, "name", ""),
+                                         getattr(msg, "arguments", None))
         if motivo:
             from fastmcp.exceptions import ToolError
             raise ToolError(motivo)

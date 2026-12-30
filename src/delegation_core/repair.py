@@ -67,7 +67,7 @@ def _normalizar(nome: str) -> str:
     nesses casos, e sao eles que precisam ser achados.
     """
     import re
-    return re.sub(r"[\s_-]+", "-", nome.strip().lower()).strip("-")
+    return re.sub(r"[\s_#^\[\]-]+", "-", nome.strip().lower()).strip("-")
 
 
 def _sem_data(nome: str) -> str:

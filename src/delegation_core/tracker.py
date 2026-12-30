@@ -142,8 +142,9 @@ def recibo(proc: dict, step_done: int = -1) -> dict:
 
 
 class ProcessTracker:
-    def __init__(self, store_path: Path):
+    def __init__(self, store_path: Path, cfg=None):
         self.store_path = store_path
+        self._cfg = cfg
         self._lock = threading.Lock()
         if not self.store_path.exists():
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
@@ -161,6 +162,11 @@ class ProcessTracker:
 
     # ── public API ────────────────────────────────────────────────────────────
 
+    def _cobrir(self, texto):
+        """Sem credencial: o arquivo e texto claro, e o brief de toda sessao le daqui."""
+        from .segredos import proteger
+        return proteger(self._cfg, texto)[0] if isinstance(texto, str) else texto
+
     @contextmanager
     def _travado(self):
         """Trava de thread E de processo: daemon, painel e CLI gravam o mesmo
@@ -175,6 +181,8 @@ class ProcessTracker:
 
     def create(self, name: str, description: str = "", steps: list | None = None,
                parent: str = "", blocked_by: list | None = None) -> dict:
+        name, description = self._cobrir(name), self._cobrir(description)
+        steps = [self._cobrir(s) for s in steps or []]
         with self._travado():
             processes = self._read(para_gravar=True)
             proc = {
@@ -225,6 +233,7 @@ class ProcessTracker:
         evidence: str = "",
         blocked_by: list | None = None,
     ) -> dict | None:
+        note, evidence = self._cobrir(note), self._cobrir(evidence)
         with self._travado():
             processes = self._read(para_gravar=True)
             proc = _find_process(processes, process_id)
@@ -357,25 +366,26 @@ class ProcessTracker:
         pilha: list[str] = []
         vistos: set = set()
 
-        def visitar(no: str) -> None:
-            cor[no] = 1
-            pilha.append(no)
-            for b in por_id[no].get("blocked_by", []):
-                if b not in por_id:
-                    continue
-                if cor.get(b) == 1:
+        for raiz in por_id:
+            if cor.get(raiz):
+                continue
+            cor[raiz] = 1
+            pilha.append(raiz)
+            abertos = [iter(por_id[raiz].get("blocked_by", []))]  # sem recursao: uma cadeia longa a estourava
+            while abertos:
+                b = next(abertos[-1], None)
+                if b is None:
+                    abertos.pop()
+                    cor[pilha.pop()] = 2
+                elif b in por_id and cor.get(b) == 1:
                     ciclo = pilha[pilha.index(b):]
                     if frozenset(ciclo) not in vistos:
                         vistos.add(frozenset(ciclo))
                         achados["cycles"].append(list(ciclo))
-                elif not cor.get(b):
-                    visitar(b)
-            pilha.pop()
-            cor[no] = 2
-
-        for no in por_id:
-            if not cor.get(no):
-                visitar(no)
+                elif b in por_id and not cor.get(b):
+                    cor[b] = 1
+                    pilha.append(b)
+                    abertos.append(iter(por_id[b].get("blocked_by", [])))
         achados["count"] = sum(len(v) for v in achados.values())
         return achados
 

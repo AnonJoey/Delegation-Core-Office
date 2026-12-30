@@ -57,7 +57,7 @@ def test_install_appends_to_existing_hook_without_clobbering_it(repo):
     existing.write_text("#!/bin/sh\necho 'existing hook content'\n")
 
     result = graph_hook.install(repo)
-    assert result["status"] == "appended to existing post-commit hook"
+    assert result["status"] == "added to existing post-commit hook"
     content = existing.read_text()
     assert "existing hook content" in content
     assert graph_hook._HOOK_MARKER in content

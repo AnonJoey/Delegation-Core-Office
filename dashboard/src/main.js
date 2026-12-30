@@ -1060,12 +1060,15 @@ function setupNotesFilter() {
   });
 }
 
-async function selectNoteByTitle(title) {
+async function selectNoteByTitle(target) {
   // Literal lookup: the semantic endpoint cannot be trusted to return an exact
   // title — one written minutes earlier did not make its own top 3.
   try {
-    const data = await apiGet(`/api/vault/find?q=${encodeURIComponent(title)}&limit=1`);
-    if (data.results && data.results.length) selectNote(data.results[0].path, null);
+    // The whole target first: an old file name can carry a `#`. Then `[[note#section]]` opens the note.
+    for (const title of new Set([target, target.split("#")[0].trim()])) {
+      const data = title ? await apiGet(`/api/vault/find?q=${encodeURIComponent(title)}&limit=1`) : {};
+      if (data.results && data.results.length) return selectNote(data.results[0].path, null);
+    }
   } catch (e) {
     /* nothing to open */
   }
@@ -1124,7 +1127,7 @@ async function selectNote(path, el) {
   // Leaving edit mode on switch: otherwise the editor keeps the previous note's
   // text while the header shows the new one, and Save would overwrite the wrong
   // file with it.
-  if (editing) setEditChrome(false);
+  if (editing) keepDraft();
   const hist = document.getElementById("note-history");
   if (hist) hist.hidden = true;
   currentNotePath = path;
@@ -1260,6 +1263,11 @@ function setupNoteActions() {
 // from the one the MCP tools use.
 
 let editing = false;
+let editorOpenedWith = "";
+
+window.addEventListener("beforeunload", (ev) => {
+  if (noteDrafts.size || (editing && document.getElementById("note-editor").value !== editorOpenedWith)) ev.preventDefault();
+});
 
 function setEditChrome(on) {
   editing = on;
@@ -1285,8 +1293,27 @@ function enterEditMode() {
   // which is what save writes back, so the editor starts from it verbatim.
   document.getElementById("note-editor").value =
     document.getElementById("note-content").textContent;
+  editorOpenedWith = document.getElementById("note-editor").value;
   setEditChrome(true);
   editorStatus("");
+  const draft = noteDrafts.get(currentNotePath);
+  if (!draft) return;
+  document.getElementById("note-editor").value = draft.text;
+  // The hash the draft was written over: if the note changed since then, Save answers with the conflict.
+  if (draft.hash !== currentNoteHash) noteChangedSinceOpened = true;
+  currentNoteHash = draft.hash;
+  editorStatus("Your unsaved text is back in the editor. Press Cancel to drop it.");
+}
+
+// Unsaved text by note path. Leaving a note keeps it, and Edit on that note brings it back; only Cancel and Save
+// drop it. No question is asked: `window.confirm` does not work in the desktop app.
+const noteDrafts = new Map();
+
+function keepDraft() {
+  if (!editing) return;
+  const text = document.getElementById("note-editor").value;
+  if (text !== editorOpenedWith) noteDrafts.set(currentNotePath, { text, hash: currentNoteHash });
+  exitEditMode();
 }
 
 function exitEditMode() {
@@ -1295,6 +1322,7 @@ function exitEditMode() {
 }
 
 async function cancelEdit() {
+  noteDrafts.delete(currentNotePath);
   exitEditMode();
   // After a refused save the panes still show the text from before the change: load the note as it is now.
   if (noteChangedSinceOpened && currentNotePath) await selectNote(currentNotePath, null);
@@ -1309,6 +1337,7 @@ async function saveCurrentNote() {
     if (currentNoteHash) payload.expected_hash = currentNoteHash;
     const res = await apiPost("/api/vault/note/save", payload);
     if (res.error) throw new Error(res.error);
+    noteDrafts.delete(currentNotePath);
     exitEditMode();
     await selectNote(currentNotePath, null);   // re-read from disk, re-render, refresh links
   } catch (e) {
@@ -1325,6 +1354,7 @@ async function saveCurrentNote() {
 
 async function renameCurrentNote() {
   if (!currentNotePath) return;
+  keepDraft();
   const current = currentNotePath.split("/").pop().replace(/\.md$/, "");
   const title = prompt("Rename note to:", current);
   if (!title || !title.trim() || title.trim() === current) return;
@@ -1338,6 +1368,8 @@ async function renameCurrentNote() {
     // The server repoints every [[wikilink]] aimed at the old stem; say how
     // many, since that is the part a user cannot verify by looking.
     editorStatus(`Renamed: ${res.links_rewritten} note(s) repointed`);
+    if (noteDrafts.has(currentNotePath)) noteDrafts.set(res.path, noteDrafts.get(currentNotePath));
+    noteDrafts.delete(currentNotePath);
     await loadNotes(selectedFolder);
     await selectNote(res.path, null);
   } catch (e) {
@@ -1348,6 +1380,7 @@ async function renameCurrentNote() {
 async function createNoteHere() {
   const folder = (selectedFolder || "").split("/")[0];
   if (!folder) return;
+  keepDraft();
   const title = prompt(`New note in ${folder}:`);
   if (!title || !title.trim()) return;
   try {
@@ -2934,7 +2967,7 @@ async function toggleNoteHistory() {
       <td>v${v.n}</td><td>${escapeHtml(new Date(v.registrado_em * 1000).toLocaleString())}</td>
       <td>${escapeHtml(v.origem || "")}</td><td>${v.tamanho} B</td>
       <td>${v.n > 1 ? `<button class="btn-secondary-sm hist-diff" data-n="${v.n}">Diff vs current</button>
-        <button class="btn-secondary-sm hist-restore" data-n="${v.n}">Restore</button>` : "current"}</td></tr>`).join("");
+        <button class="btn-secondary-sm hist-restore" data-id="${v.id}">Restore</button>` : "current"}</td></tr>`).join("");
   el.innerHTML = `<h4>Versions</h4><table class="vigia-table">${linhas}</table><pre class="hist-diff-out" hidden></pre>`;
   const saida = el.querySelector(".hist-diff-out");
   el.querySelectorAll(".hist-diff").forEach((b) => b.addEventListener("click", async () => {
@@ -2945,9 +2978,10 @@ async function toggleNoteHistory() {
     } catch (err) { saida.hidden = false; saida.textContent = String(err); }
   }));
   el.querySelectorAll(".hist-restore").forEach((b) => b.addEventListener("click", async () => {
+    keepDraft();
     b.disabled = true; b.textContent = "Restoring…";
     try {
-      await apiPost("/api/vault/note/restore", { path: currentNotePath, version: Number(b.dataset.n) });
+      await apiPost("/api/vault/note/restore", { path: currentNotePath, version_id: Number(b.dataset.id) });
       el.hidden = true;
       selectNote(currentNotePath, null);
     } catch (err) { b.textContent = "Failed"; }

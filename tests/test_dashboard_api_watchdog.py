@@ -152,7 +152,7 @@ def _run_with_stubbed_server(monkeypatch, tmp_path, parent_pid):
 
     monkeypatch.setattr("delegation_core.config.Config.load", staticmethod(lambda: FakeCfg()))
     monkeypatch.setattr("delegation_core.vault.VaultManager", FakeVault)
-    monkeypatch.setattr("delegation_core.tracker.ProcessTracker", lambda path: object())
+    monkeypatch.setattr("delegation_core.tracker.ProcessTracker", lambda *a: object())
 
     dashboard_api.run(port=0, parent_pid=parent_pid)
     return calls

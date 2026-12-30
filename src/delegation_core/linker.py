@@ -19,8 +19,8 @@ import re
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from .notes import _aliases_em_ordem, frontmatter_aliases, yaml_quote_scalar  # noqa: F401  (mora no notes; reexportada)
-from .notes import gravar_nota, ler_nota, nota_do_indice
+from .notes import _CODE_SPAN_RE, _aliases_em_ordem, frontmatter_aliases, yaml_quote_scalar  # noqa: F401  (mora no notes; reexportada)
+from .notes import gravar_nota, ler_nota, ler_nota_para_gravar, nota_do_indice
 
 logger = logging.getLogger("linker")
 
@@ -144,6 +144,14 @@ def _alias_block(aliases: list) -> str:
     return f"aliases:\n{body}"
 
 
+def _yaml_abre(bloco: str) -> bool:
+    try:
+        import yaml
+        return isinstance(yaml.safe_load(bloco), dict)
+    except Exception:  # noqa: BLE001 - sem PyYAML ou bloco ilegivel
+        return False
+
+
 def ensure_aliases(content: str, new_aliases: list) -> str:
     """Merge entries into the note's `aliases:` frontmatter (creating frontmatter
     if absent). So `[[Human Title]]` resolves in Obsidian even though the file is
@@ -161,11 +169,14 @@ def ensure_aliases(content: str, new_aliases: list) -> str:
     if content.startswith("---\n") and (close := content.find("\n---\n", 4)) != -1:
         # strip any existing aliases: line + its block, then re-emit merged block
         lines = content[4:close].splitlines()
+        # Num frontmatter que nao abre, `have` so tem os itens `- x`: o resto do bloco fica no arquivo, e nao some.
+        do_bloco = r"\s|-\s|\]|$" if _yaml_abre(content[4:close]) else r"[^\S\n]*-\s+"
         kept, i = [], 0
         while i < len(lines):
             if re.match(r"^aliases:", lines[i]):
                 i += 1
-                while i < len(lines) and re.match(r"[^\S\n]*-\s+", lines[i]):
+                # ate a proxima chave: lista entre colchetes em varias linhas e linha em branco no meio sao do bloco
+                while i < len(lines) and re.match(do_bloco, lines[i]):
                     i += 1
                 continue
             kept.append(lines[i]); i += 1
@@ -189,7 +200,8 @@ def add_related_links(content: str, new_links: list) -> str:
     if not new_links:
         return content
     block = "\n".join(new_links)
-    match = re.search(r"\n##+\s*Related\s*\n", content)
+    # O exemplo dentro de um bloco de codigo nao e a secao da nota.
+    match = re.search(r"\n##+\s*Related\s*\n", _CODE_SPAN_RE.sub(lambda m: " " * len(m.group()), content))
     if match:
         # The block is the heading plus the list and blank lines right below it (the rule of
         # busca_hibrida._RELATED): the new link goes at the end of that list. Until 29/12/2026 it went
@@ -215,7 +227,7 @@ def inject_backlinks(vault_manager, source_stem: str, target_paths: list,
             f = nota_do_indice(cfg.vault, rel_path)
             if f is None:
                 continue
-            content = ler_nota(f)
+            content = ler_nota_para_gravar(f)
             if source_stem in existing_targets(content):
                 continue
             updated_content = add_related_links(content, [f"- {format_link(source_stem, source_title)}"])
@@ -277,7 +289,9 @@ def relink_folder(
         except OSError:   # atalho sem alvo (a trava do Emacs, `.#nota.md`) ou nota apagada no meio
             continue
         rel = f.relative_to(cfg.vault).as_posix()
-        if rel.startswith("_"):   # _inbox, _processed e _dump guardam originais, nao notas
+        # `_inbox`, `_processed` e `_dump` guardam originais, nao notas; `.lixeira` guarda o que foi esquecido, que
+        # voltava para a busca.
+        if any(p.startswith((".", "_")) for p in rel.split("/")):
             continue
         if VaultManager.classify_path(rel)[0] == "generated":
             continue
@@ -346,7 +360,7 @@ def relink_folder(
 
             # Read again after the search, as in post_write_links: writing the copy from before it erased
             # what entered the note during the search. A link the note gained meanwhile is not added twice.
-            atual = ler_nota(f)
+            atual = ler_nota_para_gravar(f)
             if atual != content:
                 ja = existing_targets(atual)
                 pares = [(lk, cm) for lk, cm in zip(new_links, new_link_paths) if Path(cm).stem not in ja]

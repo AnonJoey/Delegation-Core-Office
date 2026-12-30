@@ -17,7 +17,9 @@ import threading
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
-from ..arquivos_json import ler_json_para_gravar, substituir
+from contextlib import contextmanager
+from ..arquivos_json import gravar_por_temporario, ler_json_para_gravar
+from ..locking import arquivo_travado
 
 ESTADOS = ("pending", "approved", "denied", "used", "expired")
 
@@ -50,14 +52,20 @@ class Aprovacoes:
 
     # ── leitura e escrita ────────────────────────────────────────────────────
 
+    @contextmanager
+    def _travado(self):
+        """Trava de thread e de processo: o daemon gasta a aprovacao e a CLI decide. Sem a de processo, quem gravava por
+        ultimo devolvia a lista de antes, e uma aprovacao de uso unico valia duas vezes (30/12/2026)."""
+        self.caminho.parent.mkdir(parents=True, exist_ok=True)
+        with self._trava, arquivo_travado(self.caminho):
+            yield
+
     def _ler(self) -> list[dict]:
         return ler_json_para_gravar(self.caminho, list)
 
     def _gravar(self, pedidos: list[dict]) -> None:
         self.caminho.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.caminho.with_suffix(".tmp")
-        tmp.write_text(json.dumps(pedidos, indent=2, ensure_ascii=False), encoding="utf-8")
-        substituir(tmp, self.caminho)
+        gravar_por_temporario(self.caminho, json.dumps(pedidos, indent=2, ensure_ascii=False))
 
     def _vencer(self, pedidos: list[dict]) -> bool:
         agora = self._relogio().isoformat()
@@ -74,7 +82,7 @@ class Aprovacoes:
         """(True, pedido) se havia aprovacao valida, que fica gasta.
         (False, pedido) com o pedido pendente, novo ou ja existente."""
         h = hash_args(argumentos)
-        with self._trava:
+        with self._travado():
             pedidos = self._ler()
             self._vencer(pedidos)
             for p in pedidos:
@@ -104,17 +112,15 @@ class Aprovacoes:
     # ── o que a pessoa usa (CLI) ─────────────────────────────────────────────
 
     def listar(self, status: str = "pending") -> list[dict]:
-        with self._trava:
-            pedidos = self._ler()
-            if self._vencer(pedidos):
-                self._gravar(pedidos)
+        pedidos = self._ler()
+        self._vencer(pedidos)  # so na resposta: quem grava o vencimento e quem decide ou gasta
         if status != "all":
             pedidos = [p for p in pedidos if p["status"] == status]
         return sorted(pedidos, key=lambda p: p["created"], reverse=True)
 
     def decidir(self, pedido_id: str, aprovar: bool, por: str = "cli", motivo: str = "") -> dict | None:
         """None se o id nao existe. Um pedido que nao esta pendente volta como esta."""
-        with self._trava:
+        with self._travado():
             pedidos = self._ler()
             self._vencer(pedidos)
             # Todo id comeca com "": sem a guarda, o id vazio aprovava o unico pedido da lista.
@@ -134,7 +140,7 @@ class Aprovacoes:
     def limpar(self, manter_dias: int = 30) -> int:
         """Apaga pedidos decididos ha mais de N dias. Devolve quantos saíram."""
         corte = (self._relogio() - timedelta(days=manter_dias)).isoformat()
-        with self._trava:
+        with self._travado():
             pedidos = self._ler()
             ficam = [p for p in pedidos if p["status"] in ("pending", "approved") or p["created"] >= corte]
             if len(ficam) != len(pedidos):

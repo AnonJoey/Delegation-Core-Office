@@ -1055,8 +1055,10 @@ captured before and after relink, maintenance and rename).
 ### `vault_note_diff(note, from_version=2, to_version=1)`
 Unified diff between two versions (1 = newest).
 
-### `vault_note_restore(note, version)`
-Put a version back. Reversible: the current text is saved first.
+### `vault_note_restore(note, version=0, version_id=0)`
+Put a version back: `version_id` is the `id` in `vault_note_history` and does not
+move when a newer version is saved; `version` is the position. Reversible: the
+current text is saved first.
 
 ### `alerts(recent=20)` / `alerts_check()`
 Open alerts about the system (index falling behind, vault health, failing
@@ -1443,7 +1445,7 @@ How does code X reach Y   → graph_path(<graph>, X, Y)
 What calls this function  → graph_node(<graph>, <name>, direction="in")
 Explain part of a codebase→ graph_query(<graph>, <question in code words>)
 What changed in a note    → vault_note_history(<note>) → vault_note_diff(<note>)
-Undo a bad rewrite        → vault_note_restore(<note>, <version>)
+Undo a bad rewrite        → vault_note_restore(<note>, version_id=<id>)
 Is anything wrong         → alerts()   [or heartbeat().alerts]
 What runs on a schedule   → schedule_list()
 What the vault is used for→ recall_stats()

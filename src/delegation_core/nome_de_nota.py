@@ -125,7 +125,8 @@ def achar_por_nome(vault, query: str, limit: int = 30) -> list[dict]:
         return []
     # O nome do arquivo de um titulo troca `/`, `:` e outros por `_`: quem copia o titulo da nota tem que acha-la.
     # So com letra ou numero: "?" virava "_", que esta em muitos nomes, e "..." virava o "untitled" de reserva.
-    q_arquivo = forma(safe_filename(" ".join(query.split()))) if any(c.isalnum() for c in q) else q
+    nomes = tuple({q, *(forma(safe_filename(" ".join(query.split()), antigo=a)) for a in (True, False))}
+                  if any(c.isalnum() for c in q) else {q})
     # Lookbehind "nao precedido por letra ou digito": "_" e "-" contam como separador.
     no_comeco = re.compile(r"(?<![^\W_])" + re.escape(q)).search if q[0].isalnum() else None
     scored, corte = [], len(str(vault.cfg.vault).rstrip("/\\")) + 1  # por fatia: relative_to custava 1,6 s em 81.549 notas
@@ -138,11 +139,11 @@ def achar_por_nome(vault, query: str, limit: int = 30) -> list[dict]:
             na_forma = rel
             if not rel.isascii():
                 stem, na_forma = forma(f.name[:-3]), forma(rel)
-            if stem in (q, q_arquivo):
+            if stem in nomes:
                 rank = 0
-            elif stem.startswith((q, q_arquivo)):
+            elif stem.startswith(nomes):
                 rank = 1
-            elif q in stem or q_arquivo in stem:
+            elif any(x in stem for x in nomes):
                 rank = 2
             elif q in na_forma.lower():
                 rank = 3

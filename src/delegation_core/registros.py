@@ -23,10 +23,14 @@ para achar tres linhas. O grafana tem exploracao de log com filtro
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
+from .procs import sem_janela
 from .segredos import redigir
 
 FONTES = {
@@ -63,6 +67,31 @@ def _marcas(linha: str) -> dict[str, int]:
     return c
 
 
+#: Prazo do filtro que roda em processo a parte.
+PRAZO_DO_FILTRO_S = 5.0
+_FILTRAR = ("import json,re,sys\n"
+            "d=json.load(sys.stdin)\n"
+            "rx=re.compile(d['filtro'],re.IGNORECASE)\n"
+            "print(json.dumps([bool(rx.search(x)) for x in d['linhas']]))")
+
+
+def _que_casam(filtro: str, rx, linhas: list[str]) -> list[bool] | None:
+    """Quais linhas casam com o filtro; None se passou do prazo.
+
+    Expressao com repeticao roda em outro processo: `(\\w+\\s?)+failed` contra uma linha levou mais de 60 s, e o `re`
+    nao solta o GIL, entao nenhuma outra thread do daemon andava (30/12/2026).
+    """
+    if not any(c in filtro for c in "*+?{"):
+        return [bool(rx.search(x)) for x in linhas]
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", _FILTRAR], input=json.dumps({"filtro": filtro, "linhas": linhas}),
+                           capture_output=True, text=True, encoding="utf-8", timeout=PRAZO_DO_FILTRO_S, check=True,
+                           **sem_janela())
+    except subprocess.TimeoutExpired:
+        return None
+    return json.loads(r.stdout)
+
+
 def ler(config_dir: Path, fonte: str, linhas: int = 100, filtro: str = "", nivel: str = "",
         com_ruido: bool = False, max_bytes: int = 2_000_000, segredos_extras: tuple[str, ...] = ()) -> dict:
     if fonte not in FONTES:
@@ -93,9 +122,12 @@ def ler(config_dir: Path, fonte: str, linhas: int = 100, filtro: str = "", nivel
             m = _NIVEL.search(ln)
             if not m or _ORDEM[m.group(1)] < minimo:
                 continue
-        if rx and not rx.search(ln):
-            continue
         saida.append((ln, c))
+    if rx and saida:
+        casam = _que_casam(filtro, rx, [ln for ln, _ in saida])
+        if casam is None:
+            return {"erro": f"filtro invalido: passou de {PRAZO_DO_FILTRO_S:g} s; use uma expressao mais simples"}
+        saida = [x for x, casa in zip(saida, casam) if casa]
     saida = saida[-max(1, min(linhas, 2000)):]
     for _, c in saida:  # contados so os segredos das linhas devolvidas, como antes
         for tipo, n in c.items():

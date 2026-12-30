@@ -61,6 +61,8 @@ def lembrar(cfg, consulta: str, hits: list[dict], confianca: str = "", melhor: f
     try:
         r = registro(cfg)
         if r is not None:
+            from .segredos import proteger
+            consulta = proteger(cfg, consulta or "")[0]  # a pergunta com token ficava em claro, e saia nos avisos
             r.registrar(consulta, [h.get("path", "") for h in hits], confianca, melhor)
     except Exception as e:  # noqa: BLE001
         logger.warning("recordacao nao registrou: %s", e)

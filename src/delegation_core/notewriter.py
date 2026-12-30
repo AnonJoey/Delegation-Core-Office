@@ -206,7 +206,7 @@ def create_note(vault, folder: str, title: str, content: str,
     return r
 
 
-def save_note(vault, rel_path: str, content: str) -> dict:
+def save_note(vault, rel_path: str, content: str, cobrir: bool = True) -> dict:
     """Overwrite an existing note's full text and reindex it.
 
     Unlike create_note this does not run compose_note: the caller is editing raw
@@ -223,7 +223,7 @@ def save_note(vault, rel_path: str, content: str) -> dict:
         return {"error": "Only .md notes can be saved"}
 
     content = sem_nul(content)
-    content, cobertos = _proteger(cfg, content)
+    content, cobertos = _proteger(cfg, content) if cobrir else (content, {})
     try:
         # Troca atomica: com write_text, a falha no meio deixava a nota cortada (ver notes.gravar_nota).
         gravar_nota(dest, content)
@@ -341,7 +341,7 @@ def _com_titulo(texto: str, titulo: str) -> str:
     bloco = re.match(r"---[ \t]*\n.*?^---[ \t]*$", texto, flags=re.MULTILINE | re.DOTALL)
     if bloco is None:
         return texto
-    novo = re.sub(r"^title:.*$", lambda _: f"title: {yaml_quote_scalar(titulo)}", bloco.group(0),
+    novo = re.sub(r"^title:.*$(?:(?:\n[ \t]*)*\n[ \t]+\S.*$)*", lambda _: f"title: {yaml_quote_scalar(titulo)}", bloco.group(0),
                   count=1, flags=re.MULTILINE)
     return novo + texto[bloco.end():]
 

@@ -33,13 +33,15 @@ import threading
 import unicodedata
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from .codificacao import decodificar
+from .codificacao import decodificar, decodificar_para_gravar
 from . import locking
 from .arquivos_json import substituir
 
 logger = logging.getLogger("notes")
 
-_INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+# `#`, `^`, `[` e `]` valem em arquivo e nao em link: `[[PR #62]]` aponta para `PR `, e a nota nasce sem quem a ache.
+_INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*#^\[\]\x00-\x1f]')
+_INVALID_ANTIGOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 # v0.12: a vault note is stored as one row per chunk, keyed "<rel path>::chunk_N".
 # Anchored at the end because "::" is a legal character in a POSIX filename — an
@@ -65,7 +67,11 @@ _EXTRA_CHUNK_SUFFIX_RE = re.compile(r"::chunk_(?!0$)\d+$")
 # shifted inline pairing for the rest of the file and exposed the `[[...]]`
 # examples in it as "broken links". Lookarounds pin the run to its exact length so
 # ``` never closes against one backtick of a longer run.
-_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:.*?)(?<!`)\1(?!`)", re.DOTALL)
+#
+# Trecho de uma ou duas crases nao atravessa linha em branco: em Markdown o codigo inline fica no paragrafo, e uma
+# crase sem par casava com a primeira de outro paragrafo. Tres ou mais (cerca) atravessam.
+_CODE_SPAN_RE = re.compile(r"(?<!`)(`{3,})(?!`).*?(?<!`)\1(?!`)"
+                           r"|(?<!`)(`{1,2})(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\2(?!`)", re.DOTALL)
 # O alvo so conta se o link FECHA com ]] na mesma linha (medido em 19/10/2026 num vault de
 # 39.878 notas: 5 dos 103 "quebrados" nao tinham ocorrencia fechada). O `\|` de tabela
 # do Obsidian (`[[a\|b]]`) entrega `a`, nao `a\`.
@@ -287,7 +293,7 @@ _NOMES_RESERVADOS_WINDOWS = frozenset(
 )
 
 
-def safe_filename(title: str, max_len: int = 50) -> str:
+def safe_filename(title: str, max_len: int = 50, antigo: bool = False) -> str:
     """Sanitize a title into a filesystem-safe filename stem.
 
     Truncation cuts on a word boundary when one is available, then strips
@@ -298,7 +304,8 @@ def safe_filename(title: str, max_len: int = 50) -> str:
     Um titulo que e nome de dispositivo do Windows ("CON", "nul", "COM1", com ou sem
     extensao) ganha um `_` depois do nome: "CON" vira "CON_" (ver `_NOMES_RESERVADOS_WINDOWS`).
     """
-    safe = _INVALID_FILENAME_CHARS.sub("_", title)
+    # `antigo` da o nome de antes de 30/12/2026, que guardava `# ^ [ ]`: quem procura nota ja escrita usa os dois.
+    safe = (_INVALID_ANTIGOS if antigo else _INVALID_FILENAME_CHARS).sub("_", title)
     safe = re.sub(r"_+", "_", safe).strip().rstrip(" .")
     if len(safe) > max_len:
         safe = safe[:max_len]
@@ -922,6 +929,11 @@ def ler_nota(caminho) -> str:
     um byte estragado segue UTF-8 (ver `codificacao.decodificar`).
     """
     return decodificar(Path(caminho).read_bytes()).replace("\r\n", "\n").replace("\r", "\n")  # como no read_text
+
+
+def ler_nota_para_gravar(caminho) -> str:
+    """`ler_nota` de quem vai gravar o texto de volta: levanta ValueError se ele sairia trocado."""
+    return decodificar_para_gravar(Path(caminho).read_bytes())
 
 
 def ler_texto_de_fora(caminho) -> str:

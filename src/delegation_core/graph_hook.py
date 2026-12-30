@@ -27,6 +27,8 @@ New in v0.7.1.
 from __future__ import annotations
 
 import platform
+import re
+import shlex
 import subprocess
 from pathlib import Path
 from .procs import sem_janela
@@ -73,14 +75,15 @@ def _hooks_dir(root: Path) -> Path:
 
 
 def _hook_script(repo_root: Path, graph_name: str | None) -> str:
-    name_arg = f' "{graph_name}"' if graph_name else ""
-    log_path = Path.home() / ".delegation_core" / "graph_rebuild.log"
-    python = str(_VENV_PYTHON)
+    # Literal: entre aspas duplas, `$` na pasta virava variavel e um nome com aspas virava comando em todo commit.
+    name_arg = f" {shlex.quote(graph_name)}" if graph_name else ""
+    log_path = shlex.quote(str(Path.home() / ".delegation_core" / "graph_rebuild.log"))
+    python = shlex.quote(str(_VENV_PYTHON))
     return (
         f"{_HOOK_MARKER}\n"
-        f'if [ -x "{python}" ]; then\n'
-        f'  ( "{python}" -m delegation_core.graph_hook_rebuild "{repo_root}"{name_arg} '
-        f'>> "{log_path}" 2>&1 & ) >/dev/null 2>&1 &\n'
+        f"if [ -x {python} ]; then\n"
+        f"  ( {python} -m delegation_core.graph_hook_rebuild {shlex.quote(str(repo_root))}{name_arg} "
+        f">> {log_path} 2>&1 & ) >/dev/null 2>&1 &\n"
         f"fi\n"
         f"{_HOOK_MARKER_END}\n"
     )
@@ -103,11 +106,29 @@ def install(path: str | Path = ".", name: str | None = None) -> dict:
     script = _hook_script(root, name)
 
     if hook_path.exists():
-        content = hook_path.read_text(encoding="utf-8")
+        try:
+            content = hook_path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return {"error": f"{hook_path} is not a text file; the graph hook was not installed"}
         if _HOOK_MARKER in content:
-            return {"status": "already installed", "path": str(hook_path)}
-        hook_path.write_text(content.rstrip() + "\n\n" + script, encoding="utf-8", newline="\n")
-        return {"status": "appended to existing post-commit hook", "path": str(hook_path)}
+            inicio, fim = content.index(_HOOK_MARKER), content.find(_HOOK_MARKER_END)
+            if fim < 0 or content[inicio:fim] == script[:script.index(_HOOK_MARKER_END)]:
+                return {"status": "already installed", "path": str(hook_path)}
+            if not any(q in content[inicio:fim] for q in (f'"{root}"', shlex.quote(str(root)))):
+                # pasta de ganchos dividida (core.hooksPath, worktree): trocar o bloco tirava o do outro
+                return {"error": f"{hook_path} already rebuilds the graph of another folder; run the uninstall there "
+                                 f"first, or keep it as it is"}
+            hook_path.write_text(content[:inicio] + script.rstrip("\n") + content[fim + len(_HOOK_MARKER_END):],
+                                 encoding="utf-8", newline="\n")
+            return {"status": "updated", "path": str(hook_path)}
+        primeira, _, resto = content.partition("\n")
+        if not primeira.startswith("#!"):
+            primeira, resto = "", content
+        elif not re.search(r"(^|[/\s])(ba|da|z|k|mk|a)?sh(\s|$)", primeira):
+            return {"error": f"{hook_path} is not a shell script ({primeira}); the graph hook was not installed"}
+        # No comeco: depois do conteudo de quem ja estava la, um `exit 0` no fim deixava este bloco sem rodar.
+        hook_path.write_text((primeira + "\n" if primeira else "") + script + resto, encoding="utf-8", newline="\n")
+        return {"status": "added to existing post-commit hook", "path": str(hook_path)}
 
     hook_path.write_text("#!/bin/sh\n" + script, encoding="utf-8", newline="\n")
     hook_path.chmod(0o755)
@@ -131,7 +152,7 @@ def uninstall(path: str | Path = ".") -> dict:
 
     start = content.index(_HOOK_MARKER)
     end = content.index(_HOOK_MARKER_END) + len(_HOOK_MARKER_END)
-    remaining = (content[:start] + content[end:]).strip("\n")
+    remaining = (content[:start] + content[end:].removeprefix("\n")).strip("\n")
 
     if remaining.strip() in ("", "#!/bin/sh"):
         hook_path.unlink()

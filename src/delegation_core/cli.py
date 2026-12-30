@@ -2169,7 +2169,7 @@ def _process_tracker():
     cfg = Config.load()
     if not cfg.is_configured():
         return None
-    return ProcessTracker(cfg.processes_path)
+    return ProcessTracker(cfg.processes_path, cfg)
 
 
 def _processos_desligados() -> bool:

@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 import threading
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from .codificacao import decodificar
 from .arquivos_json import substituir
@@ -292,8 +293,11 @@ def renomeada(cfg, de: str, para: str) -> None:
         logger.warning("historico nao acompanhou o rename %s -> %s: %s", de, para, e)
 
 
-def restaurar(vault, rel: str, n: int) -> dict:
-    """Volta a nota `rel` para a versao `n` (1 = a mais nova guardada).
+def restaurar(vault, rel: str, n: int, versao_id: int = 0) -> dict:
+    """Volta a nota `rel` para a versao `n` (1 = a mais nova guardada), ou para a de id `versao_id`.
+
+    A posicao anda quando outra versao entra: entre a lista e o pedido, a foto de hora em hora fazia a `n` ser outra,
+    e o texto errado voltava com `status: ok`. O id nao muda.
 
     Reversivel por construcao: o texto atual e guardado antes, com origem
     "antes de restaurar", entao desfazer uma restauracao e restaurar de novo.
@@ -306,9 +310,12 @@ def restaurar(vault, rel: str, n: int) -> dict:
     h = abrir(cfg)
     if h is None:
         return {"error": "historico desligado (historico_enabled=false)"}
-    texto = h.texto(rel, n)
+    versoes = h.versoes(rel, limite=10_000)
+    escolhida = next((v for v in versoes if (v["id"] == versao_id if versao_id else v["n"] == n)), None)
+    n = escolhida["n"] if escolhida else n
+    texto = h.texto_da(escolhida) if escolhida else None if versao_id else h.texto(rel, n)
     if texto is None:
-        return {"error": f"Version {n} of {rel} not found", "versions": len(h.versoes(rel, limite=10_000))}
+        return {"error": f"Version {n} of {rel} not found", "versions": len(versoes)}
     dest = resolve_in_vault(cfg.vault, rel)
     if dest is None:
         return {"error": f"Path outside the vault: {rel}"}
@@ -327,5 +334,8 @@ def restaurar(vault, rel: str, n: int) -> dict:
             vault.stamp_indexed([rel])
         r = {"status": "ok", "path": rel, "bytes": len(texto.encode("utf-8")), "recreated": True}
     if "error" not in r:
+        if escolhida:
+            r["restored"] = {"id": escolhida["id"], "origin": escolhida["origem"],
+                             "saved": datetime.fromtimestamp(escolhida["registrado_em"]).isoformat(timespec="seconds")}
         h.registrar(rel, texto, origem=f"restaurada da versao {n}")
     return r

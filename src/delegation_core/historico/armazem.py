@@ -228,8 +228,10 @@ class Historico:
         normalizar aqui, restaurar dava `\r\r\n` e a nota voltava com as linhas dobradas
         (CI de 17/11/2026)."""
         v = self._por_n(caminho, n)
-        if v is None:
-            return None
+        return None if v is None else self.texto_da(v)
+
+    def texto_da(self, v: dict) -> str:
+        """`texto` da versao ja escolhida: a posicao muda quando outra versao entra."""
         return self._decodificar(self.conteudo(v["sha"])).replace("\r\n", "\n")
 
     def diff(self, caminho: str, de: int = 2, para: int = 1, contexto: int = 3) -> dict:

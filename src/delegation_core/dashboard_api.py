@@ -916,13 +916,13 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             rel = str(data.get("path", "")).strip()
             try:
-                n = int(data.get("version", 0))
+                n, versao = int(data.get("version") or 0), int(data.get("version_id") or 0)
             except (TypeError, ValueError):
-                n = 0
-            if not rel or n < 1:
-                self._send_json({"error": "path and version (>= 1) are required"}, status=400)
+                n = versao = 0
+            if not rel or (n < 1 and versao < 1):
+                self._send_json({"error": "path and version_id (or version, >= 1) are required"}, status=400)
                 return
-            r = historico_vault.restaurar(_vault, rel, n)
+            r = historico_vault.restaurar(_vault, rel, n, versao)
             from . import envelhecimento_vault
             envelhecimento_vault.depois_de_restaurar(_vault.cfg, rel, r)
             self._send_json(r, status=400 if "error" in r else 200)
@@ -1642,7 +1642,7 @@ def run(port: int = 0, host: str = "127.0.0.1", parent_pid: int | None = None) -
         _vault._init()  # blocking: BGE + index ready before serving, once, not per-request
 
         from .tracker import ProcessTracker
-        _tracker = ProcessTracker(_cfg.processes_path)
+        _tracker = ProcessTracker(_cfg.processes_path, _cfg)
 
     server = ServidorHTTP((host, port), _Handler)
     actual_port = server.server_address[1]

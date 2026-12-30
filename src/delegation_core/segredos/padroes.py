@@ -188,6 +188,31 @@ def proteger(cfg, texto: str) -> tuple[str, dict[str, int]]:
     return redigir(texto, (token,) if token else ())
 
 
+def proteger_trecho(cfg, texto: str, ini: int, fim: int) -> tuple[str, dict[str, int]]:
+    """`proteger` so do que toca `texto[ini:fim]`, procurado no texto inteiro.
+
+    Quem troca um trecho de uma nota nao mexe no resto dela, e o segredo pode se formar com as linhas em volta: o
+    corpo de uma chave privada, o bearer com o valor na linha de baixo."""
+    if not getattr(cfg, "redigir_segredos", True):
+        return texto, {}
+    contagem: dict[str, int] = {}
+    token = getattr(cfg, "server_token", "") or ""
+    padroes = [Padrao("conhecido", re.compile(re.escape(token)))] if len(token) >= 12 else []
+    for p in (*padroes, *PADROES):
+        for m in reversed(list(p.regex.finditer(texto))):
+            alvo = m.group(p.grupo)
+            if (m.start() >= max(fim, ini + 1) or m.end() <= ini or not alvo or alvo.startswith("[REDIGIDO")
+                    or (p.valida is not None and not p.valida(m))):
+                continue
+            a, b = m.span(p.grupo)
+            capa = _cobrir(p.tipo, alvo)
+            texto = texto[:a] + capa + texto[b:]
+            contagem[p.tipo] = contagem.get(p.tipo, 0) + 1
+            muda = len(capa) - (b - a)
+            ini, fim = min(ini, a), max(fim + muda, a + len(capa))
+    return texto, contagem
+
+
 def achar(texto: str, extras: tuple[str, ...] = ()) -> dict[str, int]:
     """So a contagem, sem montar o texto novo."""
     return redigir(texto, extras)[1]

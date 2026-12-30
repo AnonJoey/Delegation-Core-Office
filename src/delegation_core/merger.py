@@ -20,7 +20,7 @@ Texto em comum (servidor, 10/12/2026):
 import logging
 import re
 
-from .notes import gravar_nota, ler_nota, nota_do_indice
+from .notes import gravar_nota, ler_nota_para_gravar, nota_do_indice
 
 logger = logging.getLogger("merger")
 
@@ -131,7 +131,11 @@ def try_merge(
             logger.debug("Skipping merge into %s — target too large", hit["path"])
             continue
 
-        existing_text = ler_nota(existing_path)
+        try:
+            existing_text = ler_nota_para_gravar(existing_path)
+        except ValueError as e:
+            logger.warning("Skipping merge into %s: %s", hit["path"], e)
+            continue
         comum = texto_em_comum(raw_text or note_content, existing_text)
         if comum < _MIN_TEXTO_EM_COMUM:
             logger.debug("Skipping merge into %s: %.0f%% of the text in common", hit["path"], 100 * comum)

@@ -123,6 +123,11 @@ def main() -> int:
 
     cfg = Config.load()
     graph_name = graphbridge._slugify(name or __import__("pathlib").Path(repo_root).resolve().name)
+    dono = graphbridge.de_outra_pasta(cfg, graph_name, Path(repo_root).resolve())
+    if dono:
+        sys.stderr.write(f"graph_hook_rebuild: graph '{graph_name}' belongs to {dono}; install the hook of "
+                         f"{repo_root} with another name\n")
+        return 1
     lock_path = cfg.graphs_dir / graph_name / ".rebuild.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
 

@@ -28,7 +28,9 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from .arquivos_json import gravar_por_temporario, ler_json, ler_json_para_gravar
+from .codificacao import decodificar_para_gravar
 from .locking import arquivo_travado
+from .segredos import proteger, proteger_trecho
 
 
 def hash_texto(dados: bytes | str) -> str:
@@ -114,20 +116,41 @@ def corrigir(vault, nota: str, trecho_antigo: str, trecho_novo: str, motivo: str
         return conflito
     if not trecho_antigo:
         return erros.entrada_invalida("old_text is required")
-    texto = p.read_text(encoding="utf-8-sig")
+    bruto = p.read_bytes()
+    try:
+        texto = decodificar_para_gravar(bruto)
+    except ValueError as e:
+        return erros.entrada_invalida(str(e))
     n = texto.count(trecho_antigo)
     if n != 1:
         return erros.entrada_invalida(
             f"old_text must appear exactly once in the note; it appears {n} times")
     rel = p.relative_to(vault.cfg.vault).as_posix()
-    _guardar_versao(vault.cfg, rel, texto.encode("utf-8"), "antes de corrigir")
+    _guardar_versao(vault.cfg, rel, bruto, "antes de corrigir")
     quando = datetime.now().strftime("%Y-%m-%d %H:%M")
+    motivo, no_motivo = proteger(vault.cfg, motivo)
     linha = f"\n\n> Correcao {quando}" + (f" ({autor})" if autor else "") + (f": {motivo}" if motivo else "") + "\n"
-    novo = texto.replace(trecho_antigo, trecho_novo).rstrip("\n") + linha
-    r = save_note(vault, rel, novo)
+    novo, no_texto = _trocar(vault.cfg, texto, trecho_antigo, trecho_novo)
+    r = save_note(vault, rel, novo.rstrip("\n") + linha, cobrir=False)
     if "error" in r:
         return r
-    return {"status": "ok", "path": rel, "hash": hash_texto(novo if not r.get("secrets_redacted") else p.read_bytes())}
+    return {"status": "ok", "path": rel, "hash": hash_texto(p.read_bytes()), **_cobertos(no_motivo, no_texto)}
+
+
+def _trocar(cfg, texto: str, antigo: str, novo: str) -> tuple[str, dict]:
+    """`texto` com o trecho trocado, coberto so o que toca o trecho: o resto da nota nao foi pedido, e uma senha de
+    exemplo em outro paragrafo sumia sem aviso."""
+    i = texto.index(antigo)
+    return proteger_trecho(cfg, texto[:i] + novo + texto[i + len(antigo):], i, i + len(novo))
+
+
+def _cobertos(*contagens: dict) -> dict:
+    """`{"secrets_redacted": ...}` com a soma, ou {} se nada foi coberto."""
+    soma: dict[str, int] = {}
+    for c in contagens:
+        for tipo, n in c.items():
+            soma[tipo] = soma.get(tipo, 0) + n
+    return {"secrets_redacted": soma} if soma else {}
 
 
 # ── propostas ────────────────────────────────────────────────────────────────
@@ -166,7 +189,12 @@ class Propostas:
             return erro
         if not texto_novo.strip():
             return erros.entrada_invalida("new_text is required")
-        atual = p.read_text(encoding="utf-8-sig")
+        try:
+            atual = decodificar_para_gravar(p.read_bytes())
+        except ValueError as e:
+            return erros.entrada_invalida(str(e))
+        texto_novo, no_texto = proteger(vault.cfg, texto_novo)
+        motivo, no_motivo = proteger(vault.cfg, motivo)
         if trecho_antigo and atual.count(trecho_antigo) != 1:
             return erros.entrada_invalida("old_text must appear exactly once in the note")
         item = {
@@ -181,7 +209,7 @@ class Propostas:
             itens = self._ler()
             itens.append(item)
             self._gravar(itens)
-        return item
+        return {**item, **_cobertos(no_texto, no_motivo)}
 
     def listar(self, status: str = "pending") -> list[dict]:
         itens = ler_json(self.caminho, list)
@@ -214,12 +242,16 @@ class Propostas:
             i = self._achar(itens, pid)
             if i is None:
                 return {"error": f"proposal {pid} not found"}
-            if i["status"] != "pending":
+            if i["status"] != "pending" and not (forcar and i["status"] == "stale"):
                 return {"error": f"proposal {i['id']} is {i['status']}"}
             p = resolve_in_vault(Path(cfg.vault), i["path"])
             if p is None or not p.is_file():
                 return {"error": f"note {i['path']} no longer exists"}
-            atual = p.read_text(encoding="utf-8-sig")
+            bruto = p.read_bytes()
+            try:
+                atual = decodificar_para_gravar(bruto)
+            except ValueError as e:
+                return {"error": str(e)}
             if hash_texto(atual) != i["base_hash"] and not forcar:
                 i["status"] = "stale"
                 self._gravar(itens)
@@ -227,32 +259,29 @@ class Propostas:
             if i["kind"] == "replace":
                 if atual.count(i["old_text"]) != 1:
                     return {"error": "old_text no longer appears exactly once"}
-                novo = atual.replace(i["old_text"], i["new_text"])
+                novo, cobertos = _trocar(cfg, atual, i["old_text"], i["new_text"])
             else:
-                novo = atual.rstrip("\n") + "\n\n" + i["new_text"].strip("\n") + "\n"
-            _guardar_versao(cfg, i["path"], atual.encode("utf-8"), f"antes da proposta {i['id']}")
+                anexo, cobertos = proteger(cfg, i["new_text"].strip("\n"))
+                novo = atual.rstrip("\n") + "\n\n" + anexo + "\n"
+            _guardar_versao(cfg, i["path"], bruto, f"antes da proposta {i['id']}")
             r = gravar(i["path"], novo)
             if "error" in r:
                 return r
             i["status"] = "applied"
             i["decided"] = datetime.now().isoformat(timespec="seconds")
             self._gravar(itens)
-            return {"status": "ok", "id": i["id"], "path": i["path"]}
+            return {"status": "ok", "id": i["id"], "path": i["path"], **_cobertos(cobertos)}
 
 
 def _gravar_arquivo(cfg):
-    """Escreve a nota (com segredo coberto), atomico, sem abrir o ChromaDB."""
-    from .notes import resolve_in_vault
-    from .notewriter import _proteger
+    """Escreve a nota, atomico e com o modo que ela tinha, sem abrir o ChromaDB. O texto ja vem coberto de `aplicar`."""
+    from .notes import gravar_nota, resolve_in_vault
 
     def gravar(rel: str, texto: str) -> dict:
         p = resolve_in_vault(Path(cfg.vault), rel)
         if p is None:
             return {"error": f"Path outside the vault: {rel}"}
-        texto, _ = _proteger(cfg, texto)
-        # Temporario oculto (ponto na frente) e que nao termina em `.md`: fica dentro do vault,
-        # e `<nota>.md.tmp` aparecia para o editor de notas e para o sync.
-        gravar_por_temporario(p, texto, prefixo=".")
+        gravar_nota(p, texto)
         return {"status": "ok"}
     return gravar
 
@@ -284,8 +313,8 @@ def cmd_proposals(args) -> int:
         return 0
     if args.acao == "reject":
         i = ps.rejeitar(args.id)
-        print(f"{args.id}: {'rejected' if i else 'not found'}")
-        return 0 if i else 1
+        print(f"{args.id}: {i['status'] if i else 'not found'}")
+        return 0 if i and i["status"] == "rejected" else 1
     if args.acao == "apply":
         from .delegacao import _delegate
         from .config import Config

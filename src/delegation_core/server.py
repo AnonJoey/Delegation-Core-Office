@@ -1404,17 +1404,19 @@ def vault_note_diff(note: str, from_version: int = 2, to_version: int = 1) -> st
 
 
 @mcp.tool()
-async def vault_note_restore(note: str, version: int) -> str:
+async def vault_note_restore(note: str, version: int = 0, version_id: int = 0) -> str:
     """Put a saved version of a note back on disk, and reindex it.
 
     Reversible: the current text is saved as a version first, so restoring
     again undoes this. A deleted note comes back at its old path. Use
-    vault_note_history to pick the version number.
+    vault_note_history to pick the version: pass its `id` as `version_id`,
+    which stays the same when a newer version is saved in between, or its
+    position as `version`. The answer says which version came back.
     """
     rel, erro = _caminho_da_nota(note)
     if erro:
         return json.dumps(erro, ensure_ascii=False)
-    r = await asyncio.to_thread(historico_vault.restaurar, _vault, rel, version)
+    r = await asyncio.to_thread(historico_vault.restaurar, _vault, rel, version, version_id)
     envelhecimento_vault.depois_de_restaurar(_vault.cfg, rel, r)
     if "error" in r:
         return json.dumps(erros.nao_encontrado(r["error"]) if "not found" in r["error"]
@@ -3608,7 +3610,7 @@ def run_server(cfg: Config):
     mcp.instructions = instrucoes_para(cfg.engine_mode, getattr(cfg, "tool_policies", None))
     _engine  = DelegationEngine(cfg)
     _vault   = VaultManager(cfg)
-    _tracker = ProcessTracker(cfg.processes_path)
+    _tracker = ProcessTracker(cfg.processes_path, cfg)
     _ingest  = IngestManager(_vault)
 
     def _cleanup():
