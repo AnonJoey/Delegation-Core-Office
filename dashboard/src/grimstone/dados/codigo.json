@@ -1429,11 +1429,11 @@
   {
    "arquivos": 142,
    "caminho": "",
-   "linhas": 37260,
+   "linhas": 37380,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 37260
+    "autoral": 37380
    }
   },
   {
@@ -1539,6 +1539,16 @@
    }
   },
   {
+   "arquivos": 3,
+   "caminho": "agenda/",
+   "linhas": 441,
+   "nome": "agenda",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 441
+   }
+  },
+  {
    "arquivos": 4,
    "caminho": "passagem/",
    "linhas": 425,
@@ -1556,16 +1566,6 @@
    "origem": "autoral",
    "por_origem": {
     "autoral": 421
-   }
-  },
-  {
-   "arquivos": 3,
-   "caminho": "agenda/",
-   "linhas": 415,
-   "nome": "agenda",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 415
    }
   },
   {
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 92266,
-  "linhas_autorais": 45641,
+  "linhas": 92412,
+  "linhas_autorais": 45787,
   "modulos": 26,
   "testes": {
-   "arquivos": 459,
-   "funcoes": 4401
+   "arquivos": 461,
+   "funcoes": 4418
   }
  },
  "versao": "0.18.1"
