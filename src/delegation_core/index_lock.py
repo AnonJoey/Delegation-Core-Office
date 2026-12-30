@@ -6,6 +6,7 @@ any import from it.
 
 import functools
 import logging
+import re
 import threading
 from contextlib import contextmanager
 
@@ -136,8 +137,12 @@ def abrir_cliente(cfg):
         try:
             return ClienteSqlite(cfg.sqlite_path)
         except sqlite3.DatabaseError as e:
-            if isinstance(e, sqlite3.OperationalError) and "lock" in str(e).lower():
-                raise          # outro processo escrevendo: nao e dano
+            # So dano no arquivo leva a quarentena (SQLITE_CORRUPT 11, SQLITE_NOTADB 26). Trava, permissao, disco
+            # cheio e falta de descritores passam: um indice bom era posto de lado e refeito do zero (30/12/2026).
+            # Esquema que este codigo nao sabe ler tambem se refaz: vem como erro generico, e so a mensagem distingue.
+            if (getattr(e, "sqlite_errorcode", None) or 0) & 0xFF not in (11, 26) and not re.search(
+                    r"malformed|not a database|unsupported file format|no such column|has (no|\d+) column", str(e), re.I):
+                raise
             # Arquivo que o SQLite nao le ("not a database", "malformed"): o indice
             # e derivado dos markdowns. Poe de lado, sem apagar, e o daemon refaz.
             logger.error("Indice SQLite ilegivel (%s): posto em quarentena para reconstrucao", e)

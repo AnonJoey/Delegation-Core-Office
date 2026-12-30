@@ -209,6 +209,8 @@ def contar_linhas(b: bytes) -> int:
 
 
 def guardar(conteudo: str, comando: str, codigo: int | None = None, mostrado_ate: int = 1) -> dict | None:
+    # Surrogate solto (emoji cortado na saida) nao vira UTF-8: levantava no lugar de mostrar a saida.
+    conteudo, comando = (x.encode("utf-8", "replace").decode("utf-8") for x in (conteudo, comando))
     b = conteudo.encode("utf-8")
     if not b:
         return None
@@ -222,7 +224,7 @@ def guardar(conteudo: str, comando: str, codigo: int | None = None, mostrado_ate
         if atendido:
             return g
     try:
-        b = cobrir(conteudo).encode("utf-8")
+        b, comando = cobrir(conteudo).encode("utf-8"), cobrir(comando)
     except Exception as e:  # noqa: BLE001 - sem conseguir cobrir nao guarda: o chamador mostra a saida inteira
         logger.warning("saida nao guardada, a redacao falhou (%s): %s", type(e).__name__, e)
         return None
@@ -254,7 +256,7 @@ def recuperar(h: str, a_partir: int = 0) -> dict | None:
         return None
     comando, b, total, mostrado, codigo, criado = linha
     texto = b.decode("utf-8", "replace")
-    inicio = a_partir or 1
+    inicio = max(a_partir, 1)
     if inicio > 1:
         texto = "\n".join(texto.split("\n")[inicio - 1:])
     return {"hash": h, "command": comando, "exit_code": codigo, "total_lines": total,

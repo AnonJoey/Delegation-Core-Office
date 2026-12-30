@@ -140,6 +140,8 @@ def ocr(caminho: Path, tessdata: str | Path | None = None, idiomas: tuple[str, .
         return "", f"tesseract falhou: {e}"
     texto = "\n".join(l.rstrip() for l in r.stdout.splitlines())
     texto = re.sub(r"\n{3,}", "\n\n", texto).strip()
+    if not texto and r.returncode:
+        return "", f"tesseract falhou (codigo {r.returncode}): {' '.join((r.stderr or '').split())[:200]}"
     return texto, "" if texto else "OCR nao achou texto"
 
 

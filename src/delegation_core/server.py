@@ -2325,7 +2325,7 @@ async def ask_vault(question: str, limit: int = 5, scope: str = "notes", folder:
                 texto = ler_nota(_vault.cfg.vault / (h.get("path") or ""))
             except OSError:
                 continue
-        fontes.append(Fonte(str(h.get("path")), janela(texto, termos, 1500)))
+        fontes.append(Fonte(str(h.get("path")), await asyncio.to_thread(janela, texto, termos, 1500)))
         if h.get("superseded_by"):
             avisos[str(h.get("path"))] = [s.get("by") for s in h["superseded_by"]]
     perguntar = sonho_vault.perguntar_local(_vault.cfg, max_tokens=900, tarefa="resposta")
@@ -3361,17 +3361,20 @@ async def compress_output(content: str, context: str = "", kind: str = "auto") -
 def recall_output(hash: str, from_line: int = 0) -> str:
     """Original output that a filter or compressor cut: the hash from a `recall <hash>` hint
     or from `Retrieve more: hash=<hash>`. from_line skips ahead."""
-    from .compressao.ccr import Guarda
+    from .compressao.ccr import Guarda, GuardaIndisponivel
     from .filtros_saida import execucao
     r = execucao.recuperar(hash, from_line)
     if r is None:
         # Chave de 24 hex (compressores do Headroom) ou 12 hex (SmartCrusher):
         # o original guardado por compress_output ou pelo proxy.
-        texto = Guarda().get(hash)
+        try:
+            texto = Guarda().get(hash)
+        except GuardaIndisponivel as e:
+            return json.dumps(erros.indisponivel(f"the file of saved outputs cannot be read: {e}"))
         if texto is not None:
-            linhas = texto.split("\n")
-            r = {"hash": hash, "total_lines": len(linhas), "from_line": from_line or 1,
-                 "output": "\n".join(linhas[(from_line or 1) - 1:])}
+            linhas, inicio = texto.split("\n"), max(from_line, 1)
+            r = {"hash": hash, "total_lines": len(linhas), "from_line": inicio,
+                 "output": "\n".join(linhas[inicio - 1:])}
     if r is None:
         return json.dumps(erros.nao_encontrado(f"no saved output for {hash}"))
     return json.dumps(r, ensure_ascii=False)

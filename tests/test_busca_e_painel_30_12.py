@@ -114,9 +114,12 @@ def test_nota_ilegivel_nao_para_a_busca_por_palavras(v, srv):
         hits, modo = busca_hibrida.buscar_com_modo(v, "palavra3xyz", reordenar=False)
     finally:
         p.chmod(0o644)
-    assert modo == "hybrid" and hits[0]["path"] == "Reference/n3.md"
+    # Pelo indice de palavras: a ordem final desempata pela densa, que com o duble do modelo segue a ordem do disco.
+    palavras = busca_hibrida._estado["indice"]
+    assert modo == "hybrid" and hits and palavras.buscar("palavra3xyz")[0][0] == "Reference/n3.md"
     busca_hibrida._estado["sincronizado_em"] = 0.0
-    assert busca_hibrida.buscar_com_modo(v, "palavra1xyz", reordenar=False)[0][0]["path"] == "Reference/n1.md"
+    busca_hibrida.buscar_com_modo(v, "palavra1xyz", reordenar=False)
+    assert palavras.buscar("palavra1xyz")[0][0] == "Reference/n1.md"
 
 
 def test_acerto_so_lexico_traz_cliente_subtipo_e_acento(v, srv):

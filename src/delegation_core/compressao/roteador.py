@@ -17,6 +17,7 @@ ela ja resolve, para ali. O tipo pode ser forcado (`kind`).
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 
@@ -72,7 +73,28 @@ def _codigo(texto: str, contexto: str, guarda):
         return None
 
 
+logger = logging.getLogger("compressao.roteador")
+
+
+def inteiro(conteudo: str) -> dict:
+    """O texto como veio, quando nao da para guardar o original: melhor inteiro que cortado sem volta."""
+    n = _tokens(conteudo)
+    return {"content_type": "text", "confidence": None, "compressor": "none", "output": conteudo,
+            "cache_key": None, "raw_tokens": n, "shown_tokens": n}
+
+
 def comprimir(conteudo: str, contexto: str = "", tipo: str = "auto", bias: float = 1.0,
+              guardar: bool = True, kompress: bool = True) -> dict:
+    """`_comprimir`, com o texto inteiro no lugar de um corte cujo original nao pode ser guardado."""
+    from .ccr import GuardaIndisponivel
+    try:
+        return _comprimir(conteudo, contexto, tipo, bias, guardar, kompress)
+    except GuardaIndisponivel as e:
+        logger.warning("saida nao comprimida, o original nao pode ser guardado (%s)", e)
+        return inteiro(conteudo)
+
+
+def _comprimir(conteudo: str, contexto: str = "", tipo: str = "auto", bias: float = 1.0,
               guardar: bool = True, kompress: bool = True) -> dict:
     from .headroom_py.transforms.content_detector import detect_content_type
     from .headroom_py.transforms.lossless_compaction import compact_lossless

@@ -148,6 +148,7 @@ NO_TEXT_MARKER = "[no extractable text]"
 #: paragrafo e uma unidade pequena demais para a conta significar alguma coisa.
 MIN_CHARS_TOTAL = 200
 MIN_CHARS_POR_PAGINA = 40
+MIN_CHARS_PAGINA_CHEIA = 600  # cerca de dois paragrafos: mais que capa ou carimbo
 
 
 def sem_substancia(texto: str, *, paginas: int | None = None) -> bool:
@@ -332,6 +333,18 @@ def _html(path: Path) -> str:
     return texto
 
 
+def aviso_de_paginas_sem_texto(numeros: list[int]) -> str:
+    """A linha que diz quais paginas nao tem texto a ler, ou "" se todas tem."""
+    if not numeros:
+        return ""
+    faixas, inicio = [], numeros[0]
+    for n, seguinte in zip(numeros, [*numeros[1:], None]):
+        if seguinte != n + 1:
+            faixas.append(str(n) if n == inicio else f"{inicio}-{n}")
+            inicio = seguinte
+    return f"\n\n[Pages with no text to read (scanned or blank): {', '.join(faixas)}]"
+
+
 def _pdf(path: Path) -> str:
     import pypdf
     # O pypdf avisa a cada fonte CFF e a cada objeto malformado: 5.282 e 733 linhas em 27
@@ -339,17 +352,22 @@ def _pdf(path: Path) -> str:
     # verdade levanta excecao, e e essa que o chamador registra.
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     reader = pypdf.PdfReader(str(path))
-    pages = []
+    pages: list[str] = []
+    com_texto: set[int] = set()
     for i, page in enumerate(reader.pages):
         text = page.extract_text() or ""
         if text.strip():
             pages.append(f"[Page {i + 1}]\n{text.strip()}")
+            com_texto.add(i + 1)
     texto = "\n\n".join(pages)
-    if sem_substancia(texto, paginas=len(reader.pages)):
+    # Uma pagina cheia no meio de 60 escaneadas era descartada pelo piso por pagina. Capa curta e carimbo nao bastam:
+    # sintetizados, viram nota inventada.
+    cheia = any(len(p) >= MIN_CHARS_PAGINA_CHEIA for p in pages)
+    if not cheia and sem_substancia(texto, paginas=len(reader.pages)):
         return no_text_stub(path, formato="PDF (scanned or image-only)",
                             unidade="Pages", total=len(reader.pages),
                             extraido=len(texto.strip()))
-    return texto
+    return texto + aviso_de_paginas_sem_texto([i for i in range(1, len(reader.pages) + 1) if i not in com_texto])
 
 
 def _docx(path: Path) -> str:
@@ -427,18 +445,18 @@ def extract_pages(path: Path) -> list[str]:
     """Return per-page text for PDFs. Returns [] for non-PDFs or on extraction error.
 
     Each element is the non-empty text of one page. Blank pages are dropped.
-    Used by splitter.py to decide whether to split a PDF by page groups.
     """
+    return [texto for texto in paginas_do_pdf(path) if texto]
+
+
+def paginas_do_pdf(path: Path) -> list[str]:
+    """O texto de cada pagina, "" na que nao tem: o splitter precisa do numero de verdade de cada uma."""
     if path.suffix.lower() != ".pdf":
         return []
     try:
         import pypdf
         reader = pypdf.PdfReader(str(path))
-        return [
-            page.extract_text().strip()
-            for page in reader.pages
-            if (page.extract_text() or "").strip()
-        ]
+        return [(page.extract_text() or "").strip() for page in reader.pages]
     except Exception as e:
         logger.warning("extract_pages failed for %s: %s", path.name, e)
         return []

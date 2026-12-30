@@ -274,7 +274,9 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
             for link in _countable_wikilinks(content):
                 key = nome_de_link(link)
                 if key in resolvable:
-                    linked_to.add(key)
+                    if key not in link_names_for_stem(n["stem"]) \
+                            and key not in {nome_de_link(x) for x in frontmatter_aliases(content)}:  # nao de si para si
+                        linked_to.add(key)
                 elif key in folder_markers:
                     # This vault ends notes with `[[reference]] #digest #pdf`
                     # — a categorisation marker naming a folder, not a link

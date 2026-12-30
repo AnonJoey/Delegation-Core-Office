@@ -225,12 +225,14 @@ async function atualizarHud() {
 
 // ---------------------------------------------------------------- arquivo
 
+let erroDasPastas = "";
 let pastas = [], pastaAberta = null, proximaPagina = 0;
 
 async function carregarArquivo() {
   try {
     pastas = (await api("/api/vault/tree")).directories || [];
-  } catch { pastas = []; }
+    erroDasPastas = "";
+  } catch (e) { pastas = []; erroDasPastas = String(e.message || e); }
   desenharPastas();
 }
 
@@ -239,7 +241,7 @@ function desenharPastas() {
   const ul = $("pastas");
   ul.replaceChildren();
   const visiveis = pastas.filter((p) => !filtro || p.path.toLowerCase().includes(filtro));
-  if (!visiveis.length) ul.append(el("li", { class: "vazio", text: t("nada") }));
+  if (!visiveis.length) ul.append(el("li", { class: "vazio", text: erroDasPastas || t("nada") }));
   for (const p of visiveis) {
     ul.append(el("li", {}, el("button", {
       type: "button", class: `pasta nivel-${Math.min(3, p.depth || 0)}`, "aria-current": String(p.path === pastaAberta),
@@ -256,6 +258,7 @@ async function abrirPasta(caminho, acrescentar = false) {
   if (!acrescentar) ul.replaceChildren();
   try {
     const r = await api(`/api/vault/notes?dir=${encodeURIComponent(caminho)}&offset=${proximaPagina}&limit=100`);
+    if (pastaAberta !== caminho) return;  // outra pasta foi aberta durante o pedido
     for (const n of r.notes || []) {
       ul.append(el("li", {}, el("button", { type: "button", class: "item-nota", "data-caminho": n.path, onclick: () => abrirNota(n.path) },
         el("span", { class: "nome", text: n.title }))));
@@ -264,7 +267,9 @@ async function abrirPasta(caminho, acrescentar = false) {
     $("mais-notas").hidden = !r.has_more;
     if (!ul.children.length) ul.append(el("li", { class: "vazio", text: t("nada") }));
   } catch (e) {
-    ul.replaceChildren(el("li", { class: "vazio", text: String(e.message || e) }));
+    if (pastaAberta !== caminho) return;
+    const aviso = el("li", { class: "vazio", text: String(e.message || e) });
+    if (acrescentar) ul.append(aviso); else ul.replaceChildren(aviso);
   }
 }
 
@@ -645,12 +650,12 @@ async function carregarPainel() {
   }
 
   const [procs, vigia] = await Promise.all([
-    api("/api/processes?status=active").catch(() => ({ processes: [] })),
-    api("/api/vigia").catch(() => ({})),
+    api("/api/processes?status=active").catch((e) => ({ erro: String(e.message || e) })),
+    api("/api/vigia").catch((e) => ({ erro: String(e.message || e) })),
   ]);
   const ulp = $("lista-processos");
   ulp.replaceChildren();
-  if (!(procs.processes || []).length) ulp.append(el("li", { class: "vazio", text: t("sem_processos") }));
+  if (!(procs.processes || []).length) ulp.append(el("li", { class: "vazio", text: procs.erro || t("sem_processos") }));
   for (const p of procs.processes || []) {
     const passos = p.steps || [], feitos = passos.filter((x) => x.done).length;
     const celulas = el("span", { class: "celulas" }, el("b", { text: "#".repeat(feitos) }), ".".repeat(Math.max(0, passos.length - feitos)));
@@ -662,7 +667,7 @@ async function carregarPainel() {
   ula.replaceChildren();
   const itens = [...((vigia.alertas || {}).abertos || []).map((a) => ({ rotulo: a.severidade || "!", texto: a.mensagem })),
     ...((vigia.atencao || {}).itens || []).map((i) => ({ rotulo: i.tipo || "", texto: i.texto }))];
-  if (!itens.length) ula.append(el("li", { class: "vazio", text: t("tudo_calmo") }));
+  if (!itens.length) ula.append(el("li", { class: "vazio", text: vigia.erro || t("tudo_calmo") }));
   for (const i of itens.slice(0, 12)) ula.append(el("li", {}, el("span", { class: "rotulo", text: i.rotulo }), el("span", { text: i.texto })));
 
   const porPasta = new Map();

@@ -834,6 +834,9 @@ function explorerRows(nodes, out) {
         data-path="${escapeHtml(note.path)}" tabindex="-1"
         role="treeitem">${escapeHtml(note.title)}</div>`);
     }
+    if (listing.error) {
+      out.push(`<div class="list-item ${indentClass(n.depth + 1)}">Could not load: ${escapeHtml(listing.error)}</div>`);
+    }
     if (listing.has_more) {
       const shown = listing.offset + listing.notes.length;
       out.push(`<button class="list-more ${indentClass(n.depth + 1)}" data-more="${escapeHtml(n.path)}"
@@ -977,7 +980,7 @@ function toggleFolder(dir) {
   else collapsedDirs.add(dir);
   renderExplorer();
   // Fetch on first open only; the cache is what makes reopening instant.
-  if (!collapsedDirs.has(dir) && !notesByDir.has(dir)) loadNotes(dir);
+  if (!collapsedDirs.has(dir) && (!notesByDir.has(dir) || notesByDir.get(dir).failed)) loadNotes(dir);
 }
 
 async function loadNotesBrowser() {
@@ -1010,11 +1013,16 @@ async function loadNotes(dir, offset = 0, append = false) {
     notesByDir.set(dir, listing);
     currentListing = listing;
   } catch (e) {
-    // Cache the failure too, so an unreadable directory does not re-request on
-    // every re-render; reopening it is what retries.
-    const empty = { dir, total: 0, offset: 0, notes: [], has_more: false };
-    notesByDir.set(dir, empty);
-    currentListing = empty;
+    // A failed "Load more" keeps the notes already listed. The failure of the
+    // first page is kept too, marked, so a re-render does not ask again;
+    // reopening the folder does.
+    const prev = append && notesByDir.get(dir);
+    const listing = {
+      ...(prev || { dir, total: 0, offset: 0, notes: [], has_more: false }),
+      failed: !prev, error: String(e.message || e),
+    };
+    notesByDir.set(dir, listing);
+    currentListing = listing;
   }
   renderExplorer();
 }
@@ -1026,7 +1034,7 @@ function selectFolder(dir) {
   const parts = dir.split("/");
   for (let i = 1; i <= parts.length; i++) collapsedDirs.delete(parts.slice(0, i).join("/"));
   renderExplorer();
-  if (!notesByDir.has(dir)) loadNotes(dir);
+  if (!notesByDir.has(dir) || notesByDir.get(dir).failed) loadNotes(dir);
 }
 
 function setupNotesFilter() {
@@ -1135,6 +1143,9 @@ async function selectNote(path, el) {
 
   try {
     const note = await apiGet(`/api/vault/note?path=${encodeURIComponent(path)}`);
+    // Another note was opened while this one was loading: showing it would leave
+    // one note on screen and the other as the target of Rename and Save.
+    if (currentNotePath !== path) return;
     currentNoteContent = note.content;
     currentNoteHash = note.hash || "";
     noteChangedSinceOpened = false;
@@ -1173,6 +1184,7 @@ async function selectNote(path, el) {
     wrapper.hidden = false;
     activateTab("notes");
   } catch (e) {
+    if (currentNotePath !== path) return;
     state.innerHTML = paneState("Could not load note", "The file may have been moved or deleted.");
   }
 }

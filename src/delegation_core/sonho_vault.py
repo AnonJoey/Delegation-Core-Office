@@ -160,7 +160,7 @@ def sonhar(vault, perguntar, dias: float = 2.0, vizinhos: int = 3, limite_notas:
     raiz = Path(cfg.vault)
     t0 = time.monotonic()
     recentes = notas_recentes(cfg, dias, limite_notas)
-    pares = julgados = 0
+    pares = julgados = invalidos = 0
     achados_lista, descartados = [], []
     for rel in recentes:
         try:
@@ -194,7 +194,14 @@ def sonhar(vault, perguntar, dias: float = 2.0, vizinhos: int = 3, limite_notas:
             try:
                 v = contradicao.julgar(perguntar, ta, data_a, f"{ta}\n{ca}", tb, data_b, f"{tb}\n{cb}")
             except Exception as e:  # noqa: BLE001
+                invalidos += 1
                 descartados.append({"a": rel, "b": b, "motivo": f"modelo falhou: {e}"})
+                continue
+            if v.relacao == "invalido":
+                # Resposta vazia ou sem JSON nao e julgamento: contada como um, a noite de modelo quebrado saia igual a
+                # uma noite sem contradicao.
+                invalidos += 1
+                descartados.append({"a": rel, "b": b, "motivo": "; ".join(v.problemas)})
                 continue
             julgados += 1
             item = {"a": rel, "b": b, "relacao": v.relacao, "citacao_a": v.citacao_a,
@@ -226,7 +233,7 @@ def sonhar(vault, perguntar, dias: float = 2.0, vizinhos: int = 3, limite_notas:
         lembr = reg.mais_lembradas(desde=semana, limite=10)
         lacunas = reg.lacunas(desde=semana)[:10]
         estat = reg.estatisticas()
-    return {"notas_recentes": len(recentes), "pares": pares, "julgados": julgados,
+    return {"notas_recentes": len(recentes), "pares": pares, "julgados": julgados, "sem_resposta": invalidos,
             "achados": achados_lista, "descartados": descartados, "mais_lembradas": lembr,
             "lacunas": lacunas, "recordacao": estat, "segundos": round(time.monotonic() - t0, 1)}
 
@@ -238,7 +245,9 @@ def relatorio(r: dict, hoje: str) -> tuple[str, str]:
     ln = ["---", "gerado_por: sonho", "---", "", "## Resumo", "",
           f"O sonho leu {r['notas_recentes']} notas recentes, comparou {r['pares']} pares com notas mais "
           f"antigas e confirmou {n} casos em que a nota nova atualiza ou contradiz a antiga. "
-          f"{len(r['descartados'])} candidatos cairam na conferencia de citacao ou na confirmacao.", ""]
+          f"{len(r['descartados']) - r.get('sem_resposta', 0)} candidatos cairam na conferencia de citacao ou na confirmacao.", ""]
+    if r.get("sem_resposta"):
+        ln[-1:] = [f"Em {r['sem_resposta']} pares o modelo local nao deu resposta que se possa ler.", ""]
     ln += ["## A nota nova muda o que a antiga diz", ""]
     if not r["achados"]:
         ln.append("Nenhum caso confirmado.")
@@ -282,4 +291,6 @@ def sonhar_e_registrar(vault, dias: float = 2.0, escrever_nota: bool = True, per
         titulo, corpo = relatorio(r, datetime.now().strftime("%Y-%m-%d"))
         nota = create_note(vault, "Reference", titulo, corpo)
         r["nota"] = nota.get("path") or nota.get("error")
+    if r["pares"] and r["sem_resposta"] == r["pares"]:
+        r["error"] = f"the local model gave no usable answer for any of the {r['pares']} pairs"
     return r

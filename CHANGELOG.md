@@ -14,6 +14,8 @@ This changelog is derived directly from the canonical versioning recorded across
 - **A private key and a bearer value on the next line are covered in the `logs` tool and in the dashboard log view.** A change made after v0.18.0 covered each line on its own, so the body of a private key and a bearer value on the next line were returned in clear. A key whose first or last line is missing from the part of the file that is read is still not recognized.
 - **`export` and `backup` leave out the credentials of the registered MCP servers.** `mcp_workspaces.json` went into the package as it was, with the values of `env` and `headers`. They are now empty in the package and listed among the keys left out, and an import keeps the ones of the machine, with the `args`, `url` and `command` in which the export covered a credential. A token in `args` whose format is not recognized still goes in the package. Packages made before this change still hold them.
 - **Saving a note in the dashboard no longer copies a credential, or a file outside the vault, into the note history.** The text sent was recorded as it came, while the note on disk had the credential covered; and a path outside the vault was refused only after the file had been recorded.
+- **A credential typed in a command is covered in the saved outputs.** Only the output was covered; the command went to `saidas.sqlite3` as typed, and `recall_output` returned it. Rows saved before this change keep it until they expire (30 days).
+- **A manual handoff goes only to the repository it was written in, with credentials covered.** The project is the name of the folder, so two repositories with the same name received each other's handoffs. Handoffs are off by default.
 - **The configuration folder is readable by its owner only.** It was created with the default umask (0755 on most systems). It is now created with 0700, and the daemon removes group and other access from an existing one when it starts. Files inside keep their mode. On Windows the folder keeps the permissions it inherits.
 
 ### Fixed
@@ -75,6 +77,14 @@ This changelog is derived directly from the canonical versioning recorded across
 - **A note cited by an alias or by its name without the date is no longer counted as an orphan.**
 - **Tables and groups in a slide, and the columns beyond the first row of a spreadsheet, are no longer lost** in the conversion to text.
 - **The dashboard** opens a note saved in cp1252, draws two notes with the same file name as two, and reads the text `"false"` as off. `feedback_report` ignores a line without a vote.
+- **A healthy SQLite index is no longer set aside because of a permission, a full disk or too many open files.** Only a file that SQLite reports as damaged goes to quarantine and is rebuilt.
+- **In the classic dashboard, opening a second note while the first loads no longer leaves one on screen and the other as the target of Rename.** A failed "Load more" keeps the notes already listed, and the Observatory shows a network error instead of an empty list.
+- **A page with text among scanned pages of a PDF is indexed**, the pages without text are listed, and sections carry the real page numbers. An image with no text read is no longer sent to the model to be written up as a note, and a failure of `tesseract` is reported as one.
+- **`compress_output` returns the whole text when the original cannot be saved**, and `recall_output` answers `unavailable`; both raised an error. A negative `from_line` starts at the first line, and an output with half an emoji no longer raises.
+- **A dream run in which the model gave no usable answer says so.** It looked the same as a run that found no contradiction.
+- **A scheduled reindex that joins one already running gets its outcome.** The task stayed as `em_segundo_plano`, so a failure was never counted.
+- **The API proxy keeps text with U+2028 whole after a recovery.**
+- **`doctor`** checks graphs built from a subfolder or a worktree, and one check that fails no longer ends the command. `usage_report` counts errors with a long message.
 - **Documentation.** `compress`, `ask_vault` and search summaries are described for each engine mode, the network table includes PyPI and the dashboard download, the token paragraph says which token goes where, and `ocr-setup` is spelled as the command is.
 
 ---

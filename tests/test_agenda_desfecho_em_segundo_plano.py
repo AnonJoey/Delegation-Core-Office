@@ -71,6 +71,29 @@ def test_enquanto_roda_nao_diz_ok_nem_zera_as_falhas(cfg, tmp_path):
     _estado(v, "reindex-noturno", "ultimo_status", "ok")
 
 
+@pytest.mark.parametrize("falha", [False, True])
+def test_pedido_que_se_junta_a_um_reindex_em_curso_recebe_o_desfecho_dele(cfg, tmp_path, falha):
+    # Em 30/12/2026 a tarefa ficava "em_segundo_plano" para sempre: a fila devolvia o job ja aberto e nao a chamava.
+    solta, comecou = threading.Event(), threading.Event()
+
+    def reindex(force=False):
+        comecou.set()
+        solta.wait(PRAZO_S)
+        if falha:
+            raise RuntimeError("disco cheio")
+
+    v = _montar(cfg, tmp_path, reindex)
+    try:
+        aberto = jobs.submit("vault_reindex:incremental", reindex, force=False)
+        assert comecou.wait(PRAZO_S)
+        e = v.rodar("reindex-noturno", agora=AGORA)
+        assert e["ultimo_resultado"] == {"job_id": aberto} and e["ultimo_status"] == "em_segundo_plano"
+    finally:
+        solta.set()
+    e = _estado(v, "reindex-noturno", "ultimo_status", "erro" if falha else "ok")
+    assert e["falhas_seguidas"] == int(falha)
+
+
 def test_desfecho_que_chega_antes_do_fim_da_entrega_nao_e_coberto(cfg, tmp_path):
     def na_hora(nome, fn, **kw):
         try:

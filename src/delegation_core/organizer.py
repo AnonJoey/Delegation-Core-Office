@@ -27,6 +27,7 @@ from pathlib import Path
 from .arquivos_json import gravar_json, ler_json
 from .classifier import classify
 from .extractor import SUPPORTED, extract, format_label, is_no_text_stub
+from .imagens import EXTENSOES as _IMAGENS, markdown_tem_texto
 from .junk import is_junk
 from .linker import (  # noqa: F401 — some re-exported
     add_related_links, clean_display, ensure_aliases, existing_targets, inject_backlinks, relink_folder, wikilinks,
@@ -371,7 +372,8 @@ async def run(engine, vault_manager) -> dict:
             # O toco vira o corpo da nota literalmente, sem passar pelo modelo.
             # O arquivo continua achavel pelo nome, que e o ponto de existir uma
             # nota, e nao existe uma frase inventada dentro dela.
-            if is_no_text_stub(raw_text):
+            # A imagem sem texto lido (sem o tesseract, por exemplo) e o mesmo caso: so o nome e a data do arquivo.
+            if is_no_text_stub(raw_text) or (f.suffix.lower() in _IMAGENS and not markdown_tem_texto(raw_text)):
                 folder = resolve_folder_hint(
                     (sc_toco := load_sidecar(f)) and sc_toco.get("folder_hint"),
                     cfg.vault_folders,

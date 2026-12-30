@@ -1057,14 +1057,20 @@ def check_grafo_desatualizado(cfg) -> dict:
                 "detail": f"graph registry unreadable: {e}"}
 
     velhos = []
-    for nome, info in (registry or {}).items():
-        fonte = Path(str((info or {}).get("source_path") or ""))
+    if not isinstance(registry, dict):
+        return {"check": "grafo_desatualizado", "status": "warn", "detail": "graph registry is not a JSON object"}
+    for nome, info in registry.items():
+        info = info if isinstance(info, dict) else {}
+        fonte = Path(str(info.get("source_path") or ""))
         construido = str((info or {}).get("built_at") or "")[:10]
-        if not construido or not (fonte / ".git").is_dir():
+        # Subpasta de repositorio e worktree (em que `.git` e arquivo) tambem tem historico: quem diz e o git.
+        if not construido or not info.get("source_path") or not fonte.is_dir():
             continue
+        # Na subpasta, so o que mexe nela; `--first-parent` conta o merge pela data em que chegou ao ramo.
+        so_a_pasta = [] if (fonte / ".git").exists() else ["--first-parent", "--", "."]
         try:
             r = subprocess.run(
-                ["git", "-C", str(fonte), "log", "-1", "--format=%cd", "--date=short"],
+                ["git", "-C", str(fonte), "log", "-1", "--format=%cd", "--date=short", *so_a_pasta],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, **sem_janela())
             ultimo = r.stdout.strip()
         except Exception:
@@ -1140,27 +1146,33 @@ def check_embed_backend(cfg) -> dict:
 
 def run_all(cfg) -> dict:
     """Run every check. Returns {status, counts, checks[]} with the worst status on top."""
-    checks = [
-        check_engine_mode(cfg),
-        check_devices(cfg),
-        check_embed_backend(cfg),
-        check_vault_folders(cfg),
-        check_hooks(),
-        check_graph_extra(),
-        check_config_keys(),
-        check_network_exposure(cfg),
-        check_ingest_registry(),
-        check_context_weight(),
-        check_graph_registry(cfg),
-        check_orphan_segments(cfg),
-        check_fts_integrity(cfg),
-        check_index_integrity(cfg),
-        check_index_location(cfg),
-        check_local_fallback(cfg),
-        check_index_writers(),
-        check_gpu_visivel(cfg),
-        check_grafo_desatualizado(cfg),
-    ]
+    checks = []
+    for nome, checar in (
+        ("engine_mode", lambda: check_engine_mode(cfg)),
+        ("devices", lambda: check_devices(cfg)),
+        ("embed_backend", lambda: check_embed_backend(cfg)),
+        ("vault_folders", lambda: check_vault_folders(cfg)),
+        ("hooks", lambda: check_hooks()),
+        ("graph_extra", lambda: check_graph_extra()),
+        ("config_keys", lambda: check_config_keys()),
+        ("network_exposure", lambda: check_network_exposure(cfg)),
+        ("ingest_registry", lambda: check_ingest_registry()),
+        ("context_weight", lambda: check_context_weight()),
+        ("graph_registry", lambda: check_graph_registry(cfg)),
+        ("orphan_segments", lambda: check_orphan_segments(cfg)),
+        ("fts_integrity", lambda: check_fts_integrity(cfg)),
+        ("index_integrity", lambda: check_index_integrity(cfg)),
+        ("index_location", lambda: check_index_location(cfg)),
+        ("local_fallback", lambda: check_local_fallback(cfg)),
+        ("index_writers", lambda: check_index_writers()),
+        ("gpu_visivel", lambda: check_gpu_visivel(cfg)),
+        ("grafo_desatualizado", lambda: check_grafo_desatualizado(cfg)),
+    ):
+        try:
+            checks.append(checar())
+        except Exception as e:  # noqa: BLE001 - uma checagem quebrada nao pode derrubar o doctor
+            checks.append({"check": nome, "status": "warn",
+                           "detail": f"could not run: {type(e).__name__}: {e}"})
     # Os sistemas do enriquecimento (busca hibrida, OCR, agenda, alertas,
     # historico) degradam em silencio por desenho; o doctor e onde aparecem.
     # Modulo proprio: some sem tocar nas checagens acima.

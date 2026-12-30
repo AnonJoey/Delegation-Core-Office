@@ -216,6 +216,7 @@ def _build_vault_graph(cfg, include_generated: bool = False,
     contents: dict[str, str] = {}  # lowercase stem -> raw content (for link extraction)
     path_to_key: dict[str, str] = {}  # lowercase relative path (with/without .md) -> stem key
     generated_skipped = 0
+    vistos: set[str] = set()
 
     for folder in cfg.vault_folders:
         folder_path = vault / folder
@@ -223,6 +224,9 @@ def _build_vault_graph(cfg, include_generated: bool = False,
             continue
         for f in folder_path.rglob("*.md"):
             rel = f.relative_to(vault).as_posix()
+            if rel in vistos:  # pasta do config dentro de outra
+                continue
+            vistos.add(rel)
             if not include_generated and VaultManager.classify_path(rel)[0] == "generated":
                 generated_skipped += 1
                 continue

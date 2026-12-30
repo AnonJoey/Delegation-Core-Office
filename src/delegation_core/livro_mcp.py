@@ -99,7 +99,7 @@ class LivroMiddleware(Middleware):
         nome = getattr(msg, "name", "?")
         args = getattr(msg, "arguments", None) or {}
         texto = _texto_do_resultado(resultado) if resultado is not None else ""
-        if not erro and texto.startswith("{") and '"error_type"' in texto[:400]:
+        if not erro and texto.startswith("{") and '"error_type"' in texto:
             try:
                 erro = json.loads(texto).get("error_type", "") or ""
             except ValueError:

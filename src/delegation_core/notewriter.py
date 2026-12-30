@@ -410,11 +410,11 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
 
     referrers = []
     skipped_unreadable: list[str] = []
-    # Toda nota que `resolvable_link_targets` alcanca, e nao so as das pastas do config: o MEMORY.md da raiz ficava com o
-    # link quebrado. As pastas `_*` guardam originais, que nao se alteram.
-    todas = {f.relative_to(cfg.vault).as_posix(): f for f in cfg.vault.rglob("*.md")
-             if not any(p.startswith((".", "_")) for p in f.relative_to(cfg.vault).parts[:-1])}
-    for folder in cfg.vault_folders:  # a pasta do config pode ser um atalho, que o rglob da raiz nao segue
+    # As pastas do config e as notas da raiz: o MEMORY.md ficava com o link quebrado. Pasta fora do config nao e gerida
+    # daqui (um `node_modules` era reescrito), nem o arquivo de fora do vault que um atalho na raiz aponta.
+    raiz_real = cfg.vault.resolve()
+    todas = {f.name: f for f in cfg.vault.glob("*.md") if f.resolve().is_relative_to(raiz_real)}
+    for folder in cfg.vault_folders:
         todas |= {f.relative_to(cfg.vault).as_posix(): f for f in (cfg.vault / folder).rglob("*.md")}
     todas.pop(src_rel, None)
     curto = next(iter(link_names_for_stem(old_stem) - {nome_de_link(old_stem)}), "")
@@ -476,8 +476,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
                         reaproveitar_de=src_rel):
         carimbar.append(new_rel)
     vault.delete_notes([src_rel])
-    for path, _, after in staged[1:]:
-        rel = path.relative_to(cfg.vault).as_posix()
+    for (path, _, after), rel in zip(staged[1:], referrers):
         if not any(rel.startswith(f"{p}/") for p in cfg.vault_folders):
             continue  # a nota da raiz tem os links repostos, mas nao e do indice
         if vault.index_note(after, {"title": path.stem, "path": rel,

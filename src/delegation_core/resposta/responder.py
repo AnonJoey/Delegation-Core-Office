@@ -25,6 +25,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Callable
+from collections import Counter
 from dataclasses import dataclass
 
 SISTEMA = """You answer a question using ONLY the numbered sources given (excerpts of a personal notes vault).
@@ -60,11 +61,18 @@ def janela(texto: str, termos: list[str], tamanho: int = 1500) -> str:
                  for m in re.finditer(re.escape(t), tn))
     if not pos:
         return texto[:tamanho]
-    melhor, ini = -1, 0
-    for i, (p, _) in enumerate(pos):
-        dentro = {t for q, t in pos[i:] if q < p + tamanho}
+    # Dois ponteiros: refazer o conjunto a cada ocorrencia levou 22 s num documento de 6.000 paragrafos (30/12/2026).
+    melhor, ini, fim = -1, 0, 0
+    dentro: Counter[str] = Counter()
+    for p, termo in pos:
+        while fim < len(pos) and pos[fim][0] < p + tamanho:
+            dentro[pos[fim][1]] += 1
+            fim += 1
         if len(dentro) > melhor:
             melhor, ini = len(dentro), max(0, p - 200)
+        dentro[termo] -= 1
+        if not dentro[termo]:
+            del dentro[termo]
     return texto[ini:ini + tamanho]
 
 

@@ -610,6 +610,8 @@ class Vigia:
                 raise
             self.agenda.concluir(nome, rodada, str(r["error"]) if isinstance(r, dict) and r.get("error") else None)
             return r
+        # A fila junta este pedido a um reindex igual que ja roda, e entao `com_desfecho` nunca e chamado.
+        com_desfecho.ao_juntar = lambda erro: self.agenda.concluir(nome, rodada, str(erro) if erro else None)
         return com_desfecho
 
     def ciclo(self, agora: datetime | None = None) -> list[str]:
