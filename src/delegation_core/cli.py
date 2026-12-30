@@ -132,19 +132,24 @@ def cmd_run(args):
     from . import filtro_de_log
     filtro_de_log.instalar()
 
-    if cfg.budget_mode == "auto" and calibracao.ler(cfg.tok_sec) == 0.0:
+    if cfg.budget_mode == "auto" and not cfg.is_agent_mode and calibracao.ler(cfg.tok_sec) == 0.0:
         from .engine import DelegationEngine
 
         async def _calibrate():
             engine = DelegationEngine(cfg)
             try:
                 logging.info("Auto-calibration: starting llama.cpp and measuring tok/sec...")
-                await engine.ensure_running()
-                await engine.calibrate()
+                if await engine.ensure_running():
+                    await engine.calibrate()
+                else:
+                    logging.warning("Auto-calibration skipped: the local model did not start")
             finally:
                 await engine.aclose()
 
-        asyncio.run(_calibrate())
+        try:
+            asyncio.run(_calibrate())
+        except Exception as e:  # noqa: BLE001 - busca e notas nao dependem do modelo local
+            logging.warning("Auto-calibration skipped (%s: %s); the default budgets apply", type(e).__name__, e)
 
     from . import instancia
     instancia.vigiar_pai_do_ambiente()
@@ -599,8 +604,9 @@ def cmd_clients(args):
         colour = "red" if result["status"] == "error" else "green"
         console.print(f"[{colour}]codex[/{colour}] {result['status']}: {result['path']}")
         if result.get("note") or result.get("detail"):
-            console.print(f"  [yellow]{result.get('note') or result['detail']}[/yellow]")
-            console.print(result["block"])
+            # Sem marcacao: o Rich lia `[mcp_servers.delegation-core]` como estilo e o cabecalho da tabela sumia.
+            console.print(f"  {result.get('note') or result['detail']}", style="yellow", markup=False)
+            console.print(result["block"], markup=False, highlight=False)
         console.print(f"  [yellow]Export the token before starting Codex:[/yellow] "
                       f"export {_clients.CODEX_TOKEN_ENV_VAR}={token}")
 

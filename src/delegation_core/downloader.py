@@ -23,6 +23,7 @@ from rich.progress import (
     TransferSpeedColumn,
 )
 from .arquivos_json import substituir
+from .locking import TravaIndisponivel, arquivo_travado
 
 console = Console()
 
@@ -82,12 +83,37 @@ MODELS = [
 
 # ── public API ────────────────────────────────────────────────────────────────
 
+def _defeito_do_modelo(arquivo: Path, model: dict) -> str:
+    """Por que o arquivo nao e o modelo pedido, ou "". Uma pagina de proxy responde 200 e virava `.gguf`."""
+    if model["filename"].lower().endswith(".gguf"):
+        with arquivo.open("rb") as fh:
+            if fh.read(4) != b"GGUF":
+                return "it is not a GGUF file"
+    tamanho, esperado = arquivo.stat().st_size, int(model.get("bytes") or 0)
+    return f"it has {tamanho} bytes, and the model has {esperado}" if esperado and tamanho != esperado else ""
+
+
 def download_model(model: dict, models_dir: Path) -> Path | None:
-    dest = models_dir / model["filename"]
-    if dest.exists():
-        console.print(f"  [green]Already downloaded:[/green] {dest.name}")
-        return dest
     models_dir.mkdir(parents=True, exist_ok=True)
+    dest = models_dir / model["filename"]
+    try:
+        # Dois downloads do mesmo modelo dividiam o `.part`: um truncava o do outro, que terminava com um buraco.
+        with arquivo_travado(dest, espera=1.0):
+            return _baixar_modelo(model, dest)
+    except TravaIndisponivel:
+        console.print(f"  [yellow]Another program is already downloading {dest.name}:[/yellow] try again when it ends.")
+        return None
+
+
+def _baixar_modelo(model: dict, dest: Path) -> Path | None:
+    if dest.exists():
+        defeito = _defeito_do_modelo(dest, model)
+        if not defeito:
+            console.print(f"  [green]Already downloaded:[/green] {dest.name}")
+            return dest
+        reserva = dest.with_name(f"{dest.name}.invalid")
+        console.print(f"  [yellow]{dest.name} is not usable ({defeito}):[/yellow] kept as {reserva.name}, downloading again.")
+        substituir(dest, reserva)
     # Download to a *.part sibling and only rename onto `dest` once the
     # transfer completes successfully. If the process is killed mid-download
     # (crash, OOM, lid closed) rather than raising a catchable exception,
@@ -98,6 +124,10 @@ def download_model(model: dict, models_dir: Path) -> Path | None:
     partial = dest.with_name(dest.name + ".part")
     ok = _download_file(model["url"], partial, f"Downloading {model['name']}")
     if not ok:
+        return None
+    if defeito := _defeito_do_modelo(partial, model):
+        console.print(f"  [red]Download rejected:[/red] {defeito}. A proxy or a login page may have answered in its place.")
+        partial.unlink(missing_ok=True)
         return None
     substituir(partial, dest)
     return dest
@@ -350,7 +380,8 @@ def _get_release_asset(system: str, machine: str) -> tuple[str, str] | None:
         return k.endswith(".zip") or k.endswith(".tar.gz")
 
     if system == "Linux":
-        candidates = [k for k in assets if "ubuntu" in k and "x64" in k and _archive(k) and _is_plain_cpu_asset(k)]
+        arch = "arm64" if machine in ("arm64", "aarch64") else "x64"
+        candidates = [k for k in assets if "ubuntu" in k and arch in k and _archive(k) and _is_plain_cpu_asset(k)]
     elif system == "Darwin":
         arch = "arm64" if machine in ("arm64", "aarch64") else "x64"
         candidates = [k for k in assets if "macos" in k and arch in k and _archive(k) and _is_plain_cpu_asset(k)]

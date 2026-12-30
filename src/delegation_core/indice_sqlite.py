@@ -41,6 +41,7 @@ import os
 import sqlite3
 import threading
 from collections import OrderedDict
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
@@ -111,6 +112,24 @@ def _ordem(a: Any, b: Any, op: str) -> bool:
     if not (_numero(a) and _numero(b)):
         return False
     return {"$gt": a > b, "$gte": a >= b, "$lt": a < b, "$lte": a <= b}[op]
+
+
+def _desfazer(c: sqlite3.Connection) -> None:
+    """Com o disco cheio o SQLite ja desfez a transacao; o ROLLBACK levantava e escondia o erro de verdade."""
+    if c.in_transaction:
+        c.execute("ROLLBACK")
+
+
+@contextmanager
+def _foto(c: sqlite3.Connection):
+    """As leituras do bloco veem o mesmo estado do banco. Sem isto, a linha que outro processo apagava entre a
+    sincronia do cache e a leitura do texto virava KeyError na busca (30/12/2026)."""
+    c.execute("BEGIN")
+    try:
+        yield c
+    finally:
+        if c.in_transaction:
+            c.execute("COMMIT")
 
 
 def _predicado(where: dict) -> Callable[[dict], bool]:
@@ -478,7 +497,7 @@ class ColecaoSqlite:
                 self._podar(c)
                 c.execute("COMMIT")
             except BaseException:
-                c.execute("ROLLBACK")
+                _desfazer(c)
                 raise
 
     def _podar(self, c: sqlite3.Connection) -> None:
@@ -513,14 +532,13 @@ class ColecaoSqlite:
                 self._podar(c)
                 c.execute("COMMIT")
             except BaseException:
-                c.execute("ROLLBACK")
+                _desfazer(c)
                 raise
 
     # -- leitura ---------------------------------------------------------------
 
     def count(self) -> int:
-        with self._lock:
-            c = self._cliente._conexao()
+        with self._lock, _foto(self._cliente._conexao()) as c:
             cache = self._sincronizar(c)
             return 0 if cache is None else int(cache.vivo[:cache.n].sum())
 
@@ -538,8 +556,7 @@ class ColecaoSqlite:
             include: list[str] | None = None, **_ignorado) -> dict:
         where_document = _ignorado.get("where_document")
         include = ["metadatas", "documents"] if include is None else list(include)
-        with self._lock:
-            c = self._cliente._conexao()
+        with self._lock, _foto(self._cliente._conexao()) as c:
             cache = self._sincronizar(c)
             vazio = {"ids": [], "embeddings": None, "documents": None, "uris": None,
                      "included": include, "data": None, "metadatas": None}
@@ -591,8 +608,7 @@ class ColecaoSqlite:
         """
         vazio = {"ids": [], "documents": [], "metadatas": [], "scores": []}
         palavras = [w for w in texto.split() if len(w) >= 3]
-        with self._lock:
-            c = self._cliente._conexao()
+        with self._lock, _foto(self._cliente._conexao()) as c:
             if not palavras or not c.tem_fts:
                 return vazio
             cache = self._sincronizar(c)
@@ -630,6 +646,7 @@ class ColecaoSqlite:
         ordem = sorted(pontos, key=lambda i: -pontos[i])[:n_results]
         dados = self.get(ids=ordem)
         por_id = {i: (d, m) for i, d, m in zip(dados["ids"], dados["documents"], dados["metadatas"])}
+        ordem = [i for i in ordem if i in por_id]  # o que outro processo apagou entre as duas buscas e esta leitura
         return {"ids": ordem, "documents": [por_id[i][0] for i in ordem],
                 "metadatas": [por_id[i][1] for i in ordem], "scores": [pontos[i] for i in ordem]}
 
@@ -654,8 +671,7 @@ class ColecaoSqlite:
             resultado["metadatas"] = []
         if "distances" in include:
             resultado["distances"] = []
-        with self._lock:
-            c = self._cliente._conexao()
+        with self._lock, _foto(self._cliente._conexao()) as c:
             cache = self._sincronizar(c)
             for q in consultas:
                 if cache is None or cache.n == 0:
@@ -714,7 +730,7 @@ class ColecaoSqlite:
                     self.metadata = metadata
                 c.execute("COMMIT")
             except BaseException:
-                c.execute("ROLLBACK")
+                _desfazer(c)
                 raise
 
 
@@ -800,7 +816,7 @@ class ClienteSqlite:
             c.execute("DELETE FROM colecoes WHERE nome=?", (name,))
             c.execute("COMMIT")
         except BaseException:
-            c.execute("ROLLBACK")
+            _desfazer(c)
             raise
         with self._lock:
             self._colecoes.pop(name, None)
