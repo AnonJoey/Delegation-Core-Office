@@ -156,8 +156,8 @@ def test_texto_repetido_nao_custa_o_quadrado():
     import time
     t0 = time.perf_counter()
     for trecho in ("\n\nThis is mais uma frase.", "\n[Page 3]\ntexto"):
-        assert synthesizer.sanitize_note("## A\n" + trecho * 4000 + "\n## Z\nfim").endswith("## Z\nfim")
-    assert time.perf_counter() - t0 < 2
+        assert synthesizer.sanitize_note("## A\n" + trecho * 12000 + "\n## Z\nfim").endswith("## Z\nfim")
+    assert time.perf_counter() - t0 < 5
 
 
 @pytest.mark.parametrize("bloco", ["- ```bash\n  # instala\n  ```", "```npm install```", "1. passo\n\n    ```\n    # x\n    ```"])
