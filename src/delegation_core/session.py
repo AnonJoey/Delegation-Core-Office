@@ -21,6 +21,12 @@ def export(vault, title: str, summary: str, key_decisions: str = "") -> dict:
     key_decisions: comma-separated decisions, artifacts created, or next steps
     """
     cfg = vault.cfg
+    # As mesmas regras de titulo e de NUL do create_note.
+    from .notewriter import _proteger, _sem_a_data_de_hoje, sem_nul
+    title = " ".join((title or "").split())
+    if not title:
+        return {"error": "title is required"}
+    title = _sem_a_data_de_hoje(title, datetime.now().strftime("%Y-%m-%d"))
     # Case-insensitive: a vault with a "Sessions" folder must not fall through to
     # vault_folders[0], which silently filed every session digest under Projects/.
     from .config import resolve_folder
@@ -69,8 +75,7 @@ def export(vault, title: str, summary: str, key_decisions: str = "") -> dict:
     #
     # `type: session` vai no bloco do chamador porque compose_note preserva o
     # que o autor fornece e so acrescenta o que falta.
-    full = compose_note(title, "---\ntype: session\n---\n\n" + "\n".join(lines), date_str)
-    from .notewriter import _proteger
+    full = sem_nul(compose_note(title, "---\ntype: session\n---\n\n" + "\n".join(lines), date_str))
     full, cobertos = _proteger(cfg, full)
     # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
     dest = criar_nota(dest, full)
