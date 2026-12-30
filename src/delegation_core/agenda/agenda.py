@@ -62,6 +62,16 @@ ATRASO_TOLERADO = timedelta(minutes=5)
 RECUO_TOLERADO = timedelta(minutes=5)
 
 
+def _ancora(estado: dict) -> datetime | None:
+    """A ancora gravada, ou None. Uma ilegivel no agenda.json levantava ValueError no laco e nenhuma
+    tarefa rodava, nem as outras (medido em 29/12/2026). Com fuso, a comparacao com `agora` levantaria."""
+    try:
+        d = datetime.fromisoformat(str(estado.get("ancora") or ""))
+    except ValueError:
+        return None
+    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+
+
 @dataclass
 class Tarefa:
     nome: str
@@ -164,13 +174,13 @@ class Agenda:
                 if not t.ligada:
                     continue
                 e = self._estado.setdefault(t.nome, {})
-                if "ancora" not in e:
+                if _ancora(e) is None:  # ausente, ou texto que nao e data: vale como tarefa nova
                     e["ancora"] = agora.isoformat(timespec="seconds")
                     mudou = True
                     continue
                 if e.get("rodando"):
                     continue
-                ancora = datetime.fromisoformat(e["ancora"])
+                ancora = _ancora(e)
                 if ancora - agora > RECUO_TOLERADO:
                     e["ancora"] = agora.isoformat(timespec="seconds")
                     mudou = True
@@ -202,7 +212,7 @@ class Agenda:
         with self._trava:
             for t in self.tarefas.values():
                 e = self._estado.get(t.nome, {})
-                base = datetime.fromisoformat(e["ancora"]) if "ancora" in e else agora
+                base = _ancora(e) or agora
                 proxima, erro = None, {}
                 if t.ligada:
                     try:

@@ -67,3 +67,15 @@ def test_tarefa_com_cron_ruim_nao_quebra_a_listagem(agenda):
     p = {d["nome"]: d for d in agenda.proximas(D(2026, 9, 27, 0, 30))}
     assert p["hist"]["proxima"] == "2026-09-27T01:00" and "erro" not in p["hist"]
     assert p["nunca"]["proxima"] is None and "dia do mes" in p["nunca"]["erro"]
+
+
+@pytest.mark.parametrize("ancora", ["ontem", "", None, 7, "2026-12-01T00:00:00+00:00"])
+def test_ancora_ilegivel_nao_para_as_outras_tarefas(tmp_path, ancora):
+    """`"ancora": "ontem"` no agenda.json levantava ValueError no laco: nenhuma tarefa rodava (29/12/2026)."""
+    import json
+    arq = tmp_path / "agenda.json"
+    arq.write_text(json.dumps({"torta": {"ancora": ancora}, "boa": {"ancora": "2026-12-01T00:00:00"}}))
+    a = Agenda(arq, [Tarefa("torta", "0 * * * *", "x"), Tarefa("boa", "0 * * * *", "x")])
+    agora = D(2026, 12, 1, 5, 30)
+    assert "boa" in [t.nome for t in a.devidas(agora)]
+    assert {p["nome"] for p in a.proximas(agora)} == {"torta", "boa"}
