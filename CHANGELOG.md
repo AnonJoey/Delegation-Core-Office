@@ -9,6 +9,7 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Security
 
+- **Stripe test keys, Stripe webhook secrets and session cookies are covered** like the other credential formats.
 - **A credential in the title of a note is covered before the title becomes a file name.** `write_note`, `export_session`, `vault_rename_note` and the digest of a session covered the text of the note, while the file name and the title in the index kept the credential. A `compress` answer with a credential in it is no longer kept in the result cache.
 - **The API proxy sends a key only to the provider it belongs to.** `/v1/models`, `/v1/files`, audio, images and moderations with an OpenAI key went to the Anthropic address, key included. On the paths both providers have, the credential now decides.
 - **More credential formats are covered before text is saved**: GitLab, npm, SendGrid, DigitalOcean, Telegram, Google access tokens, Azure SAS signatures, `Authorization: Basic`, names ending in `token`, PGP private keys and a private key whose end is missing. A note that only quotes the `BEGIN` and `END` markers is no longer emptied between them.
@@ -29,6 +30,7 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **`approvals` names the file when `approvals.json` cannot be read**, instead of ending in a traceback.
 - **`test-drive --dir` refuses a folder that belongs to another install**, keeps notes that were already there, and a failed `--from` copy leaves nothing half done.
 - **A reindex in which no note could be written is a failure.** With the embedding server down or the disk full, the schedule and the job said "ok", `reindex` printed "0 notes indexed" with a check mark, and a pending rebuild of the index was marked as done. It counts when nothing was indexed and either every note failed or ten or more did; the notes stay for the next run.
 - **`delegation-core policy set` refuses a tool that does not exist**, and suggests the closest names. A rule for `vault_forget` was saved and blocked nothing. `policy show` points out rules like that already in the file.

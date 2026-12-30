@@ -13,6 +13,15 @@ def _aprovacoes():
 
 
 def cmd_approvals(args) -> int:
+    from ..arquivos_json import ArquivoIlegivel
+    try:
+        return _approvals(args)
+    except ArquivoIlegivel as e:
+        print(f"approvals: {e}")
+        return 1
+
+
+def _approvals(args) -> int:
     ap = _aprovacoes()
     if args.acao == "list":
         pedidos = ap.listar(args.status)

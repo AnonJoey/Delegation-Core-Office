@@ -115,6 +115,11 @@ def _cara_de_credencial(m: re.Match) -> bool:
     return simbolo and any(c.isdigit() for c in v) and any(c.isalpha() for c in v)
 
 
+def _sessao_no_cookie(m: re.Match) -> bool:
+    valores = [par.partition("=")[2] for par in m.group(1).split(";")]
+    return any(_token_gerado(t) for v in valores for t in _CORRIDO.findall(v)) or any(map(_UUID.search, valores))
+
+
 def _usuario_e_senha(m: re.Match) -> bool:
     """`Basic <base64 de usuario:senha>`. `Basic authentication is required` nao decodifica em par nenhum."""
     v = m.group(1).rstrip("=")
@@ -159,7 +164,7 @@ PADROES: tuple[Padrao, ...] = (
         r"(?i)\bOcp-Apim-Subscription-Key[\"']?[ \t]*[:=][ \t]*[\"']?([0-9a-f]{32})(?![0-9a-z])"), grupo=1),
     # Client secret do Entra: tres caracteres, um digito, `Q~` e mais 31 a 34 (hoje o digito e 8).
     Padrao("entra", re.compile(r"(?<![A-Za-z0-9_~.-])[A-Za-z0-9_~.]{3}[0-9]Q~[A-Za-z0-9_~.-]{31,34}(?![A-Za-z0-9_~-])")),
-    Padrao("stripe", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{20,}")),
+    Padrao("stripe", re.compile(r"\b(?:[sr]k_(?:live|test)|whsec)_[A-Za-z0-9]{20,}")),
     Padrao("slack", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
     Padrao("clickup", re.compile(r"\bpk_[0-9]+_[A-Z0-9]{20,}")),
     Padrao("gitlab", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
@@ -174,6 +179,9 @@ PADROES: tuple[Padrao, ...] = (
     Padrao("bearer", re.compile(r"(?i)\b(?:authorization:\s*)?bearer\s+([A-Za-z0-9._~+/=-]{20,})"), grupo=1),
     Padrao("basic", re.compile(r"(?i)\bauthorization[\"']?[ \t]*[:=][ \t]*[\"']?basic[ \t]+([A-Za-z0-9+/]{8,}={0,2})"), grupo=1,
            valida=_usuario_e_senha),
+    # A linha inteira do cabecalho, e so quando algum valor dela tem cara de sessao (`cookie: theme=dark` fica).
+    Padrao("cookie", re.compile(r"(?i)(?<![\w-])(?:set-)?cookie[\"']?[ \t]*:[ \t]*[\"']?([^\r\n\"'`]{20,})"), grupo=1,
+           valida=_sessao_no_cookie),
     Padrao("senha_em_url", re.compile(r"://[^/\s:@]+:([^/\s@]{6,})@"), grupo=1),
     # Por ultimo: o que um padrao de cima ja cobriu chega aqui como `[REDIGIDO...` e nao e contado de novo.
     Padrao("atribuicao", _ATRIBUICAO, grupo=2, valida=_cara_de_credencial),
@@ -181,7 +189,7 @@ PADROES: tuple[Padrao, ...] = (
 
 
 # `atribuicao` pode ser senha escrita por gente: nenhum caractere dela fica na marca.
-_SEM_SUFIXO = frozenset({"chave_privada", "senha_em_url", "atribuicao", "basic"})
+_SEM_SUFIXO = frozenset({"chave_privada", "senha_em_url", "atribuicao", "basic", "cookie"})
 
 
 def _cobrir(tipo: str, segredo: str) -> str:

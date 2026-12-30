@@ -226,3 +226,21 @@ def test_policy_set_recusa_ferramenta_que_nao_existe(tmp_path, monkeypatch, caps
     assert not (tmp_path / "config.json").exists()
     assert rodar("vault_forget_note") == 0 and rodar("destructive") == 0
     assert set(config.Config.load().tool_policies["*"]) == {"vault_forget_note", "destructive"}
+
+
+def test_cli_com_o_arquivo_de_aprovacoes_ilegivel_diz_qual_e(tmp_path, monkeypatch, capsys):
+    from delegation_core import config
+    from delegation_core.governanca.cli import cmd_approvals
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    (tmp_path / "approvals.json").write_text('[{"id": "a1"', encoding="utf-8")
+    for acao in ("list", "approve", "prune"):
+        args = SimpleNamespace(acao=acao, status="pending", id="a1", reason="", days=30)
+        assert cmd_approvals(args) == 1
+        assert "approvals.json exists but could not be read" in capsys.readouterr().out
+    assert (tmp_path / "approvals.json").read_text(encoding="utf-8") == '[{"id": "a1"'
+
+
+@pytest.mark.parametrize("texto", ["cookie: theme=dark; lang=pt-BR; consent=accepted", "Cookie: o aviso do site sobre privacidade"])
+def test_cookie_sem_sessao_fica_como_esta(texto):
+    from delegation_core.segredos import redigir
+    assert redigir(texto) == (texto, {})

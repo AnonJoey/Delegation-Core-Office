@@ -1530,22 +1530,22 @@
   },
   {
    "arquivos": 6,
+   "caminho": "governanca/",
+   "linhas": 452,
+   "nome": "governanca",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 452
+   }
+  },
+  {
+   "arquivos": 6,
    "caminho": "envelhecimento/",
    "linhas": 447,
    "nome": "envelhecimento",
    "origem": "ai-memory",
    "por_origem": {
     "ai-memory": 447
-   }
-  },
-  {
-   "arquivos": 6,
-   "caminho": "governanca/",
-   "linhas": 445,
-   "nome": "governanca",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 445
    }
   },
   {
@@ -1621,11 +1621,11 @@
   {
    "arquivos": 2,
    "caminho": "segredos/",
-   "linhas": 220,
+   "linhas": 226,
    "nome": "segredos",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 220
+    "autoral": 226
    }
   },
   {
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 94334,
-  "linhas_autorais": 47561,
+  "linhas": 94347,
+  "linhas_autorais": 47574,
   "modulos": 26,
   "testes": {
    "arquivos": 480,
-   "funcoes": 4776
+   "funcoes": 4778
   }
  },
  "versao": "0.18.1"
