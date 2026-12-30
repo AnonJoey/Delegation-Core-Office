@@ -1429,11 +1429,11 @@
   {
    "arquivos": 142,
    "caminho": "",
-   "linhas": 37597,
+   "linhas": 37813,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 37597
+    "autoral": 37813
    }
   },
   {
@@ -1480,11 +1480,11 @@
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1522,
+   "linhas": 1544,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1522
+    "autoral": 1544
    }
   },
   {
@@ -1508,6 +1508,16 @@
    }
   },
   {
+   "arquivos": 3,
+   "caminho": "historico/",
+   "linhas": 497,
+   "nome": "historico",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 497
+   }
+  },
+  {
    "arquivos": 6,
    "caminho": "ranqueamento/",
    "linhas": 493,
@@ -1516,16 +1526,6 @@
    "por_origem": {
     "ai-memory": 122,
     "autoral": 371
-   }
-  },
-  {
-   "arquivos": 3,
-   "caminho": "historico/",
-   "linhas": 490,
-   "nome": "historico",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 490
    }
   },
   {
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 92630,
-  "linhas_autorais": 46005,
+  "linhas": 92875,
+  "linhas_autorais": 46250,
   "modulos": 26,
   "testes": {
-   "arquivos": 462,
-   "funcoes": 4447
+   "arquivos": 463,
+   "funcoes": 4471
   }
  },
  "versao": "0.18.1"
