@@ -1001,9 +1001,17 @@ def to_graphml(
         except (TypeError, ValueError):
             return str(val)
 
-    ids = {n: _graphml_safe(n) for n in H.nodes() if isinstance(n, str) and _graphml_safe(n) != n}
+    ids, usados = {}, set(H.nodes())
+    for n in H.nodes():
+        novo = base = _graphml_safe(n) if isinstance(n, str) else n
+        i = 2
+        while novo != n and novo in usados:  # dois ids que so diferem no caractere de controle seguem dois nos
+            novo, i = f"{base}#{i}", i + 1
+        if novo != n:
+            ids[n] = novo
+            usados.add(novo)
     if ids:
-        H = nx.relabel_nodes(H, {n: novo for n, novo in ids.items() if novo not in H})
+        H = nx.relabel_nodes(H, ids)
     for key, val in list(H.graph.items()):
         H.graph[key] = _graphml_safe(val)
     for node_id in H.nodes():

@@ -17,6 +17,7 @@ e o original vai sempre para a guarda CCR, com a dica. Diff com ate `max_files` 
 Outros desvios declarados (30/12/2026): o modo do arquivo sai como veio (o Headroom escreve sempre 100644 e cala a mudanca
 de modo); o nome entre aspas, que o git usa para acento, abre arquivo novo; e o texto entre arquivos (cabecalho e mensagem
 de commit em `git log -p`) sai inteiro, com os arquivos na ordem do original.
+A linha de hunk `---x` ou `+++x` conta no resumo, como no `git diff --numstat` (o Headroom a deixa de fora).
 """
 
 from __future__ import annotations
@@ -32,7 +33,9 @@ _NOVA_FAIXA = re.compile(r"\+(\d+)")
 _CAB = [re.compile(r"^diff --git a/(.+) b/(.+)$"), re.compile(r"^diff --combined (.+)$"),
         re.compile(r"^diff --cc (.+)$"),
         # O git poe entre aspas o nome com acento: sem estas duas, o arquivo entrava no anterior.
-        re.compile(r'^diff --git (?:"a/.+"|a/.+) "b/(.+)"$'), re.compile(r'^diff --git "a/.+" b/(.+)$')]
+        re.compile(r'^diff --git (?:"a/.+"|a/.+) "b/(.+)"\r?$'), re.compile(r'^diff --git "a/.+" b/(.+)$')]
+# Comeca outro commit (`git log -p`, `format-patch`, `log --oneline -p`), ou um submodulo.
+_COMMIT = re.compile(r"^(?:(?:commit |From )?[0-9a-f]{7,64}(?:\s|$)|Submodule )")
 _VELHO = re.compile(r'^--- ("?a/(.+)|/dev/null)$')
 _NOVO = re.compile(r'^\+\+\+ ("?b/(.+)|/dev/null)$')
 _BINARIO = re.compile(r"^Binary files .+ differ$")
@@ -123,9 +126,10 @@ def parse_diff(linhas: list[str]):
                 arquivos.append(atual)
             atual, antes = _Arquivo(linha, antes=antes), []
             continue
-        if hunk is not None and linha and linha[0] not in "+- \\@":
-            # Linha que nao e de hunk: comeca outro commit do `git log -p`.
-            atual.hunks.append(hunk)
+        if atual is not None and linha and (_COMMIT.match(linha) if hunk is None else linha[0] not in "+- \\@\r"):
+            # O arquivo sem hunk (binario, vazio, renomeado, so o modo) tambem acaba onde comeca outro commit.
+            if hunk is not None:
+                atual.hunks.append(hunk)
             arquivos.append(atual)
             atual, hunk = None, None
         if atual is None:
@@ -142,10 +146,11 @@ def parse_diff(linhas: list[str]):
             atual.rename_lines.append(linha)
         elif _BINARIO.match(linha):
             atual.is_binary = True
-        if _VELHO.match(linha):
+        # Dentro de um hunk, `--- a/x` e a linha `-- a/x` removida, e nao o nome do arquivo.
+        if hunk is None and _VELHO.match(linha):
             atual.old_file = linha
             continue
-        if _NOVO.match(linha):
+        if hunk is None and _NOVO.match(linha):
             atual.new_file = linha
             continue
         if _HUNK.match(linha):
@@ -154,9 +159,9 @@ def parse_diff(linhas: list[str]):
             hunk = _Hunk(linha)
             continue
         if hunk is not None:
-            if linha.startswith("+") and not linha.startswith("+++"):
+            if linha.startswith("+"):
                 hunk.additions += 1
-            elif linha.startswith("-") and not linha.startswith("---"):
+            elif linha.startswith("-"):
                 hunk.deletions += 1
             elif linha.startswith(" ") or linha == "":
                 hunk.context_lines += 1
@@ -254,6 +259,8 @@ class DiffCompressor:
             return DiffCompressionResult(content, total, total)
         _pontuar(arquivos, context)
         omitidos: list[_Arquivo] = []
+        # O que vem antes do primeiro arquivo (o commit do `git show`) nao segue o arquivo quando a ordem muda.
+        inicio, arquivos[0].antes = arquivos[0].antes, []
         if len(arquivos) > cfg.max_files:
             ordenados = sorted(arquivos, key=lambda f: -f.mudancas())
             todos = arquivos
@@ -279,7 +286,7 @@ class DiffCompressor:
             removidos += original - len(novos)
             f.hunks = novos
             saida_arquivos.append(f)
-        out = []
+        out = inicio
         for f in saida_arquivos:
             out.extend(f.antes)
             out.append(f.header)

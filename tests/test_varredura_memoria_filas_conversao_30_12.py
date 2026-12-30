@@ -695,6 +695,16 @@ def test_graphml_abre_de_volta(tmp_path, ch):
     ET.parse(r["path"])
 
 
+def test_graphml_ids_que_so_diferem_no_controle(tmp_path):
+    import networkx as nx
+    from delegation_core.graph.export import to_graphml
+
+    g = nx.Graph([("a\x01", "a\x02"), ("a\x02", "a ")])
+    to_graphml(g, {}, str(tmp_path / "g.graphml"))
+    h = nx.read_graphml(tmp_path / "g.graphml")
+    assert h.number_of_nodes() == 3 and h.number_of_edges() == 2 and not list(nx.selfloop_edges(h))
+
+
 def test_svg_com_cifrao(tmp_path):
     pytest.importorskip("matplotlib")
     cfg = _grafo(
@@ -838,6 +848,8 @@ def test_esvaziado_ingerido_antes_pela_subpasta(v, tmp_path):
     ("1,5;2,5;3,5\n4,5;5,5;6,5\n", ";"),
     ('id,obs\n1,"a;b\nc;d\ne;f"\n2,"g;h\ni;j"\n', ","),
     ("nome;valor\nAna;1,50\nBia;2,75\n", ";"),
+    ("A;x;Rua X, 10\nB;y;Rua Y, 20\n", ";"),
+    ("Nome;Cidade, UF;Valor;Obs\nA;Recife, PE;1;k\n", ";"),
 ])
 def test_separador_com_os_dois_no_texto(texto, sep):
     assert markitdown.separador_do_csv(texto) == sep
@@ -887,6 +899,12 @@ def test_segunda_corrupcao_nao_apaga_a_primeira_copia(fila):
     q._cache = None
     q._read()
     assert len(list(q.STORE_PATH.parent.glob("*.corrupt*"))) == 2
+    for quebrado in ('[{"perdida3"', '[{"perdida4"', '[{"perdida4"'):  # JSON que nem abre
+        q.STORE_PATH.write_text(quebrado, encoding="utf-8")
+        q._cache = None
+        assert q._read() == [] and not q.STORE_PATH.exists()
+    copias = [p.read_text(encoding="utf-8") for p in q.STORE_PATH.parent.glob("*.corrupt*")]
+    assert len(copias) == 4 and all(f"perdida{i}" in " ".join(copias) for i in (1, 2, 3, 4))
 
 
 def test_upsert_com_metadado_que_nao_se_grava_nao_grava_nada(v):

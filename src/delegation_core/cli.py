@@ -573,10 +573,14 @@ def cmd_clients(args):
 
     if args.claude_code:
         result = _clients.install_claude_code(cfg)
-        console.print(f"[green]claude-code[/green] {result['status']}: {result['path']}")
+        colour = "red" if result["status"] == "error" else "green"
+        console.print(f"[{colour}]claude-code[/{colour}] {result['status']}: {result['path']}")
         if result.get("replaced"):
             console.print(f"  [dim]replaced: {result['replaced']}[/dim]")
-        console.print("  [yellow]Reconnect the client for this to take effect.[/yellow]")
+        if result.get("detail"):
+            console.print(f"  [yellow]{result['detail']}[/yellow]")
+        elif result["status"] != "already-configured":
+            console.print("  [yellow]Reconnect the client for this to take effect.[/yellow]")
 
     if args.claude_desktop:
         result = _clients.install_claude_desktop(cfg)
@@ -589,9 +593,10 @@ def cmd_clients(args):
 
     if args.codex:
         result = _clients.install_codex(cfg)
-        console.print(f"[green]codex[/green] {result['status']}: {result['path']}")
-        if result.get("note"):
-            console.print(f"  [yellow]{result['note']}[/yellow]")
+        colour = "red" if result["status"] == "error" else "green"
+        console.print(f"[{colour}]codex[/{colour}] {result['status']}: {result['path']}")
+        if result.get("note") or result.get("detail"):
+            console.print(f"  [yellow]{result.get('note') or result['detail']}[/yellow]")
             console.print(result["block"])
         console.print(f"  [yellow]Export the token before starting Codex:[/yellow] "
                       f"export {_clients.CODEX_TOKEN_ENV_VAR}={token}")

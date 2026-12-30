@@ -141,7 +141,7 @@ def test_configs_de_cliente_com_bom(tmp_path, monkeypatch):
     arq = tmp_path / "cliente.json"
     arq.write_bytes(b"\xef\xbb\xbf" + json.dumps({"outro": 1, "mcp": {clients.SELF: entrada}}).encode())
     assert registro_clientes._json(arq, "mcp", entrada)[0] == "aligned"
-    assert clientes_extra._instalar("opencode", arq, "mcp", entrada)["status"] != "error"
+    assert clients.gravar_entrada("opencode", arq, clients.SELF, entrada, raiz="mcp")["status"] != "error"
     assert json.loads(arq.read_text(encoding="utf-8-sig"))["outro"] == 1
 
     codex = tmp_path / "config.toml"

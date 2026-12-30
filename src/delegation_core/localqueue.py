@@ -114,13 +114,13 @@ class LeituraNegada(OSError):
     failed read would be written over the real queue (second review of fork PR 314)."""
 
 
-def _guardar_copia() -> None:
-    """O arquivo estragado ao lado do bom. Uma copia por conteudo: a segunda corrupcao nao apaga a primeira."""
+def _nome_da_copia() -> Path:
+    """Onde guardar o arquivo estragado. Uma copia por conteudo: a segunda corrupcao nao apaga a primeira."""
     dados, base = STORE_PATH.read_bytes(), STORE_PATH.with_suffix(".json.corrupt")
-    if any(p.read_bytes() == dados for p in base.parent.glob(base.name + "*")):
-        return
-    destino = base if not base.exists() else base.with_name(f"{base.name}-{datetime.now():%Y%m%d-%H%M%S-%f}")
-    shutil.copy2(STORE_PATH, destino)
+    for p in base.parent.glob(base.name + "*"):
+        if p.read_bytes() == dados:
+            return p
+    return base if not base.exists() else base.with_name(f"{base.name}-{datetime.now():%Y%m%d-%H%M%S-%f}")
 
 
 def _read(para_gravar: bool = False) -> list[dict]:
@@ -144,7 +144,9 @@ def _read(para_gravar: bool = False) -> list[dict]:
                          "in %s", len(data) - len(tarefas) if isinstance(data, list) else "only",
                          f"{STORE_PATH.name}.corrupt*")
             try:
-                _guardar_copia()
+                destino = _nome_da_copia()
+                if not destino.exists():
+                    shutil.copy2(STORE_PATH, destino)
             except OSError as e:
                 logger.warning("could not keep a copy of the local task store: %s", e)
         if assinatura is not None:
@@ -161,7 +163,7 @@ def _read(para_gravar: bool = False) -> list[dict]:
         logger.error("local task store corrupt (%s), starting a new one", e)
         _cache = None
         try:
-            substituir(STORE_PATH, STORE_PATH.with_suffix(".json.corrupt"))
+            substituir(STORE_PATH, _nome_da_copia())
         except OSError:
             pass
         return []

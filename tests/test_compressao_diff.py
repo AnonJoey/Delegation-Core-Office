@@ -10,6 +10,7 @@ refeita depois do desvio. Diff com ate `max_files` arquivos segue igual."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from delegation_core.compressao.diff import DiffCompressor
@@ -29,7 +30,11 @@ def test_casos_do_oraculo():
     casos = json.loads((FIX / "diff_oraculo.json").read_text(encoding="utf-8"))["cases"]
     for c in casos:
         r = DiffCompressor().compress(c["input"], c["context"], store=_G())
-        assert r.compressed == c["compressed"], c["context"]
+        esperado, saida = c["compressed"], r.compressed
+        if re.search(r'^(?:---|\+\+\+)(?! (?:"?[ab]/|/dev/null))', c["input"], re.M):
+            # Desvio declarado: a linha de hunk que comeca com `---` ou `+++` conta no resumo.
+            esperado, saida = (re.sub(r"\+\d+ -\d+ lines", "N lines", x) for x in (esperado, saida))
+        assert saida == esperado, c["context"]
         assert r.hunks_removed == c["hunks_removed"]
 
 

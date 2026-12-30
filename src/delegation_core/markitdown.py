@@ -35,14 +35,14 @@ def textos_das_formas(formas) -> list[str]:
 def separador_do_csv(texto: str) -> str:
     """O separador que se repete igual em mais linhas do comeco: o Excel em portugues grava `;`, e a virgula e o decimal.
 
-    Empatados, fica a virgula, a nao ser que toda virgula esteja entre dois algarismos."""
+    Empatados, fica a virgula, a nao ser que toda virgula esteja entre dois algarismos ou antes de espaco (`Rua X, 10`)."""
     # O campo entre aspas sai inteiro, com as quebras de linha dele.
     limpo = re.sub(r'(?:^|(?<=[,;\t]))"(?:[^"]|"")*"(?=[,;\t\r\n]|\Z)', "", texto[:200_000], flags=re.M)
     linhas = [x for x in limpo.splitlines() if x.strip()][:20]
     notas = {sep: max(Counter(n for n in (x.count(sep) for x in linhas) if n).values(), default=0) for sep in ";\t,"}
     melhor = max(";\t", key=notas.__getitem__)
     if notas[melhor] and notas[melhor] == notas[","]:
-        soltas = any("," in re.sub(r"(?<=\d),(?=\d)", "", x) for x in linhas)
+        soltas = any("," in re.sub(r"(?<=\d),(?=\d)|,(?= )", "", x) for x in linhas)
         return "," if soltas else melhor
     return melhor if notas[melhor] > notas[","] else ","
 

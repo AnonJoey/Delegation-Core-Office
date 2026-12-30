@@ -872,7 +872,7 @@ def _clientes_detectados() -> list[tuple[str, str, str]]:
     return achados
 
 
-STATUS_CLIENTE_OK = ("installed", "updated", "created", "already-configured", "already_present")
+STATUS_CLIENTE_OK = ("installed", "updated", "created", "appended", "already-configured", "already_present")
 
 _INSTALADOR_DO_CLIENTE = {
     "claude_code": "install_claude_code",

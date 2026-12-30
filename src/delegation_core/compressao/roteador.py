@@ -88,6 +88,7 @@ def comprimir(conteudo: str, contexto: str = "", tipo: str = "auto", bias: float
               guardar: bool = True, kompress: bool = True) -> dict:
     """`_comprimir`, com o texto inteiro no lugar de um corte cujo original nao pode ser guardado."""
     from .ccr import GuardaIndisponivel
+    conteudo = conteudo.encode("utf-8", "replace").decode("utf-8")  # meio emoji cortado na saida: levantava no meio
     try:
         return _comprimir(conteudo, contexto, tipo, bias, guardar, kompress)
     except GuardaIndisponivel as e:
@@ -133,7 +134,7 @@ def _comprimir(conteudo: str, contexto: str = "", tipo: str = "auto", bias: floa
     if compressor in ("diff", "search", "log") and chave is None and guarda is not None:
         # Os tres so dao a dica quando o corte passa de um tanto (20% a 50%). Abaixo dele as linhas sumiam sem volta, e o
         # agente nao tinha como saber (30/12/2026: a mensagem dos commits de um `git log -p`).
-        chave = hashlib.md5(conteudo.encode("utf-8", "replace")).hexdigest()[:24]
+        chave = hashlib.md5(conteudo.encode("utf-8")).hexdigest()[:24]
         guarda.put(chave, conteudo)
         saida += f"\n[Some lines were left out. Retrieve more: hash={chave}]"
     if detectado == "json_array":

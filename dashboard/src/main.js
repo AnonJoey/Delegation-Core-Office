@@ -1340,8 +1340,19 @@ async function saveCurrentNote() {
     const res = await apiPost("/api/vault/note/save", payload);
     if (res.error) throw new Error(res.error);
     const here = currentNotePath === path;
-    if (here || noteDrafts.get(path)?.text === content) noteDrafts.delete(path);
+    const typed = here && editing ? document.getElementById("note-editor").value : content;
+    const draft = noteDrafts.get(path);
+    if (draft && draft.text !== content && typed === content) draft.hash = res.hash || draft.hash;
+    else noteDrafts.delete(path);
     if (!here) return;
+    if (typed !== content) {
+      // Typed while the save was on its way: it stays in the editor, over the version that was just saved.
+      editorOpenedWith = content;
+      currentNoteHash = res.hash || currentNoteHash;
+      noteChangedSinceOpened = true; // Cancel loads the note again: the panes still show the text from before the save
+      editorStatus("Saved. What you typed after pressing Save is not saved yet.");
+      return;
+    }
     exitEditMode();
     await selectNote(path, null);   // re-read from disk, re-render, refresh links
   } catch (e) {

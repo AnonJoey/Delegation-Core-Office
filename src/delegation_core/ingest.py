@@ -509,16 +509,22 @@ def _soltar_dependentes_de_outras_fontes(caminhos: set[str], esta: str) -> dict[
     Devolve {fonte: [copias]}. Com o carimbo "duplicate" a copia nao seria relida nunca mais, e o texto dela sumia da busca.
     """
     soltos = {}
-    for fonte, meta in _load_registry(para_gravar=True).items():
-        arquivos = meta.get("files") if isinstance(meta, dict) else None
-        if fonte == esta or not isinstance(arquivos, dict) or not caminhos & arquivos.keys():
-            continue
-        copias = [k for k, c in arquivos.items() if isinstance(c, (list, tuple)) and len(c) >= 3]
-        _update_source_entry(fonte, {**meta, "files": {k: c for k, c in arquivos.items()
-                                                       if k not in caminhos and k not in copias}})
-        if copias:
-            soltos[fonte] = copias
-    return soltos
+    try:
+        with arquivo_travado(_REGISTRY_FILE):  # ler e gravar sob a mesma trava: outra ingestao pode estar no meio
+            registro = _load_registry(para_gravar=True)
+            for fonte, meta in registro.items():
+                arquivos = meta.get("files") if isinstance(meta, dict) else None
+                if fonte == esta or not isinstance(arquivos, dict) or not caminhos & arquivos.keys():
+                    continue
+                copias = [k for k, c in arquivos.items() if isinstance(c, (list, tuple)) and len(c) >= 3]
+                meta["files"] = {k: c for k, c in arquivos.items() if k not in caminhos and k not in copias}
+                soltos[fonte] = copias
+            if soltos:
+                _atomic_write_registry(registro)
+    except Exception as e:  # noqa: BLE001 - como em _update_source_entry: a ingestao ja terminou
+        logger.warning("Could not release the copies in other sources: %s", e)
+        return {}
+    return {fonte: copias for fonte, copias in soltos.items() if copias}
 
 
 def _fonte_pai_registrada(source: Path, registry: dict) -> str | None:
@@ -1111,8 +1117,9 @@ class IngestManager:
         if fonte_pai is not None and (fora := [k for k in dependentes if source not in (Path(k), *Path(k).parents)]):
             espera[fonte_pai] = fora
         if espera:
-            result["waiting_for_other_sources"] = {fonte: ks[:20] for fonte, ks in espera.items()}
-            result["waiting_hint"] = ("These files repeat text that just left the index and are outside this folder. Run "
+            result["waiting_for_other_sources"] = {
+                fonte: ks[:20] + ([f"... and {len(ks) - 20} more"] if len(ks) > 20 else []) for fonte, ks in espera.items()}
+            result["waiting_hint"] = ("These files may repeat text that just left the index and are outside this folder. Run "
                                       "ingest_folder on each source named here to put their text back in the search.")
         if ainda_na_busca:
             result["excluded_still_searchable"] = len(ainda_na_busca)

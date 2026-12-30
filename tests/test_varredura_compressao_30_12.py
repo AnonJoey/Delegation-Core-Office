@@ -80,3 +80,54 @@ def test_log_cortado_em_menos_da_metade_da_a_dica():
     assert r["compressor"] == "log" and [x for x in linhas if x not in r["output"]]
     assert LogCompressor().compress(t, store=Guarda()).cache_key is None, "o caso e o do corte em que o compressor nao da a dica"
     assert Guarda().get(r["cache_key"]) == t and r["cache_key"] in r["output"]
+
+
+def test_git_show_grande_comeca_pelo_commit():
+    for primeiro in ((5,), (5, 30)):  # o primeiro arquivo cortado, ou mantido no meio dos outros
+        arquivos = [_arquivo("a0.txt", primeiro)] + [_arquivo(f"b{i}.txt", (5, 30) if i % 2 else (5, 30, 60)) for i in range(29)]
+        t = "\n".join(_commit("1", *arquivos))
+        r = roteador.comprimir(t, tipo="diff", kompress=False)
+        assert r["compressor"] == "diff" and "files omitted" in r["output"]
+        assert r["output"].split("\n")[:4] == t.split("\n")[:4]
+
+
+SEM_HUNK = {
+    "binario": ["diff --git a/b.dat b/b.dat", "index 1..2 100644", "Binary files a/b.dat and b/b.dat differ"],
+    "renomeado": ["diff --git a/x b/y", "similarity index 100%", "rename from x", "rename to y"],
+    "modo": ["diff --git a/x.sh b/x.sh", "old mode 100644", "new mode 100755"],
+    "vazio": ["diff --git a/v b/v", "new file mode 100644", "index 0000000..e69de29"],
+}
+
+
+@pytest.mark.parametrize("fim", SEM_HUNK)
+@pytest.mark.parametrize("abre", ["commit " + "2" * 40, "commit " + "2" * 40 + " (HEAD -> main)", "2222222 assunto curto",
+                                  "From " + "2" * 40 + " Mon Sep 17 00:00:00 2001", "Submodule lib 1111111..2222222:"])
+def test_commit_depois_de_arquivo_sem_hunk(fim, abre):
+    t = "\n".join([*_commit("1", _arquivo("a.md"), SEM_HUNK[fim]), abre, "    assunto do segundo", "", *_arquivo("c.md"),
+                   *_arquivo("d.md")])
+    s = DiffCompressor().compress(t).compressed
+    assert s.index("a.md") < s.index(SEM_HUNK[fim][0]) < s.index(abre) < s.index("assunto do segundo") < s.index("b/c.md")
+
+
+def test_linha_do_hunk_que_parece_cabecalho_fica_no_hunk():
+    cab = _arquivo("m.sql", (5, 30, 60, 90, 120, 150))
+    cab[4:4] = ["--- a/velho comentario", "+++ b/novo comentario", "--- outro"]
+    r = DiffCompressor().compress("\n".join(cab))
+    linhas = r.compressed.split("\n")
+    assert linhas[1:3] == ["--- a/m.sql", "+++ b/m.sql"]
+    assert "--- a/velho comentario" in linhas[4:] and "+++ b/novo comentario" in linhas[4:]
+    assert (r.additions, r.deletions) == (7, 8)
+
+
+def test_diff_com_crlf():
+    a = _arquivo("a.md", (5, 30, 60, 90))
+    a[5] = ""  # contexto vazio sem o espaco: em CRLF a linha e so "\r"
+    t = "\r\n".join(a + _arquivo("nota\\303\\247.md"))
+    r = DiffCompressor().compress(t)
+    assert r.files_affected == 2 and r.compressed_line_count < r.original_line_count
+
+
+@pytest.mark.parametrize("tipo", ["diff", "search", "log", "text"])
+def test_meio_emoji_na_saida_nao_derruba(tipo):
+    t = "\n".join(_arquivo("a.md", tuple(range(5, 400, 30))) + [f"src/a.py:{i}:achado \ud83d" for i in range(80)])
+    assert roteador.comprimir(t, tipo=tipo, kompress=False)["output"]

@@ -19,7 +19,6 @@ PROPOR em vez de editar. Aqui, sobre o vault de Markdown:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 import threading
@@ -34,10 +33,7 @@ from .locking import arquivo_travado
 from .segredos import proteger, proteger_trecho
 
 
-def hash_texto(dados: bytes | str) -> str:
-    if isinstance(dados, str):
-        dados = dados.encode("utf-8")
-    return hashlib.sha256(dados).hexdigest()[:16]
+from .codificacao import hash_texto  # noqa: E402,F401 - mora no modulo folha: o notewriter tambem usa
 
 
 # A regra do nome mora em `nome_de_nota` (modulo folha); aqui fica o nome antigo.

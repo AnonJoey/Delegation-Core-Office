@@ -1429,41 +1429,41 @@
   {
    "arquivos": 145,
    "caminho": "",
-   "linhas": 38517,
+   "linhas": 38428,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 38517
+    "autoral": 38428
    }
   },
   {
    "arquivos": 56,
    "caminho": "graph/",
-   "linhas": 29870,
+   "linhas": 29878,
    "nome": "graph",
    "origem": "graphify",
    "por_origem": {
-    "graphify": 29870
+    "graphify": 29878
    }
   },
   {
    "arquivos": 37,
    "caminho": "compressao/",
-   "linhas": 10944,
+   "linhas": 10952,
    "nome": "compressao",
    "origem": "headroom",
    "por_origem": {
-    "headroom": 10944
+    "headroom": 10952
    }
   },
   {
    "arquivos": 24,
    "caminho": "filtros_saida/",
-   "linhas": 4150,
+   "linhas": 4183,
    "nome": "filtros_saida",
    "origem": "rtk",
    "por_origem": {
-    "rtk": 4150
+    "rtk": 4183
    }
   },
   {
@@ -1699,7 +1699,7 @@
     "Apache-2.0",
     "MIT"
    ],
-   "linhas": 29870,
+   "linhas": 29878,
    "modo": [
     "vendorizado"
    ],
@@ -1718,7 +1718,7 @@
    "licencas": [
     "Apache-2.0"
    ],
-   "linhas": 4150,
+   "linhas": 4183,
    "modo": [
     "copiado",
     "portado"
@@ -1738,7 +1738,7 @@
    "licencas": [
     "Apache-2.0"
    ],
-   "linhas": 10944,
+   "linhas": 10952,
    "modo": [
     "copiado",
     "portado"
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 93719,
-  "linhas_autorais": 47014,
+  "linhas": 93679,
+  "linhas_autorais": 46925,
   "modulos": 26,
   "testes": {
-   "arquivos": 469,
-   "funcoes": 4645
+   "arquivos": 472,
+   "funcoes": 4667
   }
  },
  "versao": "0.18.1"

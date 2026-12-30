@@ -241,7 +241,9 @@ def save_note(vault, rel_path: str, content: str, cobrir: bool = True) -> dict:
         pass
     # Deliberately no post_write_links here: appending a "## Related" block to
     # text the user just typed would edit their note behind them on every save.
-    r = {"status": "ok", "path": rel, "bytes": len(content.encode("utf-8"))}
+    from .codificacao import hash_texto
+    gravado = content.encode("utf-8")
+    r = {"status": "ok", "path": rel, "bytes": len(gravado), "hash": hash_texto(gravado)}
     if cobertos:
         r["secrets_redacted"] = cobertos
     return r

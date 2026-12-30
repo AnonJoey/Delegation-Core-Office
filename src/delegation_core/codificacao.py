@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
+
+
+def hash_texto(dados: bytes | str) -> str:
+    """O hash de uma nota, o do `expected_hash` das ferramentas e do painel."""
+    if isinstance(dados, str):
+        dados = dados.encode("utf-8")
+    return hashlib.sha256(dados).hexdigest()[:16]
 
 
 def decodificar(dados: bytes) -> str:
@@ -36,7 +44,9 @@ def decodificar_para_gravar(dados: bytes) -> str:
         texto = decodificar(dados)
         if misturado or "\ufffd" in texto:
             texto = "\0"
-    if texto.count("\0") * 4 > len(texto):  # UTF-16 sem marca tem um NUL por letra; um solto e so um caractere
+    # UTF-16 tem um NUL por letra, no arquivo todo ou no pedaco que o `>>` do PowerShell pos no fim; um solto e so um
+    # caractere.
+    if texto.count("\0") * 4 > len(texto) or re.search(r"(?:[^\0]\0){3}", texto):
         raise ValueError("the note is not in UTF-8, UTF-16 or Windows-1252, or mixes them; writing it back would "
                          "change its text. Convert it to UTF-8 first.")
     return texto.replace("\r\n", "\n").replace("\r", "\n")
