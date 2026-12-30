@@ -1429,11 +1429,11 @@
   {
    "arquivos": 142,
    "caminho": "",
-   "linhas": 37048,
+   "linhas": 37260,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 37048
+    "autoral": 37260
    }
   },
   {
@@ -1480,11 +1480,11 @@
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1520,
+   "linhas": 1522,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1520
+    "autoral": 1522
    }
   },
   {
@@ -1551,21 +1551,21 @@
   {
    "arquivos": 6,
    "caminho": "governanca/",
-   "linhas": 419,
+   "linhas": 421,
    "nome": "governanca",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 419
+    "autoral": 421
    }
   },
   {
    "arquivos": 3,
    "caminho": "agenda/",
-   "linhas": 407,
+   "linhas": 415,
    "nome": "agenda",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 407
+    "autoral": 415
    }
   },
   {
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 92042,
-  "linhas_autorais": 45417,
+  "linhas": 92266,
+  "linhas_autorais": 45641,
   "modulos": 26,
   "testes": {
-   "arquivos": 455,
-   "funcoes": 4356
+   "arquivos": 459,
+   "funcoes": 4401
   }
  },
  "versao": "0.18.1"
