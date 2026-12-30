@@ -281,6 +281,8 @@ class ProcessTracker:
                     if status in ("done", "cancelled"):
                         proc.pop("owner", None)
                         proc.pop("claimed_at", None)
+            if evidence and proc["status"] == "done":  # a evidencia que chega depois do "feito" tambem vale
+                proc["verification"] = "verified"
 
             if changed:
                 proc["updated"] = _now()

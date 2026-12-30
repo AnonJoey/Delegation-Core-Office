@@ -123,7 +123,7 @@ class DAGRunner:
         if not isinstance(data, dict):
             raise ValueError("O conteúdo YAML deve definir um dicionário no topo.")
 
-        name = data.get("name", "unnamed_workflow")
+        name = data.get("name") or "unnamed_workflow"
         raw_steps = data.get("steps", [])
         if not raw_steps:
             raise ValueError("O workflow deve conter ao menos um passo em 'steps'.")

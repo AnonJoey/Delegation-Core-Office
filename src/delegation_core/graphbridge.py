@@ -178,6 +178,7 @@ def _clear_previous_filing(vault_manager, previous_paths: list[str], wiki_dir_re
     passo seguinte os pula. O conjunto e estreitado no fim, depois da
     contencao, para que nenhuma checagem de caminho dependa deste argumento.
     """
+    from .busca_hibrida import _e_gerada
     from .notes import resolve_in_vault
 
     cfg = vault_manager.cfg
@@ -209,7 +210,8 @@ def _clear_previous_filing(vault_manager, previous_paths: list[str], wiki_dir_re
         logger.warning("graph wiki folder %r is not a %s/<name> directory inside "
                        "the vault - refusing to clear it", wiki_dir_rel, WIKI_SUBDIR)
     elif wiki_root.is_dir():
-        stale += [p.relative_to(cfg.vault).as_posix() for p in wiki_root.rglob("*.md")]
+        # So o que o build escreveu: a nota posta a mao nesta pasta era apagada junto, sem copia.
+        stale += [p.relative_to(cfg.vault).as_posix() for p in wiki_root.rglob("*.md") if _e_gerada(p)]
     for rel in previous_paths or []:
         p = resolve_in_vault(cfg.vault, rel)
         if p is None:

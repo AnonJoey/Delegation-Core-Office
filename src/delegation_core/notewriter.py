@@ -412,6 +412,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     own_new = own
     if retitle:
         own_new = _com_titulo(own, new_title)
+    own_new = _retarget(own_new, old_stem, new_stem, src_rel, "")  # `[[#Secao]]` com o proprio nome
     staged.append((src, own, own_new))
 
     referrers = []
@@ -448,25 +449,33 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
             staged.append((f, text, retargeted))
             referrers.append(rel)
 
-    written: list[tuple[Path, str]] = []
+    written: list[tuple[Path, str, str]] = []
+    sumiram: set[Path] = set()
     try:
         for i, (path, before, after) in enumerate(staged):
-            atual = path.read_text(encoding="utf-8-sig")
+            try:
+                atual = path.read_text(encoding="utf-8-sig")
+            except FileNotFoundError:
+                if i == 0:
+                    raise
+                sumiram.add(path)  # apagada enquanto o vault era lido: nao volta
+                continue
             if atual != before:  # mudou enquanto o vault era lido: refeito sobre o texto de agora
                 before = atual
-                after = (_com_titulo(atual, new_title) if retitle else atual) if i == 0 else \
-                    _retarget(atual, old_stem, new_stem, src_rel, curto)
+                after = _retarget(_com_titulo(atual, new_title) if i == 0 and retitle else atual,
+                                  old_stem, new_stem, src_rel, curto if i else "")
                 staged[i] = (path, before, after)
             gravar_nota(path, after)
-            written.append((path, before))
+            written.append((path, before, after))
         if so_a_caixa:
             _renomear_em_dois_passos(src, dest)
         else:
             src.rename(dest)
     except (OSError, UnicodeError) as e:
-        for path, before in written:
+        for path, before, after in written:
             try:
-                gravar_nota(path, before)
+                if path.read_text(encoding="utf-8-sig") == after:  # editada depois: a edicao vale mais que a volta
+                    gravar_nota(path, before)
             except OSError:
                 logger.error("Rollback failed for %s — vault may be inconsistent", path)
         return {"error": f"Rename failed, changes rolled back: {e}"}
@@ -492,7 +501,8 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
                         reaproveitar_de=src_rel):
         carimbar.append(new_rel)
     vault.delete_notes([src_rel])
-    for (path, _, after), rel in zip(staged[1:], referrers):
+    referrers = [rel for (path, _, _), rel in zip(staged[1:], referrers) if path not in sumiram]
+    for (path, _, after), rel in zip([s for s in staged[1:] if s[0] not in sumiram], referrers):
         if not any(rel.startswith(f"{p}/") for p in cfg.vault_folders):
             continue  # a nota da raiz tem os links repostos, mas nao e do indice
         if vault.index_note(after, {"title": path.stem, "path": rel,

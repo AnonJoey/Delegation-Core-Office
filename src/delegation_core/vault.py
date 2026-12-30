@@ -1221,13 +1221,12 @@ class VaultManager:
             return base
         self._update_index_state(resultado_da_passagem)
         if skipped or igual:
-            logger.info("Reindex: %d indexed, %d unchanged (skipped), "
-                        "%d with new mtime but same text (stamped only)",
+            logger.info("Reindex: %d indexed, %d unchanged (skipped), %d with new mtime but same text (stamped only)",
                         count, skipped, igual)
         # Nada entrou: o servidor de embedding caiu, o disco encheu. Devolver 0 dizia "feito" a agenda, ao job e a
         # reconstrucao, que apagava o pedido. Nota avulsa que nunca entra nao repete o alerta em toda rodada.
-        ditas = getattr(self, "_falharam", None)  # as que ja alertaram nao alertam de novo
-        alerta = falhou and not count and (not (skipped or igual) or (falhou != ditas and len(falhou) >= 10))
+        ditas = getattr(self, "_falharam", set())  # as que ja alertaram nao alertam de novo
+        alerta = falhou and not count and (not (skipped or igual) or (falhou - ditas and len(falhou) >= 10))
         self._falharam = falhou if alerta or not falhou else ditas
         if alerta:
             raise ReindexFalhou(f"{len(falhou)} failed and no note was written to the index; the log has the reason for each")

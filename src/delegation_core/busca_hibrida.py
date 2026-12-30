@@ -129,12 +129,25 @@ def aplicavel(cfg, scope: str, graph: str, client: str) -> bool:
     return ligado(cfg) and not graph and not client and (scope or "all") in ("all", "notes", "external", "notes+external")
 
 
+_FONTE_GRAFO = re.compile(r"^source:[ \t]*[\"']?graph_build[\"']?[ \t]*$", re.M)
+
+
 def _e_gerada(caminho: Path) -> bool:
+    """Nota gerada pelo graph_build: `source: graph_build` no frontmatter, lido nos primeiros 600 caracteres.
+
+    A marca, e nao a palavra: ate 22/12/2026 bastava `graph_build` aparecer nesses 600 caracteres, e a nota
+    escrita a mao SOBRE o graph_build entrava vazia no indice lexico (achado I15 de 19/12/2026). O artigo de
+    grafo sem carimbo sai pela pasta, em `sincronizar`.
+    """
     try:
         with caminho.open(encoding="utf-8", errors="ignore") as f:
-            return "graph_build" in f.read(600)
+            cabeca = f.read(600)
     except OSError:
         return False
+    if not cabeca.startswith("---\n"):
+        return False
+    fim = cabeca.find("\n---", 3)
+    return bool(_FONTE_GRAFO.search(cabeca if fim == -1 else cabeca[:fim]))
 
 
 def _abrir(cfg):

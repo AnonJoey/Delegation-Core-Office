@@ -113,5 +113,8 @@ def _rodar(cfg, destino_base: Path | None) -> dict | None:
              "ilegiveis": r["ilegiveis"],
              "gravadas": r["gravadas"], "ja_na_pasta": r["ja_no_destino"],
              "destino": str(d) if d.is_dir() else None}
+    if anterior is not None and anterior.get("blobs") == blobs and not r["gravadas"]:
+        # nova tentativa dos ilegiveis que nada achou: o aviso das notas ja recuperadas continua valendo
+        dados |= {k: anterior[k] for k in ("data", "gravadas", "destino") if k in anterior}
     _gravar_marcador(dados)
     return dados

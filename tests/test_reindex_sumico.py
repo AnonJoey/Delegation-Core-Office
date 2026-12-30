@@ -108,3 +108,15 @@ def test_falha_que_comeca_junto_de_notas_novas_alerta_na_rodada_seguinte(vm, mon
     with pytest.raises(vault_mod.ReindexFalhou, match="12 failed"):
         vm.reindex_vault()
     assert vm.reindex_vault() == 0
+
+
+def test_menos_notas_falhando_nao_alerta_de_novo(vm, monkeypatch):
+    original, ruins = vm.index_note, {f"Decisions/n{i}.md" for i in range(12)}
+    for i in range(12):
+        (vm.cfg.vault / "Decisions" / f"n{i}.md").write_text(f"texto {i}", encoding="utf-8")
+    monkeypatch.setattr(vm, "index_note", lambda texto, meta, *a, **k: meta["path"] not in ruins and original(texto, meta, *a, **k))
+    with pytest.raises(vault_mod.ReindexFalhou):
+        vm.reindex_vault()
+    ruins.discard("Decisions/n0.md")
+    assert vm.reindex_vault() == 1
+    assert vm.reindex_vault() == 0

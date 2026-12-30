@@ -44,6 +44,7 @@ FONTES = {
 
 RUIDO = re.compile(r"HTTP Request:|POST /mcp|GET /api/|Processing request of type|\[\d+B blob data\]|Created new transport with session ID|Terminating session:")
 _NIVEL = re.compile(r"\[(DEBUG|INFO|WARNING|ERROR|CRITICAL)\]")
+_APELIDOS = {"WARN": "WARNING", "ERR": "ERROR", "FATAL": "CRITICAL"}
 _ORDEM = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 
 
@@ -103,13 +104,17 @@ def ler(config_dir: Path, fonte: str, linhas: int = 100, filtro: str = "", nivel
         rx = re.compile(filtro, re.IGNORECASE) if filtro else None
     except re.error as e:
         return {"erro": f"filtro invalido: {e}"}
-    minimo = _ORDEM.get(nivel.upper(), 0) if nivel else 0
+    pedido = _APELIDOS.get(nivel.strip().upper(), nivel.strip().upper())
+    if pedido and pedido not in _ORDEM:
+        return {"erro": f"nivel desconhecido: {nivel!r}; use {', '.join(_ORDEM)}"}
+    minimo = _ORDEM.get(pedido, 0)
     brutas = _cauda(caminho, max_bytes)
     saida = []
     cobertos: dict[str, int] = {}
     # O trecho inteiro e redigido de uma vez, e nao linha a linha: uma chave privada e um bearer com o
     # valor na linha de baixo ocupam varias linhas, e linha a linha nenhum padrao casava com eles.
     # Limite: se o corte da cauda cai no meio de uma chave, o que sobrou dela nao tem o cabecalho.
+    aceita = False
     texto, _ = redigir("\n".join(brutas), segredos_extras)
     for ln in texto.split("\n") if brutas else ():
         # A redacao vem ANTES do filtro e do nivel. Com o filtro sobre a linha crua, a presenca
@@ -120,7 +125,9 @@ def ler(config_dir: Path, fonte: str, linhas: int = 100, filtro: str = "", nivel
             continue
         if minimo:
             m = _NIVEL.search(ln)
-            if not m or _ORDEM[m.group(1)] < minimo:
+            if m:  # a linha sem nivel (o traceback) segue a de cima
+                aceita = _ORDEM[m.group(1)] >= minimo
+            if not aceita:
                 continue
         saida.append((ln, c))
     if rx and saida:

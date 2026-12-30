@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 
 
 def _aprovacoes():
@@ -17,7 +18,7 @@ def cmd_approvals(args) -> int:
     try:
         return _approvals(args)
     except ArquivoIlegivel as e:
-        print(f"approvals: {e}")
+        print(f"approvals: {e}", file=sys.stderr)
         return 1
 
 

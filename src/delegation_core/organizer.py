@@ -82,6 +82,12 @@ def _cobrir_segredos(cfg, texto: str, origem: str, results: dict) -> str:
     return texto
 
 
+def _nome_sem_segredo(cfg, nome: str) -> str:
+    """O titulo vira nome de arquivo e titulo no indice, e `proteger` so via o corpo."""
+    from .segredos import proteger
+    return proteger(cfg, nome)[0]
+
+
 def _merge_forbidden(sc: dict | None, raw_text: str) -> bool:
     """True if this source explicitly opts out of merging into an existing note."""
     if sc and str(sc.get("no_merge", "")).strip().lower() in ("true", "yes", "on", "1"):
@@ -206,6 +212,11 @@ def _arquivo_das_tentativas() -> Path:
     return CONFIG_DIR / "heal_tentativas.json"
 
 
+def _mudou(caminho: Path, lido: str) -> bool:
+    """A nota no disco nao e mais a que a rodada leu: gravar por cima apagava a edicao."""
+    return ler_nota(caminho) != lido
+
+
 async def heal(engine, vault_manager) -> dict:
     """Re-synthesize low-quality notes. Bounded by cfg.heal_per_run per call.
 
@@ -240,6 +251,9 @@ async def heal(engine, vault_manager) -> dict:
         tentadas[note["path"]] = datetime.now().isoformat(timespec="seconds")
         try:
             note_path = cfg.vault / note["path"]
+            if _mudou(note_path, note["content"]):
+                tentadas.pop(note["path"], None)
+                continue
             folder = note["path"].split("/")[0]
             note_stem = Path(note["path"]).stem
             titulo = re.search(r"^title:(.*)$", fm, re.M)
@@ -259,6 +273,9 @@ async def heal(engine, vault_manager) -> dict:
                 # Re-inject wikilinks using search_threshold (not merge_threshold)
                 hits = [h for h in vault_manager.search(healed_content[:600], limit=5)
                         if h.get("path") != note["path"]]
+                if _mudou(note_path, note["content"]):  # editada enquanto o modelo respondia: fica para a proxima rodada
+                    tentadas.pop(note["path"], None)
+                    continue
                 ja = existing_targets(healed_content)
                 links = [lk for lk in wikilinks(hits, cfg.search_threshold, cfg.vault).splitlines()
                          if not existing_targets(lk) & ja]
@@ -384,17 +401,18 @@ async def run(engine, vault_manager) -> dict:
                 # dublê do teste tinha o metodo que eu tinha suposto, em vez da
                 # superficie da classe de verdade. Quem pegou foi um deck real
                 # passando pelo daemon no ar.
-                safe = safe_filename(f.stem)
+                titulo = _nome_sem_segredo(cfg, f.stem)
+                safe = safe_filename(titulo)
                 caminho = cfg.vault / folder / f"{today_str}-{safe}.md"
                 caminho.parent.mkdir(parents=True, exist_ok=True)
                 corpo = ensure_aliases(
-                    raw_text, [clean_display(f"{today_str}-{safe}"), f.stem])
+                    raw_text, [clean_display(f"{today_str}-{safe}"), titulo])
                 corpo = _cobrir_segredos(cfg, corpo, f.name, results)
                 # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
                 caminho = criar_nota(caminho, corpo)
                 rel_toco = caminho.relative_to(cfg.vault).as_posix()
                 vault_manager.index_note(
-                    corpo, {"title": f.stem, "path": rel_toco, "folder": folder})
+                    corpo, {"title": titulo, "path": rel_toco, "folder": folder})
                 results.setdefault("stubs", []).append(
                     f"{f.name} → {rel_toco} (no text layer, no synthesis)"
                 )
@@ -428,6 +446,7 @@ async def run(engine, vault_manager) -> dict:
             fm_do_arquivo, corpo_do_arquivo = partir_frontmatter(raw_text)
             sections = should_split(corpo_do_arquivo, f, cfg)
             if sections:
+                erros = len(results["errors"])
                 created_paths = await _process_sections(
                     engine, vault_manager, cfg,
                     sections, sc, fmt, folder, f, today_str, results, no_merge, fm_do_arquivo,
@@ -438,7 +457,10 @@ async def run(engine, vault_manager) -> dict:
                         results.setdefault("linked_recursive", []).append(
                             f"{f.name}: {n} notes cross-linked"
                         )
-                _arquivar(f, processed, results)
+                if len(results["errors"]) > erros:  # o texto da secao que falhou so existe no original
+                    mover_sem_sobrescrever(f, failed)
+                else:
+                    _arquivar(f, processed, results)
                 continue
             # ── end recursive split path ───────────────────────────────────
 
@@ -472,16 +494,17 @@ async def run(engine, vault_manager) -> dict:
                 links = wikilinks(hits, cfg.merge_threshold, cfg.vault)
                 final = note_content + (f"\n\n## Related\n{links}" if links else "")
 
-                safe = safe_filename(f.stem)
+                titulo = _nome_sem_segredo(cfg, f.stem)
+                safe = safe_filename(titulo)
                 # v6: register the readable title as an Obsidian alias so `[[Title]]`
                 # links resolve even though the file is named `YYYY-MM-DD-slug.md`.
-                final = ensure_aliases(final, [clean_display(f"{today_str}-{safe}"), f.stem])
+                final = ensure_aliases(final, [clean_display(f"{today_str}-{safe}"), titulo])
                 final = _cobrir_segredos(cfg, final, f.name, results)
                 dest = cfg.vault / folder / f"{today_str}-{safe}.md"
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest = criar_nota(dest, final)
                 rel = dest.relative_to(cfg.vault).as_posix()
-                vault_manager.index_note(final, {"title": f.stem, "path": rel, "folder": folder})
+                vault_manager.index_note(final, {"title": titulo, "path": rel, "folder": folder})
                 results["classified"].append(f"{f.name} → {rel}")
                 if links:
                     results["linked"].append(dest.name)
@@ -568,6 +591,7 @@ async def _process_sections(
     Merged sections are recorded in results["merged"] as usual.
     """
     created_paths: list[str] = []
+    origem, nome_origem = _nome_sem_segredo(cfg, src.stem), _nome_sem_segredo(cfg, src.name)
 
     # Tier 3: upgrade placeholder titles before synthesis so synthesize() gets
     # a meaningful label hint instead of a bare "Section N" or "Page N–N".
@@ -577,7 +601,8 @@ async def _process_sections(
         try:
             # Hifen e nao travessao: a regra de escrita desta casa proibe o
             # travessao em nota do vault, e este label VIRA o titulo da nota.
-            label = f"{src.stem} - {title}"
+            title = _nome_sem_segredo(cfg, title)
+            label = f"{origem} - {title}"
 
             if cfg.synthesis_enabled:
                 note_content = await synthesize(engine, sc, section_text, label, fmt, today_str)
@@ -603,20 +628,20 @@ async def _process_sections(
 
             if merged:
                 if cobertos:
-                    results.setdefault("secrets_redacted", []).append(f"{src.name}[{title}]: {cobertos[0]}")
-                results["merged"].append(f"{src.name}[{title}] → {merged_path}")
+                    results.setdefault("secrets_redacted", []).append(f"{nome_origem}[{title}]: {cobertos[0]}")
+                results["merged"].append(f"{nome_origem}[{title}] → {merged_path}")
             else:
                 links = wikilinks(hits, cfg.merge_threshold, cfg.vault)
                 final = note_content + (f"\n\n## Related\n{links}" if links else "")
-                safe  = safe_filename(f"{src.stem}–{title}")
+                safe  = safe_filename(f"{origem} - {title}")
                 final = ensure_aliases(final, [clean_display(f"{today_str}-{safe}"), label])
-                final = _cobrir_segredos(cfg, final, f"{src.name}[{title}]", results)
+                final = _cobrir_segredos(cfg, final, f"{nome_origem}[{title}]", results)
                 dest  = cfg.vault / folder / f"{today_str}-{safe}.md"
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest = criar_nota(dest, final)
                 rel = dest.relative_to(cfg.vault).as_posix()
                 vault_manager.index_note(final, {"title": title, "path": rel, "folder": folder})
-                results["classified"].append(f"{src.name}[{title}] → {rel}")
+                results["classified"].append(f"{nome_origem}[{title}] → {rel}")
                 if links:
                     results["linked"].append(dest.name)
                     linked_paths = [h["path"] for h in hits
@@ -625,8 +650,8 @@ async def _process_sections(
                 created_paths.append(rel)
 
         except Exception as e:
-            logger.error("Section '%s' from %s failed: %s", title, src.name, e)
-            results["errors"].append(f"{src.name}[{title}]: {e}")
+            logger.error("Section '%s' from %s failed: %s", title, nome_origem, e)
+            results["errors"].append(f"{nome_origem}[{title}]: {e}")
 
     return created_paths
 

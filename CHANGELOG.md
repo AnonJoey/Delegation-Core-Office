@@ -9,6 +9,8 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Security
 
+- **A credential in a section title or in the name of an `_inbox` file is covered** before it becomes a file name, a title in the index and a line of the summary.
+- **`embed-model --reindex` keeps the excluded patterns of each ingested folder.** Files left out at ingestion entered the index, and the pattern was removed from the registry.
 - **Stripe test keys, Stripe webhook secrets and session cookies are covered** like the other credential formats.
 - **A credential in the title of a note is covered before the title becomes a file name.** `write_note`, `export_session`, `vault_rename_note` and the digest of a session covered the text of the note, while the file name and the title in the index kept the credential. A `compress` answer with a credential in it is no longer kept in the result cache.
 - **The API proxy sends a key only to the provider it belongs to.** `/v1/models`, `/v1/files`, audio, images and moderations with an OpenAI key went to the Anthropic address, key included. On the paths both providers have, the credential now decides.
@@ -30,6 +32,17 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **The nightly heal keeps an edit made while the model was answering.** The text read at the start of the round was written over it; the note now waits for the next round.
+- **Rebuilding a code graph no longer deletes a note you put in its folder.** Only notes marked `source: graph_build`, or listed in the graph registry, are removed.
+- **A split document with a failed section goes to `_failed`**, not to `_processed`. The file name of a section note uses a hyphen between the document and the section, as its title already did.
+- **`embed-model <current model> --reindex` reindexes.** It answered "already in use" and stopped, and it is the command the switch itself tells you to run.
+- **Running the setup again and pressing Enter keeps the search model of the existing index.**
+- **Evidence added after a process is done counts**, and the process leaves the list of those without evidence.
+- **`logs` refuses an unknown level** (it was ignored), accepts `warn`, and keeps the traceback lines that follow an accepted line.
+- **`process get`, `process list` and `compress` print brackets as written**, and `compress` says on stderr when the text is longer than what it reads.
+- **A note that mentions `graph_build` is found by the word search again**, and `note update` without the daemon no longer adds a second `## Related`.
+- **Renaming a note also repoints its links to itself**, does not bring back a note deleted meanwhile, and an undone rename keeps later edits.
+- **A workflow with an empty `name:` runs**, and an ambiguous process id in the dashboard answers 400 with the candidates.
 - **Renaming a note keeps an edit made while the vault was being read.** Every note is read before the first one is written, and an edit saved in between (Obsidian, the sync, another tool) was written over. Each note is now read again right before it is written.
 - **A long text no longer truncates the others in its embedding batch.** When llama-server refused a batch for size, every text in it was cut in half. The batch is now sent one text at a time and only the text that does not fit is cut.
 - **The index migration refuses to replace the SQLite index the running daemon uses**, also with `--from`. The daemon went on writing to the folder that had been moved aside.

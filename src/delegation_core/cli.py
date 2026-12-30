@@ -1286,6 +1286,9 @@ def cmd_compress(args):
 
     raw = _read_content(args.file, "content to compress")
     limit = 1500 if cfg.is_cpu_budget else 6000
+    if len(raw) > limit:
+        print(f"compress: only the first {limit} of {len(raw)} characters are read; split the text to cover the rest",
+              file=sys.stderr)
 
     async def _run():
         engine = DelegationEngine(cfg)
@@ -1301,29 +1304,16 @@ def cmd_compress(args):
         finally:
             await engine.aclose()
 
-    result = asyncio.run(_run())
-    console.print(result)
+    print(asyncio.run(_run()))
 
 
 # ── note ─────────────────────────────────────────────────────────────────────
 
 def _inject_related_links(vault, note_path, rel_path: str, folder: str, stem: str) -> None:
-    """Best-effort forward wikilinks + backlinks after a direct CLI write, mirroring
-    server.py's _post_write_links(): BGE search only, no llama.cpp call needed."""
-    from .linker import inject_backlinks, wikilinks
-    from .notes import gravar_nota
-    try:
-        content = note_path.read_text(encoding="utf-8-sig")
-        hits = [h for h in vault.search(content[:600], limit=6) if h.get("path") != rel_path][:5]
-        links = wikilinks(hits, vault.cfg.merge_threshold, vault.cfg.vault)
-        if links:
-            updated = content.rstrip() + f"\n\n## Related\n{links}\n"
-            gravar_nota(note_path, updated)
-            vault.index_note(updated, {"title": stem, "path": rel_path, "folder": folder})
-            inject_backlinks(vault, stem, [h["path"] for h in hits
-                                           if h.get("similarity", 0) >= vault.cfg.merge_threshold])
-    except Exception:
-        pass  # best-effort, matches server.py's tolerance for this step
+    """Delegate to notewriter.post_write_links so CLI and server share one link-injection path."""
+    from .notewriter import post_write_links
+
+    post_write_links(vault, note_path, rel_path, folder, stem)
 
 
 def cmd_note_write(args):
@@ -1719,6 +1709,8 @@ def cmd_embed_model(args):
     collection = collection_name_for(target)
     if target == cfg.bge_model:
         console.print(f"[yellow]Já em uso:[/yellow] {target}")
+        if args.reindex:  # e o que a propria troca manda rodar quando a colecao nova esta vazia
+            _reindex_everything(console, cfg)
         return
 
     previous, previous_threshold = cfg.bge_model, cfg.search_threshold
@@ -1825,7 +1817,7 @@ def _reindex_everything(console, cfg):
         missing = _source_row_count(vault, source) == 0
         recovered += missing
         result = ingest.ingest(source, recursive=meta.get("recursive", True),
-                               force=missing)
+                               force=missing, exclude=meta.get("exclude") or None)
         total += result.get("indexed", 0)
     if registry:
         note = f" ({recovered} recuperada(s) do zero)" if recovered else " (nenhuma faltando)"
@@ -2256,7 +2248,7 @@ def cmd_process_list(args):
     for p in processes:
         done = sum(s["done"] for s in p["steps"]) if p["steps"] else 0
         total = len(p["steps"])
-        console.print(f"[bold]{p['id']}[/bold]  {p['name']}  [dim]({done}/{total}: {p['status']})[/dim]")
+        console.print(f"[bold]{p['id']}[/bold]  {_cru(p['name'])}  [dim]({done}/{total}: {p['status']})[/dim]")
 
 
 def cmd_process_update(args):
@@ -2291,7 +2283,7 @@ def cmd_process_get(args):
     if proc is None:
         console.print(f"[red]Not found:[/red] {args.process_id}")
         sys.exit(1)
-    console.print(json.dumps(proc, indent=2))
+    print(json.dumps(proc, indent=2))
 
 
 def construir_parser():

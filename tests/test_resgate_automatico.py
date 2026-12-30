@@ -117,3 +117,14 @@ def test_blob_ilegivel_na_primeira_rodada_e_tentado_de_novo(tmp_path):
     arq.write_bytes(inteiro)
     assert resgate_automatico.rodar(cfg, destino_base=base)["gravadas"] == 1
     assert resgate_automatico.rodar(cfg, destino_base=base) is None
+
+
+def test_nova_tentativa_dos_ilegiveis_mantem_o_aviso_do_que_ja_voltou(tmp_path):
+    cfg, historico = _cena(tmp_path)
+    _blob(historico, "# Nota perdida\n\nconteudo antigo\n")
+    sha = _blob(historico, "# Outra\n\nx\n")
+    (historico / "objetos" / sha[:2] / sha[2:]).write_bytes(b"")
+    base = tmp_path / "recuperadas"
+    assert resgate_automatico.rodar(cfg, destino_base=base)["gravadas"] == 1
+    assert resgate_automatico.rodar(cfg, destino_base=base)["gravadas"] == 1
+    assert resgate_automatico.ler_marcador()["destino"]

@@ -136,3 +136,15 @@ def test_gancho_em_latin1_sai_com_os_mesmos_bytes(repo):
     assert graph_hook.status(repo)["installed"] is True
     assert graph_hook.uninstall(repo)["status"].startswith("removed")
     assert gancho.read_bytes() == "#!/bin/sh\necho a\u00e7\u00e3o\n".encode("latin-1")
+
+
+def test_bloco_sem_fim_de_outro_repositorio_nao_conta_como_instalado(tmp_path, monkeypatch):
+    monkeypatch.setattr(graph_hook, "_VENV_PYTHON", __import__("pathlib").Path(sys.executable))
+    comum = tmp_path / "ganchos"
+    for r in ("a", "b"):
+        subprocess.run(["git", "init", "-q", str(tmp_path / r)], check=True)
+        subprocess.run(["git", "-C", str(tmp_path / r), "config", "core.hooksPath", str(comum)], check=True)
+    graph_hook.install(tmp_path / "a")
+    gancho = comum / "post-commit"
+    gancho.write_text(gancho.read_text(encoding="utf-8").replace(graph_hook._HOOK_MARKER_END, ""), encoding="utf-8")
+    assert "error" in graph_hook.install(tmp_path / "b")

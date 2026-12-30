@@ -131,7 +131,7 @@ def _elegivel(rel: str, cabeca: str) -> bool:
     # casava. O sonho de cada noite teria comparado o relatorio da anterior.
     # Vale para toda nota gerada por sistema (sonho, boletim), por `gerado_por:`.
     return ("transcript" not in nome and "transcricao" not in nome and "/graphs/" not in f"/{rel}"
-            and "graph_build" not in cabeca and "gerado_por:" not in cabeca)
+            and "\nsource: graph_build" not in cabeca and "gerado_por:" not in cabeca)
 
 
 from .facetas import data_da_nota  # noqa: E402  (a mesma data para sonho e busca)

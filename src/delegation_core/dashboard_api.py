@@ -1292,7 +1292,9 @@ class _Handler(BaseHTTPRequestHandler):
         if isinstance(step_done, bool) or not isinstance(step_done, int):
             self._send_json({"error": "step_done must be an integer"}, status=400)
             return
-        atual = _tracker.get(process_id) if step_done >= 0 else None
+        atual = self._chamar_tracker(_tracker.get, process_id=process_id) if step_done >= 0 else None
+        if atual is _RECUSADO:
+            return
         if atual is not None and step_done >= len(atual.get("steps") or []):
             self._send_json({"error": f"step_done {step_done} is out of range: "
                                       f"the process has {len(atual.get('steps') or [])} step(s)"}, status=400)

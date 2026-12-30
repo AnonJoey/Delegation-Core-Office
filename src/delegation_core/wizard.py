@@ -618,9 +618,13 @@ def _step_embedding_model(cfg: Config) -> None:
     if cfg.bge_model in conhecidos:
         console.print("  Which model should power search? Changing it later means re-indexing the "
                       "whole vault.\n")
-        recomendado = 1 if getattr(cfg, "synthesis_lang", "en") == "pt" else 0
+        # Com um indice ja feito, o Enter mantem o modelo dele: trocar pede reindexar o vault inteiro.
+        em_uso = Path(cfg.index_dir).exists()
+        recomendado = (conhecidos.index(cfg.bge_model) if em_uso
+                       else 1 if getattr(cfg, "synthesis_lang", "en") == "pt" else 0)
         for i, (modelo, tamanho, desc) in enumerate(MODELOS_DE_BUSCA):
-            marca = "  [yellow]★ recommended for your notes[/yellow]" if i == recomendado else ""
+            marca = ("  [yellow]★ in use now[/yellow]" if em_uso else
+                     "  [yellow]★ recommended for your notes[/yellow]") if i == recomendado else ""
             console.print(f"  [bold]{i + 1}. {modelo}[/bold]  [dim]{tamanho}[/dim]{marca}")
             console.print(f"     [dim]{desc}[/dim]\n")
         cfg.bge_model = MODELOS_DE_BUSCA[_menu_index("Choose the search model", len(MODELOS_DE_BUSCA), recomendado)][0]

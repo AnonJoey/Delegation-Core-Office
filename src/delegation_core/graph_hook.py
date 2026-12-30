@@ -144,13 +144,12 @@ def install(path: str | Path = ".", name: str | None = None) -> dict:
             return {"error": f"{hook_path} is not a text file; the graph hook was not installed"}
         if _HOOK_MARKER in content:
             inicio, fim = content.index(_HOOK_MARKER), content.find(_HOOK_MARKER_END)
-            if fim < 0 or content[inicio:fim] == script[:script.index(_HOOK_MARKER_END)]:
-                return _instalado("already installed", hook_path)
-            dono = _pasta_do_bloco(content[inicio:fim])
-            if dono and Path(dono).is_dir() and Path(dono).resolve() != root.resolve():
+            if dono := _de_outra_pasta(content, root):
                 # pasta de ganchos dividida (core.hooksPath, worktree): trocar o bloco tirava o do outro
                 return {"error": f"{hook_path} already rebuilds the graph of {dono}; run the uninstall there "
                                  f"first, or keep it as it is"}
+            if fim < 0 or content[inicio:fim] == script[:script.index(_HOOK_MARKER_END)]:
+                return _instalado("already installed", hook_path)
             hook_path.write_text(content[:inicio] + script.rstrip("\n") + content[fim + len(_HOOK_MARKER_END):],
                                  encoding="utf-8", newline="\n")
             return _instalado("updated", hook_path)

@@ -236,7 +236,7 @@ def test_cli_com_o_arquivo_de_aprovacoes_ilegivel_diz_qual_e(tmp_path, monkeypat
     for acao in ("list", "approve", "prune"):
         args = SimpleNamespace(acao=acao, status="pending", id="a1", reason="", days=30)
         assert cmd_approvals(args) == 1
-        assert "approvals.json exists but could not be read" in capsys.readouterr().out
+        assert "approvals.json exists but could not be read" in capsys.readouterr().err
     assert (tmp_path / "approvals.json").read_text(encoding="utf-8") == '[{"id": "a1"'
 
 
@@ -251,7 +251,7 @@ def test_cli_com_o_arquivo_de_propostas_ilegivel_diz_qual_e(tmp_path, monkeypatc
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
     (tmp_path / "proposals.json").write_text('[{"id"', encoding="utf-8")
     assert memoria.cmd_proposals(SimpleNamespace(acao="reject", id="prop_1")) == 1
-    assert "proposals.json exists but could not be read" in capsys.readouterr().out
+    assert "proposals.json exists but could not be read" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("conteudo", ['["a"]', '{"cards": [1], "seen": {}}'])

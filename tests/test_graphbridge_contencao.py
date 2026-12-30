@@ -114,7 +114,7 @@ def test_a_nota_de_verdade_do_grafo_continua_sendo_apagada(vault, tmp_path):
     """A contencao nao pode virar recusa: o proposito da funcao e limpar a build
     anterior, e sem isso cada rebuild empilha uma copia."""
     velha = tmp_path / "vault" / "Reference" / "graphs" / "meu-grafo" / "Community_0.md"
-    velha.write_text("artigo da build anterior\n", encoding="utf-8")
+    velha.write_text("---\nsource: graph_build\n---\n\nartigo da build anterior\n", encoding="utf-8")
 
     removidas = graphbridge._clear_previous_filing(
         vault, [], "Reference/graphs/meu-grafo")

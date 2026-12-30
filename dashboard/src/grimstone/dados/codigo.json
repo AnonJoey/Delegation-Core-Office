@@ -1429,11 +1429,11 @@
   {
    "arquivos": 145,
    "caminho": "",
-   "linhas": 38993,
+   "linhas": 39044,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 38993
+    "autoral": 39044
    }
   },
   {
@@ -1531,11 +1531,11 @@
   {
    "arquivos": 6,
    "caminho": "governanca/",
-   "linhas": 452,
+   "linhas": 453,
    "nome": "governanca",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 452
+    "autoral": 453
    }
   },
   {
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 94401,
-  "linhas_autorais": 47628,
+  "linhas": 94453,
+  "linhas_autorais": 47680,
   "modulos": 26,
   "testes": {
-   "arquivos": 480,
-   "funcoes": 4792
+   "arquivos": 481,
+   "funcoes": 4811
   }
  },
  "versao": "0.18.1"
