@@ -98,8 +98,8 @@ def _notas_da_origem(vault: Path, origem: Path) -> list[Path]:
     achadas = []
     for nota in vault.rglob("*.md"):
         partes = nota.relative_to(vault).parts
-        if partes and partes[0].startswith("_"):
-            continue                      # _inbox, _processed, _dump, _failed
+        if any(p.startswith(".") for p in partes) or partes[0].startswith("_"):
+            continue                      # _inbox, _processed, _dump, _failed, .lixeira, .trash
         nome = _normalizar(nota.stem)
         if _sem_data(nome) in alvos and _sem_data(nome) != nome:
             achadas.append(nota)
@@ -121,7 +121,7 @@ def _ja_tratada(nota: Path) -> bool:
     """
     try:
         cabeca = nota.read_text(encoding="utf-8-sig")[:800]
-    except OSError as e:
+    except (OSError, UnicodeError) as e:  # UnicodeError: uma nota em cp1252 derrubava a busca inteira
         logger.warning("nao consegui ler %s (%s) - tratando como ja tratada para "
                        "nao reescrever no escuro", nota, e)
         return True
@@ -242,7 +242,7 @@ def _aplicar(cfg, arquivar: bool) -> dict:
                 else:
                     _troca_o_corpo(nota, achado["stub"])
                     tratadas.append({"note": rel, "action": "replaced_with_stub"})
-            except OSError as e:
+            except (OSError, UnicodeError) as e:
                 falhas.append({"note": rel, "error": str(e)})
 
     relatorio["applied"] = tratadas

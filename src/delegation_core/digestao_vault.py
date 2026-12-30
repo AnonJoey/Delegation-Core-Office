@@ -54,6 +54,9 @@ def _digere(cabecalho: str) -> str | None:
 
 
 def _linha_digere(stem: str) -> str:
+    # Aspas so onde o YAML precisa delas: o nome comum fica como sempre foi gravado, legivel tambem por versao anterior.
+    if re.match(r"\w", stem) and not re.search(r"""[:#"'\\]|\s$""", stem):
+        return f"digere: {stem}"
     return 'digere: "' + stem.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
@@ -375,6 +378,7 @@ def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
     cfg = vault.cfg
     dia = data or datetime.now().strftime("%Y-%m-%d")
     pasta = _sessoes(cfg)
+    titulo, _ = _proteger(cfg, titulo)  # vem da primeira fala da sessao, e vira nome de arquivo
     texto, _ = _proteger(cfg, compose_note(titulo, corpo, dia))
     try:
         # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.

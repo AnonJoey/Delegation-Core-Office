@@ -978,7 +978,7 @@ def _copiar_pasta(origem: Path, destino: Path) -> None:
     shutil.rmtree(parcial, ignore_errors=True)
     try:
         shutil.copytree(origem, parcial)
-        parcial.rename(destino)
+        substituir(parcial, destino)
     except OSError:
         shutil.rmtree(parcial, ignore_errors=True)
         raise

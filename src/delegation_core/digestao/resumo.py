@@ -103,8 +103,10 @@ def pedacos(texto: str, alvo: int = 10_000) -> list[str]:
                 final.append(bloco)
                 bloco = ""
             bloco += linha
-        if bloco.strip():
+        if bloco.strip() or not final:
             final.append(bloco)
+        else:
+            final[-1] += bloco  # a quebra que sobra da linha dividida
     return final
 
 

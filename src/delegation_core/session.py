@@ -27,7 +27,8 @@ def export(vault, title: str, summary: str, key_decisions: str = "") -> dict:
     title = " ".join((title or "").split())
     if not title:
         return entrada_invalida("title is required")
-    title = _sem_a_data_de_hoje(title, datetime.now().strftime("%Y-%m-%d"))
+    # Antes do nome do arquivo e do indice, como no create_note.
+    title, no_titulo = _proteger(cfg, _sem_a_data_de_hoje(title, datetime.now().strftime("%Y-%m-%d")))
     # Case-insensitive: a vault with a "Sessions" folder must not fall through to
     # vault_folders[0], which silently filed every session digest under Projects/.
     from .config import resolve_folder
@@ -78,11 +79,14 @@ def export(vault, title: str, summary: str, key_decisions: str = "") -> dict:
     # que o autor fornece e so acrescenta o que falta.
     full = sem_nul(compose_note(title, "---\ntype: session\n---\n\n" + "\n".join(lines), date_str))
     full, cobertos = _proteger(cfg, full)
+    cobertos = {k: max(cobertos.get(k, 0), no_titulo.get(k, 0)) for k in {**cobertos, **no_titulo}}
     # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
     try:
         dest = criar_nota(dest, full)
     except UnicodeError as e:  # substituto solto, que UTF-8 nao grava: a mesma resposta do write_note
         return entrada_invalida(f"Write failed: {e}")
+    except OSError as e:  # disco cheio, pasta sem permissao
+        return {"error": f"Write failed: {e}"}
     rel = dest.relative_to(cfg.vault).as_posix()
     # Carimba so em sucesso: ver a nota em notewriter.create_note. Sem isto, o
     # digest de sessao que acabou de ser escrito e reembutido inteiro no

@@ -48,12 +48,16 @@ def ler(dias: int = 0) -> list[dict]:
         return []
     corte = (datetime.now() - timedelta(days=dias)).isoformat() if dias else ""
     saida = []
-    for linha in arq.read_text(encoding="utf-8").splitlines():
+    # So `\n` separa registro: a pergunta pode ter U+2028, em que o splitlines tambem corta. Um byte estragado perde a
+    # linha dele, e nao o arquivo.
+    for linha in arq.read_text(encoding="utf-8", errors="replace").split("\n"):
         try:
             r = json.loads(linha)
         except ValueError:
             continue
-        if isinstance(r, dict) and isinstance(r.get("vote"), (int, float)) and str(r.get("when", "")) >= corte:
+        if not isinstance(r, dict) or not isinstance(r.get("query"), str) or not isinstance(r.get("path"), str):
+            continue
+        if isinstance(r.get("vote"), (int, float)) and str(r.get("when", "")) >= corte:
             saida.append(r)
     return saida
 

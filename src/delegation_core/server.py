@@ -856,7 +856,8 @@ async def compress(source: str, raw_content: str, use_local: bool = False) -> st
         output_chars = len(result.strip()) if result else 0
         ratio = round(output_chars / max(input_chars, 1), 2)
         ruim = output_chars < 30 or ratio > 0.85
-        if not do_cache and not ruim:
+        from .segredos import redigir
+        if not do_cache and not ruim and not redigir(result)[1]:  # credencial nao fica no disco por causa do cache
             try:
                 cache_resultado.gravar(chave, result)
             except Exception:  # noqa: BLE001

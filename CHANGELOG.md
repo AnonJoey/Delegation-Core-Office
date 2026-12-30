@@ -9,6 +9,7 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Security
 
+- **A credential in the title of a note is covered before the title becomes a file name.** `write_note`, `export_session`, `vault_rename_note` and the digest of a session covered the text of the note, while the file name and the title in the index kept the credential. A `compress` answer with a credential in it is no longer kept in the result cache.
 - **The API proxy sends a key only to the provider it belongs to.** `/v1/models`, `/v1/files`, audio, images and moderations with an OpenAI key went to the Anthropic address, key included. On the paths both providers have, the credential now decides.
 - **More credential formats are covered before text is saved**: GitLab, npm, SendGrid, DigitalOcean, Telegram, Google access tokens, Azure SAS signatures, `Authorization: Basic`, names ending in `token`, PGP private keys and a private key whose end is missing. A note that only quotes the `BEGIN` and `END` markers is no longer emptied between them.
 - **A credential at the point where a long message is cut no longer reaches the exported transcript.** The message was cut at 8,000 characters before the credentials were looked for.
@@ -28,6 +29,9 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **`export_session` answers with the reason when the note cannot be written** (disk full, folder without permission); the error went up as an exception.
+- **The repair of notes made from empty sources passes over a note that is not UTF-8** and over the trash folder. One such note stopped the whole search.
+- **One damaged byte in `search_feedback.jsonl` no longer hides every vote**, and a question with a Unicode line separator is read back whole.
 - **Compacting old notes never removes the only copy of the text.** With the note history off or failing, the full text was replaced by its summary and existed nowhere else; such a note is now skipped, with the reason. A transcript waiting for its digest is compacted only after it.
 - **A session with half an emoji in it is exported.** One such character left the whole session without a note and an empty `.tmp` file behind. A `:` in the working folder no longer breaks the frontmatter of the transcript.
 - **A digest is not repeated for ever** when the transcript name ends in a quote or contains something shaped like a credential, and one very long line is split before it goes to the model.

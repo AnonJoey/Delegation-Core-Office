@@ -41,13 +41,14 @@ def test_pedacos_cortam_em_turno_e_tiram_frontmatter():
     assert "".join(ps).count("### ") == 3
 
 
-def test_linha_maior_que_o_alvo_nao_e_cortada_e_nada_se_perde():
+def test_linha_maior_que_o_alvo_e_dividida_e_nada_se_perde():
     """O contexto do modelo manda mais que a integridade do turno: turno acima de
-    1,5x o alvo e recortado. Mas por LINHA: uma linha nunca e partida."""
+    1,5x o alvo e recortado, por linha. A linha que sozinha passa do alvo (saida de
+    ferramenta numa linha so) tambem e dividida (30/12/2026): inteira, nao cabia no contexto."""
     linha = "x" * 500
     t = "### You\n" + linha + "\n### Claude\nok\n"
     ps = pedacos(t, alvo=100)
-    assert any(linha in p for p in ps) and "".join(ps) == t
+    assert max(len(p) for p in ps) <= 150 and "".join(ps) == t
 
 
 def test_citacao_sem_lastro():

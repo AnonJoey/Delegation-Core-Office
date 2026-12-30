@@ -310,8 +310,10 @@ def test_sem_permissao_nao_e_caminho_morto(monkeypatch):
 
     def nega(p):
         raise PermissionError(p)
-    monkeypatch.setattr(caminhos.os, "stat", nega)
-    assert caminhos.existe_ou_negado("/root/x")
+    with monkeypatch.context() as m:  # o pytest usa os.stat ao desmontar o teste
+        m.setattr(caminhos.os, "stat", nega)
+        achou = caminhos.existe_ou_negado("/root/x")
+    assert achou
 
 
 def test_caminho_que_nao_existe_continua_morto(tmp_path):

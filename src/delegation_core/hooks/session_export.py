@@ -291,7 +291,8 @@ def _parse_transcript(transcript_path: str) -> list[dict]:
                 if len(text) > MAX_TEXT_LENGTH:
                     text = text[:MAX_TEXT_LENGTH] + "\n\n*[truncated: full text in source transcript]*"
 
-                messages.append({"role": role, "text": text, "ts": ts, "removidos": removidos})
+                messages.append({"role": role, "text": text, "ts": ts,
+                                 **({"removidos": removidos} if removidos else {})})
 
     except Exception as e:
         # Leitura interrompida nao vira nota: ela substituiria a que ja esta salva por um pedaco.

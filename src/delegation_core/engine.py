@@ -496,7 +496,8 @@ class DelegationEngine:
         )
         elapsed = max(time.monotonic() - start, 0.5)
         # Uma resposta de erro virava 5 tokens em 0,5 s, e essa velocidade inventada passava a limitar todo orcamento.
-        r.raise_for_status()
+        if r.status_code >= 400:
+            raise RuntimeError(f"the model server answered the calibration request with HTTP {r.status_code}")
         data = r.json()
         actual_tokens = (data.get("usage") or {}).get("completion_tokens") or 0
         if actual_tokens <= 0:

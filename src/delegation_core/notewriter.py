@@ -162,7 +162,8 @@ def create_note(vault, folder: str, title: str, content: str,
         return {"error": raiz_vault.mensagem(cfg.vault)}
 
     today = datetime.now().strftime("%Y-%m-%d")
-    title = _sem_a_data_de_hoje(title, today)
+    # O titulo vira nome de arquivo e titulo no indice: coberto so no texto, o token ficava nos dois.
+    title, no_titulo = _proteger(cfg, _sem_a_data_de_hoje(title, today))
     limpas = etiquetas(tags)
     if limpas:
         extras = tuple(extras) + (("tags", "[" + ", ".join(yaml_quote_scalar(e) for e in limpas) + "]"),)
@@ -173,6 +174,7 @@ def create_note(vault, folder: str, title: str, content: str,
     # silently turned every key they wrote into body text.
     full = sem_nul(compose_note(title, content, today, ai_generated=ai_generated, extras=extras))
     full, cobertos = _proteger(cfg, full)
+    cobertos = {k: max(cobertos.get(k, 0), no_titulo.get(k, 0)) for k in {**cobertos, **no_titulo}}
     try:
         # criar_nota toma o nome na propria criacao: com unique_note_path e write_text, duas criacoes do
         # mesmo titulo no mesmo dia recebiam o mesmo caminho e uma sumia (ver notes.criar_nota).
@@ -373,6 +375,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     new_title = re.sub(r"[\x00-\x1f\x7f]+", " ", new_title or "").strip()
     if not new_title:
         return {"error": "new_title is required"}
+    new_title, cobertos = _proteger(cfg, new_title)  # e nome de arquivo, link em outras notas e titulo no indice
 
     old_stem = src.stem
     try:
@@ -501,4 +504,5 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
 
     return {"status": "ok", "path": new_rel, "previous_path": src_rel,
             "links_rewritten": len(referrers), "referrers": referrers,
-            "skipped_unreadable": skipped_unreadable}
+            "skipped_unreadable": skipped_unreadable,
+            **({"secrets_redacted": cobertos} if cobertos else {})}

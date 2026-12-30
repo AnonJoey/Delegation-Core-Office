@@ -36,7 +36,8 @@ def faixas_do_diff(diff: str) -> dict[str, list[tuple[int, int]]]:
     # `-- um comentario` da `--- um comentario`, que virava o nome de um arquivo.
     faltam_antigas = faltam_novas = 0
     for linha in (diff or "").split("\n"):
-        if faltam_antigas > 0 or faltam_novas > 0:
+        # Linha do trecho comeca por espaco, sinal ou barra (ou e vazia, sem o espaco): outra encerra o trecho antes da conta.
+        if (faltam_antigas > 0 or faltam_novas > 0) and linha[:1] in (" ", "+", "-", "\\", ""):
             faltam_antigas -= linha[:1] in ("-", " ")
             faltam_novas -= linha[:1] in ("+", " ")
             continue
