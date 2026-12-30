@@ -75,3 +75,36 @@ def test_check_com_o_git_quebrado_diz_que_o_git_falhou(tmp_path, monkeypatch):
     monkeypatch.setattr(installer, "git_state", lambda _: {"git": True, "git_error": "dubious ownership"})
     r = installer.update(check_only=True)
     assert r["status"] == "git_failed" and "dubious" in r["detail"]
+
+
+def test_link_para_documento_fora_do_vault_traz_o_caminho_inteiro(tmp_path):
+    """Com `external_link_dirs`, o alvo fora do vault levantava ValueError e a nota ficava sem resposta."""
+    from types import SimpleNamespace
+
+    from delegation_core.vault import VaultManager
+    (tmp_path / "vault" / "Fixes").mkdir(parents=True)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "Manual.md").write_text("veja [[a]]", encoding="utf-8")
+    (tmp_path / "vault" / "Fixes" / "a.md").write_text("[[Manual]]", encoding="utf-8")
+    vm = VaultManager.__new__(VaultManager)
+    vm.cfg = SimpleNamespace(vault=tmp_path / "vault", vault_folders=["Fixes"],
+                             external_link_dirs=[str(tmp_path / "docs")])
+    r = vm.note_links("Fixes/a.md")
+    assert r["outbound"] == [{"target": "Manual", "path": str(tmp_path / "docs" / "Manual.md"), "broken": False}]
+
+
+def test_nota_fora_de_utf8_nao_derruba_os_links_das_outras(tmp_path, monkeypatch):
+    """Uma nota em Windows-1252 fazia o `vault_note_links` de qualquer nota levantar UnicodeDecodeError."""
+    from types import SimpleNamespace
+
+    from delegation_core import server
+    from delegation_core.vault import VaultManager
+    (tmp_path / "Fixes").mkdir()
+    (tmp_path / "Fixes" / "velha.md").write_bytes("---\ntitle: Aviação\n---\nação".encode("cp1252"))
+    (tmp_path / "Fixes" / "a.md").write_text("[[velha]]", encoding="utf-8")
+    vm = VaultManager.__new__(VaultManager)
+    vm.cfg = SimpleNamespace(vault=tmp_path, vault_folders=["Fixes"], external_link_dirs=[])
+    assert vm.note_links("Fixes/a.md")["outbound"][0]["path"] == "Fixes/velha.md"
+    assert "Could not read" in notewriter.rename_note(vm, "Fixes/velha.md", "nova")["error"]
+    monkeypatch.setattr(server, "_vault", vm)
+    assert "title: Aviação" in server.read_note("velha")

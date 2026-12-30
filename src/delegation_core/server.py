@@ -692,7 +692,8 @@ def read_note(note_name: str, section: str = "", outline: bool = False) -> str:
     if erro:
         return json.dumps(erro, ensure_ascii=False)
     try:
-        texto = alvo.read_text(encoding="utf-8-sig")
+        from .notes import ler_nota
+        texto = ler_nota(alvo)
     except OSError as e:
         return json.dumps(erros.falha(f"Could not read note: {e}"))
     if outline:

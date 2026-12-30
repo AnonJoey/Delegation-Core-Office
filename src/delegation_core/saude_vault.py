@@ -23,6 +23,7 @@ from .notes import (
     _frontmatter_parses,
     frontmatter_aliases,
     ingested_link_stems,
+    ler_nota,
     link_names_for_stem,
     nome_de_link,
     problemas_declarados,
@@ -126,7 +127,7 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
                 resolvable.update(link_names_for_stem(note_stem))
                 continue
             try:
-                content = f.read_text(encoding="utf-8-sig")
+                content = ler_nota(f)
             except Exception:
                 if is_dataless(f):
                     dataless_notes.append({"stem": note_stem, "folder": folder, "rel": rel})
@@ -434,7 +435,7 @@ def get_notes_needing_repair(vault, threshold: float | None = None) -> list[dict
         # down never surfaces for healing even when its quality_score is low.
         for f in fp.rglob("*.md"):
             try:
-                content = f.read_text(encoding="utf-8-sig")
+                content = ler_nota(f)
                 fm = vault._parse_frontmatter(content)
                 nr = fm.get("needs_review", "").lower() == "true"
                 q_str = fm.get("quality_score")

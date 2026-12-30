@@ -390,7 +390,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     staged: list[tuple[Path, str, str]] = []          # (path, before, after)
     try:
         own = src.read_text(encoding="utf-8-sig")
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         return {"error": f"Could not read {rel_path}: {e}"}
     # The frontmatter title is what readers see; leaving the old one normally
     # shows a note whose displayed name disagrees with its filename. retitle=False

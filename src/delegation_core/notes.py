@@ -910,6 +910,22 @@ def external_link_targets(dirs) -> dict[str, "Path"]:
     return alvos
 
 
+def ler_nota(caminho) -> str:
+    """O texto da nota: UTF-8, e cp1252 quando o arquivo nao e UTF-8.
+
+    Nota salva por editor antigo do Windows chega em cp1252. Lida so como UTF-8, ela nunca entrava no
+    indice (o reindex avisava e tentava de novo a cada rodada), sumia da saude sem aviso e derrubava o
+    `alias_link_targets`, e com ele os links de todas as notas. cp1252 decodifica as aspas (0x92) e os
+    acentos (0xe3) que estavam la; os 5 bytes que ele nao define viram o caractere de troca.
+    """
+    dados = Path(caminho).read_bytes()
+    try:
+        texto = dados.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = dados.decode("cp1252", errors="replace")
+    return texto.replace("\r\n", "\n").replace("\r", "\n")  # como no read_text
+
+
 def alias_link_targets(vault_root, folders) -> dict[str, "Path"]:
     """Nomes declarados em `aliases:` no frontmatter das notas gerenciadas.
 
@@ -931,7 +947,7 @@ def alias_link_targets(vault_root, folders) -> dict[str, "Path"]:
             continue
         for f in raiz.rglob("*.md"):
             try:
-                conteudo = f.read_text(encoding="utf-8-sig")
+                conteudo = ler_nota(f)
             except OSError:
                 continue
             for alias in frontmatter_aliases(conteudo):

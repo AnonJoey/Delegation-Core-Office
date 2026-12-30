@@ -80,6 +80,7 @@ from .notes import (  # noqa: F401
     client_slug,
     compose_note,
     ingested_link_stems,
+    ler_nota,
     link_names_for_stem,
     nome_de_link,
     pasta_da_nota,
@@ -551,9 +552,10 @@ class VaultManager:
             ids = guardado.get("ids") or []
             # Linha com a pasta ou o titulo de uma escrita antiga: nao e igual, mesmo com o texto igual.
             # Reindexar custa pouco, porque o vetor de texto igual e reaproveitado.
-            pasta, titulo = pasta_da_nota(rel, self.cfg.vault_folders), self._parse_frontmatter(content).get("title")
+            pasta = pasta_da_nota(rel, self.cfg.vault_folders) if "/" in rel else ""
+            titulo = self._parse_frontmatter(content).get("title")
             for m in guardado.get("metadatas") or []:
-                if "/" in rel and (m or {}).get("folder") != pasta:
+                if pasta and (m or {}).get("folder") != pasta:
                     return False
                 if titulo and (m or {}).get("title") != titulo:
                     return False
@@ -1084,7 +1086,7 @@ class VaultManager:
                     skipped += 1
                     continue
                 try:
-                    content = f.read_text(encoding="utf-8-sig")
+                    content = ler_nota(f)
                     if not force and self._indexada_igual(rel, content):
                         # So a data mudou. Carimba a data nova e nao reembute.
                         state[rel] = mtime
@@ -1359,12 +1361,13 @@ class VaultManager:
 
         by_stem = self.resolvable_link_targets()
         own_stem = target.stem.lower()
-        own_text = target.read_text(encoding="utf-8-sig", errors="ignore")
+        own_text = ler_nota(target)
         outbound = []
         for link in _countable_wikilinks(own_text):
             hit = by_stem.get(nome_de_link(link))
             outbound.append({"target": link.strip(),
-                             "path": hit.relative_to(self.cfg.vault).as_posix() if hit else None,
+                             "path": None if hit is None else (hit.relative_to(self.cfg.vault).as_posix()
+                                                               if hit.is_relative_to(self.cfg.vault) else str(hit)),
                              "broken": hit is None})
 
         # Iterate distinct files, not by_stem keys: an aliased note appears under
@@ -1377,10 +1380,10 @@ class VaultManager:
         # every one of its names, which listed it once per alias.
         inbound = []
         for f in dict.fromkeys(by_stem.values()):
-            if f == target:
+            if f == target or not f.is_relative_to(self.cfg.vault):  # documento de `external_link_dirs`
                 continue
             try:
-                content = f.read_text(encoding="utf-8-sig", errors="ignore")
+                content = ler_nota(f)
             except OSError:
                 continue
             if any(nome_de_link(t) in own_names for t in _countable_wikilinks(content)):
