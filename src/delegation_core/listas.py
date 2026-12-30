@@ -47,12 +47,15 @@ def _abertos_sem_fecho(texto: str) -> set[int]:
     """Posicoes das aberturas que ninguem fecha: sao texto. Contadas como estrutura, juntavam o resto da lista num
     item so."""
     pilha: list[tuple[str, int]] = []
+    soltas: set[int] = set()
     for i, ch in enumerate(texto):
         if ch in PARES:
             pilha.append((ch, i))
-        elif ch in FECHA and pilha and pilha[-1][0] == FECHA[ch]:
+        elif ch in FECHA and any(a == FECHA[ch] for a, _ in pilha):
+            while pilha[-1][0] != FECHA[ch]:  # o de dentro ficou aberto: `(ver [1, p. 2)`
+                soltas.add(pilha.pop()[1])
             pilha.pop()
-    return {i for _, i in pilha}
+    return soltas | {i for _, i in pilha}
 
 
 def separar(texto: str | None) -> list[str]:

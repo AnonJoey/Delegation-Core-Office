@@ -97,7 +97,10 @@ def test_partida_lenta_nao_sobe_um_segundo_servidor(tmp_path, monkeypatch):
     monkeypatch.setattr(eng, "_is_healthy", lambda: False)
     assert eng._start_locked() is False and len(_Proc.vivos) == 1
     assert eng._start_locked() is False                                     # espera de novo pelo mesmo
-    assert len(_Proc.vivos) == 1 and _Proc.vivos[0].poll() is not None      # e desiste dele
+    assert len(_Proc.vivos) == 1 and _Proc.vivos[0].poll() is None          # lento nao e travado: segue carregando
+    monkeypatch.setattr(E, "_TETO_DA_CARGA_S", -1)
+    assert eng._start_locked() is False
+    assert len(_Proc.vivos) == 1 and _Proc.vivos[0].poll() is not None      # passou do teto: desiste dele
     assert eng._start_locked() is False and len(_Proc.vivos) == 2           # so entao sobe outro
     monkeypatch.setattr(eng, "_is_healthy", lambda: True)
     assert eng._start_locked() is True

@@ -1429,11 +1429,11 @@
   {
    "arquivos": 145,
    "caminho": "",
-   "linhas": 38782,
+   "linhas": 38799,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 38782
+    "autoral": 38799
    }
   },
   {
@@ -1480,21 +1480,21 @@
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1558,
+   "linhas": 1560,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1558
+    "autoral": 1560
    }
   },
   {
    "arquivos": 7,
    "caminho": "proxy/",
-   "linhas": 1028,
+   "linhas": 1033,
    "nome": "proxy",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1028
+    "autoral": 1033
    }
   },
   {
@@ -1621,11 +1621,11 @@
   {
    "arquivos": 2,
    "caminho": "segredos/",
-   "linhas": 203,
+   "linhas": 220,
    "nome": "segredos",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 203
+    "autoral": 220
    }
   },
   {
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 94137,
-  "linhas_autorais": 47364,
+  "linhas": 94178,
+  "linhas_autorais": 47405,
   "modulos": 26,
   "testes": {
-   "arquivos": 477,
-   "funcoes": 4744
+   "arquivos": 478,
+   "funcoes": 4750
   }
  },
  "versao": "0.18.1"

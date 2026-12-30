@@ -303,6 +303,10 @@ def _reset_queue_for_tests() -> None:
         _queue_running = 0
 
 
+#: Quanto um servidor vivo pode levar carregando o modelo antes de ser tido como travado.
+_TETO_DA_CARGA_S = 1800
+
+
 class DelegationEngine:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -316,6 +320,7 @@ class DelegationEngine:
         self._http_laco: asyncio.AbstractEventLoop | None = None
         self._http_de_outros: dict[int, tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = {}
         self._http_trava = threading.Lock()
+        self._subiu_em = 0.0  # quando o servidor que este motor iniciou subiu
         atexit.register(self._shutdown)
         # The arbiter evicts BGE before this engine spawns llama.cpp, and needs
         # a handle to do it through. Weakref-held, so registering does not keep
@@ -912,11 +917,15 @@ class DelegationEngine:
                 return True
             if self._we_started_it and self._proc is not None and self._proc.poll() is None:
                 # O da partida anterior ainda carrega o modelo. Subir outro perdia a referencia a ele, e os dois ficavam
-                # de pe depois do daemon sair (30/12/2026). Mais uma espera; se nem assim, ele e encerrado.
+                # de pe depois do daemon sair (30/12/2026). Espera de novo pelo mesmo: encerrar um que so e lento faria a
+                # carga recomecar do zero a cada chamada. So o que passou do teto e tido como travado.
                 if self._aguardar("local model server", 45):
                     return True
-                self._shutdown()
+                if self._proc is not None and time.monotonic() - self._subiu_em > _TETO_DA_CARGA_S:
+                    logger.error("local model server still not healthy after %ds; stopped", _TETO_DA_CARGA_S)
+                    self._shutdown()
                 return False
+            self._subiu_em = time.monotonic()
             return self._start()
 
     def _aguardar(self, nome: str, voltas: int) -> bool:

@@ -100,6 +100,11 @@ def download_model(model: dict, models_dir: Path) -> Path | None:
         # Dois downloads do mesmo modelo dividiam o `.part`: um truncava o do outro, que terminava com um buraco.
         with arquivo_travado(dest, espera=1.0):
             return _baixar_modelo(model, dest)
+    except PermissionError:
+        # Pasta so de leitura com o modelo ja dentro: a trava nao se cria, e nada precisa ser baixado.
+        if dest.exists() and not _defeito_do_modelo(dest, model):
+            return dest
+        raise
     except TravaIndisponivel:
         console.print(f"  [yellow]Another program is already downloading {dest.name}:[/yellow] try again when it ends.")
         return None

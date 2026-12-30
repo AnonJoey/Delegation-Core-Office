@@ -198,6 +198,9 @@ def test_sessao_retomada_recebe_a_passagem_de_outra_e_nao_a_propria(tmp_path):
     ("/v1/messages", {"authorization": "Bearer gateway"}, "anthropic"),
     ("/v1/messages/batches", {}, "anthropic"),
     ("/v1/models", {}, "anthropic"),
+    ("/v1/models", {"authorization": "Bearer token-do-gateway"}, "anthropic"),
+    ("/v1/models", {"authorization": "Bearer sk-abc", "anthropic-beta": "x"}, "anthropic"),
+    ("/api/event_logging/batch", {"authorization": "Bearer sk-abc"}, "anthropic"),
 ])
 def test_a_chave_vai_so_ao_provedor_dela(caminho, cabecalhos, dono):
     from delegation_core.proxy.servidor import _upstream

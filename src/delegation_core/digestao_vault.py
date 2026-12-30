@@ -265,6 +265,7 @@ def pendentes(cfg) -> list[Path]:
     brutas, curadas = [], []
     datas = {}
     dias_curados = set()
+    compactadas = set()  # so restou o esqueleto: resumi-lo gravaria um resumo sem o conteudo
     ja_digeridas = set()
     for p in notas:
         try:
@@ -280,7 +281,7 @@ def pendentes(cfg) -> list[Path]:
             ja_digeridas.add(digerida)
             continue  # resumo gerado nao e transcricao nem conta como sessao curada do dia
         if _COMPACTADA.search(cab):
-            continue  # so restou o esqueleto: resumi-lo gravaria um resumo sem o conteudo
+            compactadas.add(p)  # conta para o dia curado e para o indice das partes, e so nao entra na fila
         if _BRUTA.search(p.name):
             brutas.append(p)
             datas[p] = _data_da_sessao(p.name, cab)
@@ -296,7 +297,7 @@ def pendentes(cfg) -> list[Path]:
     falhas = _falhas_conhecidas(cfg)
     saida = []
     for p in brutas:
-        if p.stem in ja_digeridas or p.stem in indices or _como_gravado(cfg, p.stem) in ja_digeridas:
+        if p in compactadas or p.stem in ja_digeridas or p.stem in indices or _como_gravado(cfg, p.stem) in ja_digeridas:
             continue
         try:
             if _mesmo_corpo(vazias.get(p.name), p) or _travada(falhas, p):

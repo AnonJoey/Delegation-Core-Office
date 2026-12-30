@@ -55,7 +55,8 @@ _CONTENT_MARKERS = (
 # "O produto sai sob Apache License 2.0" era descartada do inbox como se fosse a licenca (30/12/2026).
 _TITULO_DE_LICENCA = re.compile(
     r"(?:the )?(?:apache license|(?:gnu )?(?:lesser |affero )?general public license|gnu (?:lesser |affero )?general "
-    r"public license|bsd [23]-clause(?: \"[a-z]+\")?(?: license)?|mozilla public license|creative commons"
+    r"public license|bsd [23]-clause(?: \"[a-z]+\")?(?: license)?|mozilla public license"
+    r"|attribution(?:-[a-z]+)* \d\.\d international|creative commons"
     r"(?: legal code| [a-z0-9 .\-]{0,60}(?:license|public domain|universal))?)"
     r"(?:,? *(?:version|v)? *\d[\d.]*)?(?:,? *[a-z]+ \d{4})?"
 )

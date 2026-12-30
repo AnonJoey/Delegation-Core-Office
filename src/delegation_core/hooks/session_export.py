@@ -362,7 +362,9 @@ _SEGREDOS = [
      "[JWT REMOVIDO]"),
     # A mesma expressao de `segredos/padroes.py` (`_PEM`), que diz o porque.
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
-                r"(?:(?:Comment: [^\n]*\n|(?!-----BEGIN |Comment: |[ \t][^\W\d_]+[ \t]+[^\W\d_]+[ \t]+[^\W\d_]+)[\s\S])*?"
+                r"(?:(?=(?:(?!-----(?:BEGIN|END) )[\s\S])*?(?:\n|\\[nr])[ \t>|]*[A-Za-z0-9+/=]{40,}[ \t\r]*(?:\n|\\[nr]))"
+                r"(?:(?!-----BEGIN )[\s\S])*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+                r"|(?:Comment: [^\n]*\n|(?!-----BEGIN |Comment: |[ \t][^\W\d_]+[ \t]+[^\W\d_]+[ \t]+[^\W\d_]+)[\s\S])*?"
                 r"-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
                 r"|(?:\s|\\[nr])*[A-Za-z0-9+/=]{40,}(?:(?:\s|\\[nr])+[A-Za-z0-9+/=]{40,})*)"), "[CHAVE PRIVADA REMOVIDA]"),
 ]

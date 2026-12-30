@@ -28,10 +28,15 @@ def _e_openai(caminho: str, cabecalhos) -> bool:
     da OpenAI ia no cabecalho de um pedido a Anthropic (30/12/2026)."""
     if caminho.startswith(_OPENAI):
         return True
-    if caminho.startswith("/v1/messages") or "anthropic-version" in cabecalhos or "x-api-key" in cabecalhos:
+    if not caminho.startswith(("/v1/models", "/v1/files")) or "x-api-key" in cabecalhos \
+            or any(str(k).lower().startswith("anthropic-") for k in cabecalhos):
         return False
     esquema, _, credencial = (cabecalhos.get("authorization") or "").partition(" ")
-    return esquema.lower() == "bearer" and bool(credencial.strip()) and not credencial.strip().startswith("sk-ant-")
+    credencial = credencial.strip()
+    # So a credencial com forma de OpenAI (chave, sessao, ou o JWT da conta ChatGPT). Token de um gateway proprio fica com o
+    # destino de sempre.
+    return (esquema.lower() == "bearer" and credencial.startswith(("sk-", "sess-", "eyJ"))
+            and not credencial.startswith("sk-ant-"))
 
 
 def _upstream(cfg, caminho: str, cabecalhos=None) -> str:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import time
@@ -186,12 +187,13 @@ def test_write_note_diz_ao_agente_o_que_cobriu(tmp_path, monkeypatch):
 # ── varredura de 30/12/2026 ─────────────────────────────────────────────────
 
 _X = "Zx9Kq2Lm7Rt4Wv8Bn3Hs6Jd1Fg5Pc0Yu2Ea7Io4Tz8Mk"  # 45 caracteres, sorteado
+_PAR = base64.b64encode(f"joao:{_X}".encode()).decode()
 
 
 @pytest.mark.parametrize("tipo,texto", [
     ("gitlab", "glpat-" + _X[:20]), ("npm", "npm_" + _X[:36]), ("telegram", "123456789:AA" + _X[:33]),
     ("sendgrid", f"SG.{_X[:22]}.{_X[:43]}"), ("digitalocean", "dop_v1_" + "0f" * 32), ("google_acesso", "ya29." + _X),
-    ("azure_sas", f"https://x.blob.core.windows.net/c?sv=2022&sig={_X[:43]}%3D"), ("basic", f"Authorization: Basic {_X}=="),
+    ("azure_sas", f"https://x.blob.core.windows.net/c?sv=2022&sig={_X[:43]}%3D"), ("basic", "Authorization: Basic " + _PAR),
     ("atribuicao", f"MCP_TOKEN={_X}"), ("atribuicao", f'"access_token": "{_X}"'),
     ("chave_privada", f"-----BEGIN PGP PRIVATE KEY BLOCK-----\nComment: feita com o meu programa\n\n{_X}\n-----END PGP PRIVATE KEY BLOCK-----"),
     ("chave_privada", f"-----BEGIN RSA PRIVATE KEY-----\n{_X}\n{_X}"),
@@ -209,6 +211,26 @@ def test_nota_que_cita_os_marcadores_de_chave_fica_inteira():
     assert redigir(nota) == (nota, {}) and session_export._redigir(nota) == (nota, 0)
     comum = "max_tokens: 12000, input_tokens=48213377, tokenizer: BertTokenizerFast2, o token: do cliente mudou"
     assert redigir(comum) == (comum, {})
+
+
+@pytest.mark.parametrize("texto", [
+    "Authorization: Basic authentication is required", "Authorization: Basic credentials", "authorization = basic autenticacao",
+    "token: ~/.config/servico/token1", r"token: C:\Users\pessoa\x1", "token: user@example1.com", "design token: #1a2b3c4d",
+    "next_token: page-2/items#3", "token=1024*1024k",
+])
+def test_texto_comum_com_token_e_basic_fica_como_esta(texto):
+    assert redigir(texto) == (texto, {})
+
+
+@pytest.mark.parametrize("meio", [
+    f"MIIabc\nchave do servidor antigo aqui\n{_X}\n{_X}\n", f"{_X}\nchave do servidor antigo aqui\n{_X}\n",
+    f"Version: Keybase OpenPGP v2.0.76\n\n{_X}\n",
+])
+def test_chave_com_anotacao_no_meio_e_coberta_inteira(meio):
+    from delegation_core.hooks import session_export
+    texto = f"a\n-----BEGIN RSA PRIVATE KEY-----\n{meio}-----END RSA PRIVATE KEY-----\nb"
+    assert redigir(texto) == ("a\n[REDIGIDO:chave_privada]\nb", {"chave_privada": 1})
+    assert _X[:12] not in session_export._redigir(texto)[0]
 
 
 def test_padrao_da_chave_nao_custa_exponencial():

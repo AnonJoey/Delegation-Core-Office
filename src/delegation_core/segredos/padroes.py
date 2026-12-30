@@ -29,6 +29,7 @@ So `re`. Recebe texto, devolve texto e contagem. Nao sabe o que e vault.
 
 from __future__ import annotations
 
+import base64
 import re
 from dataclasses import dataclass
 from typing import Callable
@@ -98,6 +99,10 @@ def _token_gerado(trecho: str) -> bool:
 
 def _cara_de_credencial(m: re.Match) -> bool:
     aspas, v = m.group(1), m.group(2)
+    if m.group(0)[:5].lower() == "token":
+        # `token` e palavra comum (caminho, cor, pagina): simbolo com digito e letra nao basta, como basta para senha.
+        return "://" not in v and (bool(_UUID.fullmatch(v)) or any(_token_gerado(t) for t in _CORRIDO.findall(v))
+                                   ) and v[0] not in "<$%" and "{" not in v
     if v[0] in "<$%" or "{" in v or "://" in v:
         return False
     if not aspas and (any(c in _SO_EM_CODIGO for c in v) or _CADEIA_DE_NOMES.fullmatch(v)):
@@ -110,11 +115,24 @@ def _cara_de_credencial(m: re.Match) -> bool:
     return simbolo and any(c.isdigit() for c in v) and any(c.isalpha() for c in v)
 
 
+def _usuario_e_senha(m: re.Match) -> bool:
+    """`Basic <base64 de usuario:senha>`. `Basic authentication is required` nao decodifica em par nenhum."""
+    v = m.group(1).rstrip("=")
+    try:
+        par = base64.b64decode(v + "=" * (-len(v) % 4), validate=True)
+    except ValueError:
+        return False
+    return b":" in par and all(b >= 32 for b in par)
+
+
 # Texto que so cita os dois marcadores nao e chave: tres palavras seguidas no meio dizem isso. Ate 30/12/2026 a nota que
-# explicava onde a chave comeca e onde termina perdia tudo entre as duas citacoes. A segunda metade e a chave cortada antes
+# explicava onde a chave comeca e onde termina perdia tudo entre as duas citacoes. Uma linha so de base64 com 40 ou mais
+# caracteres desfaz a duvida: e chave, com o que estiver anotado no meio. A ultima parte e a chave cortada antes
 # do fim. O `hooks/session_export.py` tem copia desta expressao, porque roda sem o pacote.
 _PEM = (r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
-       r"(?:(?:Comment: [^\n]*\n|(?!-----BEGIN |Comment: |[ \t][^\W\d_]+[ \t]+[^\W\d_]+[ \t]+[^\W\d_]+)[\s\S])*?"
+       r"(?:(?=(?:(?!-----(?:BEGIN|END) )[\s\S])*?(?:\n|\\[nr])[ \t>|]*[A-Za-z0-9+/=]{40,}[ \t\r]*(?:\n|\\[nr]))"
+       r"(?:(?!-----BEGIN )[\s\S])*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+       r"|(?:Comment: [^\n]*\n|(?!-----BEGIN |Comment: |[ \t][^\W\d_]+[ \t]+[^\W\d_]+[ \t]+[^\W\d_]+)[\s\S])*?"
        r"-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
        r"|(?:\s|\\[nr])*[A-Za-z0-9+/=]{40,}(?:(?:\s|\\[nr])+[A-Za-z0-9+/=]{40,})*)")
 
@@ -154,7 +172,8 @@ PADROES: tuple[Padrao, ...] = (
     Padrao("huggingface", re.compile(r"\bhf_[A-Za-z0-9]{30,}")),
     Padrao("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     Padrao("bearer", re.compile(r"(?i)\b(?:authorization:\s*)?bearer\s+([A-Za-z0-9._~+/=-]{20,})"), grupo=1),
-    Padrao("basic", re.compile(r"(?i)\bauthorization[\"']?[ \t]*[:=][ \t]*[\"']?basic[ \t]+([A-Za-z0-9+/]{8,}={0,2})"), grupo=1),
+    Padrao("basic", re.compile(r"(?i)\bauthorization[\"']?[ \t]*[:=][ \t]*[\"']?basic[ \t]+([A-Za-z0-9+/]{8,}={0,2})"), grupo=1,
+           valida=_usuario_e_senha),
     Padrao("senha_em_url", re.compile(r"://[^/\s:@]+:([^/\s@]{6,})@"), grupo=1),
     # Por ultimo: o que um padrao de cima ja cobriu chega aqui como `[REDIGIDO...` e nao e contado de novo.
     Padrao("atribuicao", _ATRIBUICAO, grupo=2, valida=_cara_de_credencial),

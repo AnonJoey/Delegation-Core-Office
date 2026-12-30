@@ -95,6 +95,7 @@ def test_abertura_sem_fechamento_nao_perde_o_resto():
     """Desequilibrio do outro lado: a abertura solta e texto, nao junta o resto da lista (30/12/2026), e nada some."""
     assert separar("a (b, c") == ["a (b", "c"]
     assert separar("medir (ver nota, corrigir (x, y), testar") == ["medir (ver nota", "corrigir (x, y)", "testar"]
+    assert separar("x (ver [1, p. 2), y") == ["x (ver [1, p. 2)", "y"]
 
 
 def test_o_texto_completo_sempre_sobrevive():
