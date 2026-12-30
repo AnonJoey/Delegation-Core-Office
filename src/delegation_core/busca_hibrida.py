@@ -66,6 +66,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .notes import pasta_da_nota
+
 logger = logging.getLogger("busca_hibrida")
 
 _FM = re.compile(r"^---\n.*?\n---\n?", re.S)
@@ -197,7 +199,7 @@ def _sincronizar_em_fundo(cfg, idx) -> bool:
 def sincronizar(cfg, idx=None) -> dict:
     """Poe o indice lexico em dia com as notas escritas a mao (gerada fica de fora)."""
     from .listagem_vault import notas_do_vault
-    from .notes import classificar_caminho
+    from .notes import classificar_caminho, pasta_da_nota
 
     # `is None`, e nao `or`: IndiceLexico tem __len__, entao um indice VAZIO e
     # falso, e `idx or _indice(cfg)` recursava _indice -> sincronizar -> _indice
@@ -631,7 +633,7 @@ def buscar_com_modo(vault, query: str, limit: int = 5, scope: str = "all", snipp
             idx = _indice(cfg)
             pontuados = idx.buscar(query, 30 if not folder else 200)
             if folder:
-                pontuados = [(p, sc) for p, sc in pontuados if p.split("/", 1)[0] == folder][:30]
+                pontuados = [(p, sc) for p, sc in pontuados if pasta_da_nota(p, cfg.vault_folders) == folder][:30]
         lexicos = [p for p, _ in pontuados]
     except Exception as e:  # noqa: BLE001
         logger.warning("busca hibrida caiu para densa: %s", e)
@@ -692,7 +694,7 @@ def buscar_com_modo(vault, query: str, limit: int = 5, scope: str = "all", snipp
             except OSError:
                 esquecer_caminho(cfg, rel)
                 continue
-            h = {"title": titulo, "path": rel, "folder": rel.split("/")[0],
+            h = {"title": titulo, "path": rel, "folder": pasta_da_nota(rel, cfg.vault_folders),
                  "kind": "note", "subkind": "curated", "client": "",
                  "snippet": corpo.strip()[:max(snippet_chars, 0)],
                  # sem similaridade densa: nao inventar uma. 0,0 deixa a

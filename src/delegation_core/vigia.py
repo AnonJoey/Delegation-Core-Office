@@ -448,6 +448,19 @@ def avisar(cfg, config_dir: Path, eventos: list[dict]) -> None:
 
 # ── o vigia ─────────────────────────────────────────────────────────────────
 
+def _exigir_algum_resumo(r: dict) -> None:
+    """Rodada da digestao em que nada saiu e algo falhou e falha da tarefa, para o alerta abrir na segunda.
+
+    Devolvendo resultado, a mesma transcricao falhou numa instalacao de 03 a 08/12/2026 com `ultimo_status`
+    ok e `falhas_seguidas` 0. Vale para a rodada noturna e para a que roda em segundo plano.
+    """
+    falhas = r.get("falhas") or []
+    if r.get("feitos") or r.get("vazias") or not (falhas or r.get("servidor_travado")):
+        return
+    motivos = "; ".join(f"{f.get('transcricao')}: {f.get('erro')}" for f in falhas[:3])
+    raise RuntimeError(f"digestao sem nenhum resumo, {len(falhas)} falhas: {motivos or r.get('servidor_travado')}")
+
+
 class Vigia:
     """A agenda, o motor de alertas e as acoes, montados sobre os objetos do daemon."""
 
@@ -529,6 +542,7 @@ class Vigia:
                         r = digestao_vault.digerir(self.vault, maximo=int(args.get("maximo", 5)), **extra)
                         logger.info("digestao em segundo plano: %s",
                                     {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()})
+                        _exigir_algum_resumo(r)
                     except Exception:  # noqa: BLE001 - a thread nao tem quem a ouca
                         logger.exception("digestao em segundo plano falhou")
                         raise
@@ -547,6 +561,7 @@ class Vigia:
             if r.get("falhas"):
                 # Sem isto a agenda so dizia "falhas: 5", noite apos noite, e o motivo se perdia.
                 saida["motivos"] = [f"{f.get('transcricao')}: {f.get('erro')}" for f in r["falhas"][:3]]
+            _exigir_algum_resumo(r)
             return saida
 
         def fatos(args):

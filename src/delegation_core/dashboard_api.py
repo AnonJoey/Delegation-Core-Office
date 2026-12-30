@@ -207,6 +207,8 @@ def _build_vault_graph(cfg, include_generated: bool = False,
     bounded answer is never mistaken for a complete one.
     """
     from .linker import existing_targets
+    from .nome_de_nota import forma
+    from .notes import ler_nota
     from .vault import VaultManager
 
     vault = cfg.vault
@@ -225,21 +227,21 @@ def _build_vault_graph(cfg, include_generated: bool = False,
                 generated_skipped += 1
                 continue
             try:
-                content = f.read_text(encoding="utf-8-sig")
+                content = ler_nota(f)
             except OSError:
                 continue
             title = _titulo_da_nota(content, f.stem)
-            key = f.stem.lower()
+            key = forma(f.stem)
             notes[key] = {"id": key, "title": title, "folder": folder, "path": rel,
                           "mtime": f.stat().st_mtime}
             contents[key] = content
-            rel_low = rel.lower()
+            rel_low = forma(rel)
             path_to_key[rel_low] = key
             if rel_low.endswith(".md"):
                 path_to_key[rel_low[:-3]] = key
 
     def _resolve_target(raw_target: str) -> str | None:
-        raw = raw_target.strip().lower()
+        raw = forma(raw_target.strip())
         if raw.endswith(".md"):
             raw = raw[:-3]
         if raw in notes:

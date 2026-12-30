@@ -108,3 +108,31 @@ def test_nota_fora_de_utf8_nao_derruba_os_links_das_outras(tmp_path, monkeypatch
     assert "Could not read" in notewriter.rename_note(vm, "Fixes/velha.md", "nova")["error"]
     monkeypatch.setattr(server, "_vault", vm)
     assert "title: Aviação" in server.read_note("velha")
+
+
+def test_consulta_por_palavra_com_o_acento_separado(tmp_path):
+    from delegation_core.ranqueamento.lexico import IndiceLexico
+    idx = IndiceLexico(tmp_path / "l.sqlite3")
+    idx.atualizar([("n/a.md", 1.0, lambda: ("Ata", "a reunião de avaliação"))])
+    assert [c for c, _ in idx.buscar(unicodedata.normalize("NFD", "reunião"))] == ["n/a.md"]
+    idx.fechar()
+
+
+def test_grafo_do_painel_liga_nota_em_nfd_e_le_cp1252(tmp_path):
+    from types import SimpleNamespace
+
+    from delegation_core import dashboard_api
+    (tmp_path / "Fixes").mkdir()
+    (tmp_path / "Fixes" / (unicodedata.normalize("NFD", "Reunião") + ".md")).write_text("x", encoding="utf-8")
+    (tmp_path / "Fixes" / "a.md").write_bytes("ação [[Reunião]]".encode("cp1252"))
+    g = dashboard_api._build_vault_graph(SimpleNamespace(vault=tmp_path, vault_folders=["Fixes"]))
+    assert g["total_nodes"] == 2 and len(g["edges"]) == 1
+
+
+def test_texto_que_nao_codifica_nao_zera_a_nota_gerada(tmp_path):
+    from delegation_core import graphbridge
+    p = tmp_path / "g.md"
+    p.write_text("texto de antes", encoding="utf-8")
+    with pytest.raises(UnicodeEncodeError):
+        graphbridge._gravar_gerada(p, "novo \udc80")
+    assert p.read_text(encoding="utf-8") == "texto de antes"

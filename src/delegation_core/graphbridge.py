@@ -90,6 +90,15 @@ def _frontmatter(title: str, extra: str = "") -> str:
     )
 
 
+def _gravar_gerada(dest: Path, texto: str) -> None:
+    """Nota gerada: um build novo a refaz, entao nao leva o fsync de `notes.gravar_nota` (sao milhares por build).
+
+    O texto e codificado antes de abrir: com um substituto solto, `write_text` zerava a nota que existia.
+    """
+    texto.encode("utf-8")
+    dest.write_text(texto, encoding="utf-8")
+
+
 def _write_vault_note(vault_manager, folder: str, title: str, content: str) -> str:
     """Direct write: file + index_note + best-effort BGE-only wikilinks. No LLM
     call — for content that's already well-formed (a generated report/article),
@@ -105,7 +114,7 @@ def _write_vault_note(vault_manager, folder: str, title: str, content: str) -> s
     dest = cfg.vault / folder / f"{datetime.now().strftime('%Y-%m-%d')}-{safe}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
     full = _frontmatter(title) + content
-    dest.write_text(full, encoding="utf-8")
+    _gravar_gerada(dest, full)
     rel = dest.relative_to(cfg.vault).as_posix()
     vault_manager.index_note(full, vault_manager.note_metadata(rel, title, folder))
 
@@ -114,7 +123,7 @@ def _write_vault_note(vault_manager, folder: str, title: str, content: str) -> s
         links = wikilinks(hits, cfg.merge_threshold, cfg.vault)
         if links:
             updated = full.rstrip() + f"\n\n## Related\n{links}\n"
-            dest.write_text(updated, encoding="utf-8")
+            _gravar_gerada(dest, updated)
             vault_manager.index_note(updated, vault_manager.note_metadata(rel, title, folder))
             inject_backlinks(vault_manager, dest.stem,
                               [h["path"] for h in hits if h.get("similarity", 0) >= cfg.merge_threshold])
@@ -146,7 +155,7 @@ def _write_wiki_article(vault_manager, wiki_folder: str, graph_name: str, articl
     dest = cfg.vault / wiki_folder / f"{article.name}"
     dest.parent.mkdir(parents=True, exist_ok=True)
     full = _frontmatter(title, extra=f"graph: {graph_name}\n") + content
-    dest.write_text(full, encoding="utf-8")
+    _gravar_gerada(dest, full)
     rel = dest.relative_to(cfg.vault).as_posix()
     vault_manager.index_note(full, vault_manager.note_metadata(rel, title, wiki_folder))
     return rel
@@ -412,7 +421,7 @@ def extract_source_maps(source_path: str, out_dir: str, limit: int = 20) -> dict
             roots[rel.parts[0]] = roots.get(rel.parts[0], 0) + 1
             dest = out / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(content, encoding="utf-8")
+            _gravar_gerada(dest, content)
             written += 1
 
     return {"status": "ok", "source_path": str(root), "out_dir": str(out),

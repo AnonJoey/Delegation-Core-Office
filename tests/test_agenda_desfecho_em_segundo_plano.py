@@ -92,3 +92,14 @@ def test_digestao_em_segundo_plano_que_levanta_conta_falha(cfg, tmp_path, monkey
     v.rodar("digestao-continua", agora=AGORA)
     e = _estado(v, "digestao-continua", "falhas_seguidas", 1)
     assert "nao subiu" in e["ultimo_erro"]
+
+
+@pytest.mark.parametrize("nome", ["digestao-continua", "digestao-noturna"])
+@pytest.mark.parametrize("r", [{"feitos": [], "vazias": [], "falhas": [{"transcricao": "a.md", "erro": "HTTP 500"}]},
+                               {"feitos": [], "vazias": [], "falhas": [], "servidor_travado": "sem resposta"}])
+def test_digestao_em_que_tudo_falha_conta_falha(cfg, tmp_path, monkeypatch, nome, r):
+    monkeypatch.setattr(digestao_vault, "digerir", lambda *a, **k: r)
+    v = _montar(cfg, tmp_path, None)
+    v.rodar(nome, agora=AGORA)
+    e = _estado(v, nome, "falhas_seguidas", 1)
+    assert e["ultimo_status"] == "erro" and "sem nenhum resumo" in e["ultimo_erro"]

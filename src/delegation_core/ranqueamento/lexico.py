@@ -37,6 +37,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import threading
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -60,7 +61,7 @@ def termos_da_consulta(consulta: str, maximo: int = 24) -> list[str]:
     tokenizador separar. E o caso que a busca densa mais erra.
     """
     vistos: list[str] = []
-    for bruto in _TOKEN.findall(consulta or ""):
+    for bruto in _TOKEN.findall(unicodedata.normalize("NFC", consulta or "")):
         t = bruto.strip(".-").lower()
         if len(t) < 2 or t in _VAZIAS or t in vistos:
             continue

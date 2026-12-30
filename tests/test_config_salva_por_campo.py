@@ -111,3 +111,16 @@ def test_quarentena_nao_apaga_o_que_a_cli_gravou_nem_troca_de_vault(tmp_path):
     assert Path(vivo.vault) == tmp_path / "A" and vivo.index_path == str(tmp_path / "indice_novo")
     assert json.loads(notes.caminho_do_estado(tmp_path / "A").read_text()) == {}
     assert not notes.caminho_do_estado(tmp_path / "B").exists()
+
+
+def test_salvar_um_ajuste_nao_troca_o_vault_nem_o_modelo_do_daemon(tmp_path):
+    """O daemon abriu o indice do vault A com o modelo m1; o arquivo editado vale na proxima subida."""
+    Config(vault_path=str(tmp_path / "A"), bge_model="m1").save()
+    vivo, cli = Config.load(), Config.load()
+    cli.vault_path, cli.bge_model = str(tmp_path / "B"), "m2"
+    cli.save_changed(["vault_path", "bge_model"])
+    vivo.max_tokens = 777
+    vivo.save_changed(["max_tokens"])
+    assert (vivo.vault_path, vivo.bge_model) == (str(tmp_path / "A"), "m1")
+    disco = json.loads(config_mod.CONFIG_FILE.read_text())
+    assert (disco["vault_path"], disco["bge_model"], disco["max_tokens"]) == (str(tmp_path / "B"), "m2", 777)

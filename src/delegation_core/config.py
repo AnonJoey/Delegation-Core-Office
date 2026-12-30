@@ -294,6 +294,10 @@ class ConfigIlegivel(RuntimeError):
     """
 
 
+#: O que o daemon le de novo do arquivo a cada chamada; `save_changed` traz so isto para o objeto vivo.
+_RELIDOS = ("client_tokens", "tool_policies")
+
+
 @dataclass
 class Config:
     # ── vault ────────────────────────────────────────────────────────────────
@@ -1041,8 +1045,10 @@ class Config:
         in between: a token created with `token create` disappeared, and one removed with
         `token revoke` came back into force (the daemon re-reads `client_tokens` from the
         file). Here the file is re-read under the lock, only the named fields take this
-        object's values, and this object takes the disk's values for the rest, so a later
-        full `save()` from it does not bring the old ones back either.
+        object's values, and this object takes from the disk only the credentials and policies
+        (`_RELIDOS`). The rest stays as loaded: the daemon keeps the vault, the index and the
+        embedding model it opened, and taking another `vault_path` from an edited file halfway
+        would write notes to one vault and search the other (30/12/2026).
         """
         from .locking import arquivo_travado
 
@@ -1060,7 +1066,7 @@ class Config:
             disco._recusadas = {k: v for k, v in getattr(disco, "_recusadas", {}).items() if k not in nomes}
             disco._gravar()
             if disco is not self:
-                for nome in self.__dataclass_fields__:
+                for nome in _RELIDOS:
                     if nome not in nomes:
                         setattr(self, nome, getattr(disco, nome))
                 self._no_arquivo = set(disco._no_arquivo)
