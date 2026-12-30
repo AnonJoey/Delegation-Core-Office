@@ -105,13 +105,18 @@ def resolve_folder(name: str, folders: list) -> str | None:
 _PASTA_TEM_MODO = os.name == "posix"
 
 
-def criar_pasta_de_config() -> None:
+def criar_pasta_de_config(pasta: Path | None = None) -> None:
     """Cria a pasta de configuracao so para o dono; a que ja existe fica como esta.
 
     Com o umask comum ela nascia 0o755, e o que mora nela sem modo proprio (logs, saidas de
-    comando guardadas) podia ser lido por outra conta da mesma maquina.
+    comando guardadas) podia ser lido por outra conta da mesma maquina. No Windows o modo nao vai:
+    do Python 3.12.4 em diante, 0o700 la troca a ACL herdada por uma restrita.
     """
-    CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    pasta = CONFIG_DIR if pasta is None else pasta
+    if _PASTA_TEM_MODO:
+        pasta.mkdir(mode=0o700, parents=True, exist_ok=True)
+    else:
+        pasta.mkdir(parents=True, exist_ok=True)
 
 
 def apertar_pasta_de_config() -> bool:

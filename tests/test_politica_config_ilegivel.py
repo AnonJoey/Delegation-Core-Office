@@ -55,6 +55,37 @@ def test_sem_politica_lida_antes_so_passa_leitura(politica):
         assert "policy_blocked" in m.decidir("x", ferramenta, {})
 
 
+@pytest.mark.parametrize("lida_antes", [True, False])
+def test_o_conserto_que_nao_muda_o_mtime_vale_na_hora(politica, monkeypatch, caplog, lida_antes):
+    """chmod ou chown consertam a leitura sem tocar no mtime: a politica do arquivo tem de voltar a valer."""
+    m, grava, arq = politica
+    if lida_antes:
+        grava(json.dumps(BOM).encode())
+        assert "policy_blocked" in m.decidir("x", "dag_run", {})
+    grava(json.dumps({"tool_policies": {"*": {"write_note": "block"}}}).encode())
+
+    def recusa(*_a, **_k):
+        raise PermissionError("sem permissao")
+
+    with monkeypatch.context() as mp, caplog.at_level(logging.WARNING):
+        mp.setattr(middleware.Path, "read_text", recusa)
+        for _ in range(3):
+            assert "policy_blocked" in m.decidir("x", "dag_run", {})
+    assert sum("could not be read" in r.getMessage() for r in caplog.records) == 1
+    assert m.decidir("x", "dag_run", {}) is None
+    assert "policy_blocked" in m.decidir("x", "write_note", {})
+
+
+def test_sem_politica_lida_o_segundo_estrago_nao_diz_que_havia_uma(politica, caplog):
+    m, grava, _ = politica
+    with caplog.at_level(logging.WARNING):
+        for estrago in (b"{um", b"{dois"):
+            grava(estrago)
+            m.decidir("x", "write_note", {})
+    avisos = [r.getMessage() for r in caplog.records if "could not be read" in r.getMessage()]
+    assert len(avisos) == 2 and all("only read tools" in a for a in avisos)
+
+
 def test_sem_config_nada_muda(politica):
     m, _, arq = politica
     assert not arq.exists() and m.decidir("x", "dag_run", {}) is None

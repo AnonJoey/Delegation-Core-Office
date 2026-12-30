@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import os
 import stat
+from pathlib import Path
 
 import pytest
 
-from delegation_core import config
+from delegation_core import config, installer
 from delegation_core.filtros_saida import execucao
 
 so_posix = pytest.mark.skipif(os.name != "posix", reason="modo de pasta so existe em POSIX")
@@ -46,6 +47,20 @@ def test_save_changed_cria_a_pasta_so_para_o_dono(pasta):
 def test_o_arquivo_de_saidas_cria_a_pasta_so_para_o_dono(pasta):
     execucao._con()
     assert (pasta / "saidas.sqlite3").exists() and _modo(pasta) == 0o700
+
+
+@so_posix
+def test_o_instalador_cria_a_pasta_so_para_o_dono(pasta, tmp_path, monkeypatch):
+    monkeypatch.setattr(installer, "CONFIG_DIR", pasta)
+    installer.refresh_shipped_files(tmp_path)
+    assert _modo(pasta) == 0o700
+
+
+def test_ninguem_cria_a_pasta_de_config_por_fora():
+    """Quem chama CONFIG_DIR.mkdir direto cria a pasta com o umask: o caminho e criar_pasta_de_config."""
+    nucleo = Path(config.__file__).parent
+    fora = [str(p.relative_to(nucleo)) for p in nucleo.rglob("*.py") if "CONFIG_DIR.mkdir(" in p.read_text(encoding="utf-8")]
+    assert fora == []
 
 
 @so_posix
@@ -89,6 +104,11 @@ def test_onde_a_pasta_nao_tem_modo_ninguem_chama_chmod_nela(pasta, monkeypatch):
     monkeypatch.setattr(config, "_PASTA_TEM_MODO", False)
     chamadas = []
     monkeypatch.setattr(config.os, "chmod", lambda *a, **k: chamadas.append(a))
+    modos = []
+    original = config.Path.mkdir
+    monkeypatch.setattr(config.Path, "mkdir", lambda self, *a, **k: (modos.append((a, k)), original(self, *a, **k))[1])
     config.criar_pasta_de_config()
     assert pasta.is_dir()
+    # do Python 3.12.4 em diante, mode=0o700 no Windows troca a ACL herdada
+    assert modos and all(not a and "mode" not in k for a, k in modos)
     assert config.apertar_pasta_de_config() is False and chamadas == []

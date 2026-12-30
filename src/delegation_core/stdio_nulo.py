@@ -101,9 +101,9 @@ def garantir_stdio() -> None:
     if sys.stdout is None:
         sys.stdout = _Nulo()
     if sys.stderr is None:
-        from .config import CONFIG_DIR
+        from .config import CONFIG_DIR, criar_pasta_de_config
         try:
-            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+            criar_pasta_de_config(CONFIG_DIR)
             sys.stderr = _ArquivoComTeto(CONFIG_DIR / "daemon-stderr.log")
         except OSError:
             sys.stderr = _Nulo()
