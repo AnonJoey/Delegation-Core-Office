@@ -418,10 +418,12 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
         todas |= {f.relative_to(cfg.vault).as_posix(): f for f in (cfg.vault / folder).rglob("*.md")}
     todas.pop(src_rel, None)
     curto = next(iter(link_names_for_stem(old_stem) - {nome_de_link(old_stem)}), "")
-    # No vault inteiro, e nao so em `todas`: o link pode ser de uma nota de fora das pastas do config.
-    if curto and any(curto in link_names_for_stem(f.name[:-3]) and f.relative_to(cfg.vault).as_posix() != src_rel
-                     for f in cfg.vault.rglob("*.md")):
-        curto = ""  # outra nota tambem atende por esse nome
+    # Outra nota tambem atende por esse nome? Vale o que o resolvedor de links ve: as pastas do config (uma delas pode
+    # ser um atalho, que o `rglob` da raiz nao segue) e o resto do vault, menos pasta oculta (`.trash` do Obsidian).
+    fora = (f for f in cfg.vault.rglob("*.md") if (r := f.relative_to(cfg.vault)).as_posix() != src_rel
+            and not any(p.startswith(".") for p in r.parts))
+    if curto and any(curto in link_names_for_stem(f.name[:-3]) for f in (*todas.values(), *fora)):
+        curto = ""
     for rel, f in todas.items():
         if f == src:
             continue

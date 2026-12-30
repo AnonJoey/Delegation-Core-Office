@@ -390,10 +390,14 @@ async function abrirNota(caminho, { centrar = true } = {}) {
     };
     lista($("ligacoes-entrada"), elos.inbound || [], (n) =>
       el("button", { type: "button", class: "item-nota", onclick: () => abrirNota(n.path) }, el("span", { class: "nome", text: n.title })));
-    if (elos.erro) $("ligacoes-entrada").replaceChildren(el("li", { class: "vazio", text: elos.erro }));
     lista($("ligacoes-saida"), elos.outbound || [], (o) => o.broken || !o.path
       ? el("span", { class: "vazio", text: `${o.target} (${t("quebrada")})` })
       : el("button", { type: "button", class: "item-nota", onclick: () => abrirNota(o.path) }, el("span", { class: "nome", text: o.target })));
+    if (elos.erro) {
+      for (const id of ["ligacoes-entrada", "ligacoes-saida"]) {
+        $(id).replaceChildren(el("li", { class: "vazio", text: elos.erro }));
+      }
+    }
     document.querySelector(".lente").scrollTop = 0;
   } catch (e) {
     $("nota-corpo").replaceChildren(el("p", { class: "vazio", text: String(e.message || e) }));

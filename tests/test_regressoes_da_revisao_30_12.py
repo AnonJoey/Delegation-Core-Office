@@ -274,3 +274,28 @@ def test_noite_de_sonho_com_o_modelo_mudo_conta_falha_na_agenda(v, tmp_path, mon
     monkeypatch.setattr(sonho_vault, "sonhar_e_registrar", lambda *a, **k: {"pares": 3, "error": "no usable answer"})
     e = _vigia(v, tmp_path).rodar("sonho-noturno", agora=datetime(2026, 12, 30, 4, 10))
     assert (e["ultimo_status"], e["falhas_seguidas"]) == ("erro", 1) and "no usable answer" in e["ultimo_erro"]
+
+
+def test_link_curto_da_nota_de_pasta_que_e_atalho_fica_como_esta(tmp_path):
+    raiz, longe = tmp_path / "v", tmp_path / "longe"
+    raiz.mkdir(), longe.mkdir()
+    try:
+        (raiz / "Ligada").symlink_to(longe, target_is_directory=True)
+    except OSError:
+        pytest.skip("sem atalho simbolico aqui")
+    (longe / "Diag.md").write_text("outra\n")
+    vault = _vault(raiz, ("Reference", "Ligada"))
+    (raiz / "Reference/2026-08-22-Diag.md").write_text("corpo\n")
+    (raiz / "Reference/b.md").write_text("[[Diag]]\n")
+    notewriter.rename_note(vault, "Reference/2026-08-22-Diag.md", "Laudo")
+    assert (raiz / "Reference/b.md").read_text() == "[[Diag]]\n"
+
+
+def test_homonima_na_lixeira_do_editor_nao_deixa_o_link_quebrado(tmp_path):
+    vault = _vault(tmp_path)
+    (tmp_path / ".trash").mkdir()
+    (tmp_path / ".trash/Diag.md").write_text("apagada\n")
+    (tmp_path / "Reference/2026-08-22-Diag.md").write_text("corpo\n")
+    (tmp_path / "Reference/b.md").write_text("[[Diag]]\n")
+    notewriter.rename_note(vault, "Reference/2026-08-22-Diag.md", "Laudo")
+    assert (tmp_path / "Reference/b.md").read_text() == "[[2026-08-22-Laudo]]\n"
