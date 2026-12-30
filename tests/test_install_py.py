@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -79,6 +80,7 @@ def test_pip_sempre_pelo_python_do_venv(tmp_path):
 
 def test_post_install_que_falha_devolve_o_codigo(tmp_path, monkeypatch, capsys):
     m = _modulo()
+    monkeypatch.setattr(m, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(m, "VENV", tmp_path / "venv")
     monkeypatch.setattr(m, "backup_da_anterior", lambda **k: None)
 
@@ -87,6 +89,38 @@ def test_post_install_que_falha_devolve_o_codigo(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(m.Executor, "__call__", falso)
     assert m.main(["--sem-pacotes-de-sistema"]) == 3
     assert "rerun just that step" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="modo de pasta so existe em POSIX")
+def test_a_pasta_nasce_so_para_o_dono_antes_do_venv(tmp_path, monkeypatch):
+    """O modulo venv cria a pasta mae com o umask, e nada depois dele na instalacao muda o modo."""
+    m = _modulo()
+    pasta = tmp_path / "cfg"
+    monkeypatch.setattr(m, "CONFIG_DIR", pasta)
+    monkeypatch.setattr(m, "VENV", pasta / "venv")
+    modos = []
+
+    class ParaNoVenv(m.Executor):
+        def __call__(self, cmd, check=True, quieto=False):
+            modos.append(pasta.stat().st_mode & 0o777 if pasta.exists() else None)
+            raise SystemExit(9)
+
+    monkeypatch.setattr(m, "Executor", ParaNoVenv)
+    anterior = os.umask(0o022)
+    try:
+        with pytest.raises(SystemExit):
+            m.main(["--sem-pacotes-de-sistema"])
+    finally:
+        os.umask(anterior)
+    assert modos == [0o700]
+
+
+def test_o_dry_run_nao_cria_a_pasta(tmp_path, monkeypatch):
+    m = _modulo()
+    monkeypatch.setattr(m, "CONFIG_DIR", tmp_path / "cfg")
+    monkeypatch.setattr(m, "VENV", tmp_path / "cfg" / "venv")
+    m.main(["--dry-run", "--sem-pacotes-de-sistema"])
+    assert not (tmp_path / "cfg").exists()
 
 
 def test_backup_copia_pacote_e_dist_info(tmp_path, monkeypatch):
