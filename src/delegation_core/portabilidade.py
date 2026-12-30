@@ -123,6 +123,13 @@ def exportar(destino: Path, com_vault: bool = False) -> dict:
             "scrubbed_keys": tiradas, "bytes": destino.stat().st_size}
 
 
+def _par_sem_barra_no_fim(antigo: str, novo: str) -> tuple[str, str]:
+    """O par do `--map` sem a barra final: `/a/=/b/` nao casava o valor `/a`, e `/a/=/b` colava os nomes."""
+    if not antigo.rstrip("/\\"):
+        return antigo, novo.rstrip("/\\") + antigo[-1:]
+    return antigo.rstrip("/\\"), novo.rstrip("/\\") or novo
+
+
 def _trocar(valor, mapa: list[tuple[str, str]]):
     if isinstance(valor, str):
         for antigo, novo in mapa:
@@ -157,7 +164,7 @@ def importar(origem: Path, mapa: list[tuple[str, str]] | None = None, aplicar: b
              vault_destino: Path | None = None) -> dict:
     from . import config
     manifesto, arquivos = ler_pacote(Path(origem))
-    mapa = list(mapa or [])
+    mapa = [_par_sem_barra_no_fim(a, b) for a, b in mapa or []]
     base = _cfg_dir()
     plano = []
     conteudo: dict[Path, bytes] = {}

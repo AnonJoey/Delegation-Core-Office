@@ -149,3 +149,12 @@ def test_export_com_vault_sem_vault_path_nao_empacota_a_pasta_atual(cfg, tmp_pat
     assert [n for n in nomes if n.startswith("vault/")] == []
     assert manifesto["source_vault"] == ""
     assert "no vault note was packed" in capsys.readouterr().out
+
+
+def test_barra_no_fim_do_map_nao_muda_o_resultado(instalacao, tmp_path):
+    for antigo, novo in (("/home/a/vault/", "/home/b/vault/"), ("/home/a/vault/", "/home/b/vault"),
+                         ("/home/a/vault", "/home/b/vault/")):
+        m = [portabilidade._par_sem_barra_no_fim(antigo, novo)]
+        assert portabilidade._trocar(["/home/a/vault", "/home/a/vault/x", "/home/a/vault2"], m) == [
+            "/home/b/vault", "/home/b/vault/x", "/home/a/vault2"], (antigo, novo)
+    assert portabilidade._trocar("/x", [portabilidade._par_sem_barra_no_fim("/", "/mnt")]) == "/mnt/x"
