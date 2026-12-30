@@ -184,6 +184,8 @@ def test_ciclo_roda_o_devido(base):
 def test_alertas_avisam_no_log(base, monkeypatch):
     base.cfg.alertas_desktop = True
     chamadas = []
+    # o caminho do notify-send; os outros sistemas estao em test_vigia_aviso_por_plataforma.py
+    monkeypatch.setattr(vigia.sys, "platform", "linux")
     monkeypatch.setattr(vigia.shutil, "which", lambda n: "/usr/bin/notify-send")
     monkeypatch.setattr(vigia.subprocess, "run", lambda cmd, **kw: chamadas.append(cmd))
     vigia.avisar(base.cfg, base.conf, [{"tipo": "aberto", "regra": "disco", "sujeito": "/",
@@ -195,6 +197,7 @@ def test_alertas_avisam_no_log(base, monkeypatch):
 
 def test_sem_notify_send_so_loga(base, monkeypatch):
     base.cfg.alertas_desktop = True
+    monkeypatch.setattr(vigia.sys, "platform", "linux")
     monkeypatch.setattr(vigia.shutil, "which", lambda n: None)
     monkeypatch.setattr(vigia.subprocess, "run", lambda *a, **k: pytest.fail("nao devia chamar"))
     vigia.avisar(base.cfg, base.conf, [{"tipo": "resolvido", "regra": "r", "sujeito": "s",

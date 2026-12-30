@@ -25,6 +25,9 @@ import json
 import logging
 import os
 import re
+import stat
+import sys
+import tempfile
 import threading
 import unicodedata
 from pathlib import Path, PurePosixPath
@@ -253,6 +256,17 @@ def resolve_in_vault(vault_root: Path, rel_path: str) -> Path | None:
     return target
 
 
+#: Nomes de dispositivo do Windows. La, um arquivo cujo nome ate o primeiro ponto e um destes, sem contar
+#: a caixa nem espaco no fim, nao e um arquivo comum: "NUL.md" e o dispositivo NUL. Fonte: documentacao do
+#: Python, `os.path.isreserved` ("DOS device names such as NUL, CON, CONIN$, CONOUT$, AUX, PRN, COM1, and
+#: LPT1"). O vault e sincronizado entre maquinas, entao o nome e evitado em qualquer sistema.
+_NOMES_RESERVADOS_WINDOWS = frozenset(
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+    + [f"COM{i}" for i in range(1, 10)]
+    + [f"LPT{i}" for i in range(1, 10)]
+)
+
+
 def safe_filename(title: str, max_len: int = 50) -> str:
     """Sanitize a title into a filesystem-safe filename stem.
 
@@ -260,6 +274,9 @@ def safe_filename(title: str, max_len: int = 50) -> str:
     punctuation the cut can strand. A raw slice used to leave stems like
     "... da arquitetura (" — a dangling opening paren that reads as a broken
     filename in Obsidian and labels the note's graph node with it.
+
+    Um titulo que e nome de dispositivo do Windows ("CON", "nul", "COM1", com ou sem
+    extensao) ganha um `_` depois do nome: "CON" vira "CON_" (ver `_NOMES_RESERVADOS_WINDOWS`).
     """
     safe = _INVALID_FILENAME_CHARS.sub("_", title)
     safe = re.sub(r"_+", "_", safe).strip().rstrip(" .")
@@ -272,6 +289,9 @@ def safe_filename(title: str, max_len: int = 50) -> str:
         if cut >= max_len // 2:
             safe = safe[:cut]
         safe = safe.rstrip(" .,;:-_([{<\"'—–")
+    cabeca, ponto, resto = safe.partition(".")
+    if cabeca.rstrip(" ").upper() in _NOMES_RESERVADOS_WINDOWS:
+        safe = f"{cabeca.rstrip(' ')}_{ponto}{resto}"
     return safe or "untitled"
 
 
@@ -293,6 +313,164 @@ def unique_note_path(dest: Path) -> Path:
         if not candidate.exists():
             return candidate
         n += 1
+
+
+#: Teto de sufixos que `criar_nota` tenta. So existe para a funcao terminar se o sistema de arquivos
+#: responder "ja existe" para todo nome; um dia com dez mil notas do mesmo titulo nao e caso real.
+_MAX_SUFIXO_DE_NOTA = 10_000
+
+
+def criar_nota(dest: Path, texto: str) -> Path:
+    """Cria a nota em `dest`, ou em `dest` com -2, -3, ... se o nome ja tem dono, e devolve o caminho criado.
+
+    O nome e tomado pela propria criacao (`open(..., "x")`), e nao por um `exists()` perguntado antes
+    da escrita, como com `unique_note_path` seguido de `write_text`. Entre a pergunta e a escrita cabia
+    outro escritor: medido em 29/12/2026 com a janela alargada em 50 ms, duas criacoes do mesmo titulo
+    no mesmo dia respondiam ok com o mesmo caminho e sobrava um arquivo so. A trava das ferramentas MCP
+    nao cobre o painel, a agenda, o hook de sessao nem outro processo.
+
+    O modo "x" falha com FileExistsError se o arquivo existe, em qualquer plataforma (documentacao do
+    Python, funcao embutida `open`: "open for exclusive creation, failing if the file already exists").
+    Codificacao e fim de linha sao os de `Path.write_text(texto, encoding="utf-8")`, que era a escrita
+    de antes. Se a escrita falha, o arquivo pela metade sai: o nome foi criado por esta chamada.
+    """
+    dest = Path(dest)
+    stem, suffix = dest.stem, dest.suffix
+    for n in range(1, _MAX_SUFIXO_DE_NOTA + 1):
+        candidato = dest if n == 1 else dest.with_name(f"{stem}-{n}{suffix}")
+        try:
+            fh = open(candidato, "x", encoding="utf-8")
+        except FileExistsError:
+            continue
+        try:
+            with fh:
+                fh.write(texto)
+        except BaseException:
+            try:
+                candidato.unlink()
+            except OSError:
+                pass
+            raise
+        return candidato
+    raise FileExistsError(f"no free name for {dest.name} up to -{_MAX_SUFIXO_DE_NOTA}")
+
+
+def _copiar_atributos(origem: Path, destino: str) -> None:
+    """Leva os atributos estendidos (etiquetas do gerenciador de arquivos, ACL) para o temporario.
+
+    Melhor esforco: um atributo que o sistema recusa fica de fora. O Python so expoe essas chamadas no
+    Linux; no macOS a copia e do `copyfile(3)` da libc, so com atributos e ACL (nem datas nem texto).
+    No Windows nada e copiado.
+    """
+    if sys.platform == "darwin":
+        import ctypes
+        try:
+            copyfile = ctypes.CDLL(None).copyfile
+            copyfile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]
+            copyfile(os.fsencode(origem), os.fsencode(destino), None, (1 << 0) | (1 << 2))  # COPYFILE_ACL | _XATTR
+        except (OSError, AttributeError):
+            pass
+        return
+    if not hasattr(os, "listxattr"):
+        return
+    try:
+        nomes = os.listxattr(origem)
+    except OSError:
+        return
+    for nome in nomes:
+        try:
+            os.setxattr(destino, nome, os.getxattr(origem, nome))
+        except OSError:
+            continue
+
+
+def gravar_nota(dest: Path, texto: str) -> None:
+    """Grava o texto inteiro da nota em `dest` sem que ela passe por um estado truncado.
+
+    `Path.write_text` abre em modo "w", que trunca, e so depois escreve: uma falha no meio (disco
+    cheio, cota, processo morto) deixava a nota cortada e sem o texto de antes. Medido em 29/12/2026
+    com RLIMIT_FSIZE de 4096 num processo filho, gravando 10.000 bytes sobre uma nota de 10.000: o
+    arquivo final ficava com 4096 bytes e nenhum do texto original.
+
+    Aqui o texto vai para um temporario de nome unico na mesma pasta (`tempfile.mkstemp`), com fsync,
+    e a troca e feita por `arquivos_json.substituir`. Se um passo falha, a nota fica como estava e o
+    temporario sai. O nome do temporario comeca com ponto e termina em `.tmp`, entao nenhum `*.md` da
+    varredura do vault casa com ele, e nao leva o nome da nota, para nao passar do limite de nome de
+    arquivo numa nota de nome longo.
+
+    O que fica igual a `write_text(texto, encoding="utf-8")`: a codificacao, o fim de linha (o padrao
+    de `open` em modo texto), o modo de permissao da nota (`mkstemp` cria o arquivo legivel e gravavel
+    so pelo dono, segundo a documentacao do modulo `tempfile`, entao o modo da nota e copiado para o
+    temporario antes da troca) e o destino de um atalho simbolico (a troca cai no arquivo apontado).
+    Seis casos seguem pela escrita direta, a de antes, porque a troca mudaria o comportamento ou nao
+    tem como ser feita: nota que ainda nao existe (nao ha texto de antes a perder; nasce com "x" e sai
+    se a escrita falha), nota com mais de um nome no disco (hard link: a troca separaria os nomes),
+    pasta em que o processo nao pode criar arquivo, nota que o processo nao pode gravar (somente
+    leitura: medido em Linux, a troca passava por cima dela, porque so pede permissao na pasta; pela
+    escrita direta ela continua recusando) e troca negada com PermissionError (`substituir` ja insistiu
+    o que tinha de insistir; ver o comentario dele sobre destino aberto no Windows) e nota de outro dono
+    ou grupo (o arquivo novo nasceria com os deste processo).
+    """
+    from . import arquivos_json  # pelo modulo, e nao pelo nome importado no topo: o teste que troca
+    #                              `arquivos_json.substituir` por uma falha precisa ser obedecido aqui
+
+    alvo = Path(os.path.realpath(dest))
+    try:
+        st = os.stat(alvo)
+    except FileNotFoundError:
+        st = None
+    if st is None:
+        try:
+            fh = open(alvo, "x", encoding="utf-8")
+        except FileExistsError:
+            st = os.stat(alvo)  # nasceu entre a pergunta e a criacao: segue pela troca
+        else:
+            try:
+                with fh:
+                    fh.write(texto)
+            except BaseException:
+                try:
+                    alvo.unlink()
+                except OSError:
+                    pass
+                raise
+            return
+    if st.st_nlink > 1 or not os.access(alvo, os.W_OK):
+        _gravar_no_lugar(alvo, texto)
+        return
+    try:
+        fd, nome_tmp = tempfile.mkstemp(prefix=".nota-", suffix=".tmp", dir=alvo.parent)
+    except PermissionError:
+        _gravar_no_lugar(alvo, texto)
+        return
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(texto)
+            fh.flush()
+            os.fsync(fh.fileno())
+        novo = os.stat(nome_tmp)
+        if (novo.st_uid, novo.st_gid) != (st.st_uid, st.st_gid):
+            _gravar_no_lugar(alvo, texto)
+            return
+        os.chmod(nome_tmp, stat.S_IMODE(st.st_mode))
+        _copiar_atributos(alvo, nome_tmp)
+        try:
+            arquivos_json.substituir(nome_tmp, alvo)
+        except PermissionError:
+            # A troca nao foi permitida. A escrita direta e o que havia antes desta funcao: onde ela
+            # tambem nao pode, levanta o erro dela, como antes.
+            _gravar_no_lugar(alvo, texto)
+    finally:
+        try:
+            os.unlink(nome_tmp)
+        except OSError:
+            pass  # depois da troca o temporario ja nao existe
+
+
+def _gravar_no_lugar(alvo: Path, texto: str) -> None:
+    """A escrita de antes (trunca e escreve), para os casos em que `gravar_nota` nao pode trocar o arquivo."""
+    with open(alvo, "w", encoding="utf-8") as fh:
+        fh.write(texto)
 
 
 #: Caracteres que um escalar YAML entre aspas duplas NAO aceita literais e que

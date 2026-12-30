@@ -1213,7 +1213,9 @@ Funcionalidades trazidas do Paperclip, adaptadas a um daemon de uma pessoa.
 Toda ferramenta tem uma classe (`read`, `write`, `destructive`). O config pode
 dar a cada cliente, por ferramenta ou por classe, a politica `allow`, `block`,
 `require_approval` ou `rate_limit:N/S` (`delegation-core policy set`).
-`tool_policy` mostra o que vale para quem chama. Quando uma chamada volta com
+`tool_policy` mostra o que vale para quem chama. Uma ferramenta que a regra de
+`"*"` bloqueia, sem regra de cliente que a libere, sai do `tools/list` na subida
+do daemon (aparece em `hidden_tools` do `capabilities`, com a regra). Quando uma chamada volta com
 `approval_required`, **pare e mostre o id ao usuario**: so ele aprova, com
 `delegation-core approvals approve <id>`. Depois repita a mesma chamada, com os
 mesmos argumentos; a aprovacao vale uma vez. Nao existe ferramenta que aprove.

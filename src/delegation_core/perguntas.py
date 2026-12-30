@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from .arquivos_json import gravar_json, ler_json
@@ -44,14 +45,14 @@ def _ler() -> list[dict]:
     return ler_json(_arquivo(), list)
 
 
+@contextmanager
 def _travado():
-    """Trava de thread e de processo: daemon e CLI gravam o mesmo arquivo."""
-    from contextlib import ExitStack
+    """Trava de thread e de processo: daemon e CLI gravam o mesmo arquivo.
+
+    As duas num `with` so: se a de arquivo falha, a de thread e solta (ver `tracker._travado`)."""
     from .locking import arquivo_travado
-    pilha = ExitStack()
-    pilha.enter_context(_TRAVA)
-    pilha.enter_context(arquivo_travado(_arquivo()))
-    return pilha
+    with _TRAVA, arquivo_travado(_arquivo()):
+        yield
 
 
 def _gravar(itens: list[dict]) -> None:

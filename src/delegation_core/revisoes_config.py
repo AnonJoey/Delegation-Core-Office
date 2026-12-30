@@ -63,7 +63,7 @@ def listar_arquivos() -> list[Path]:
 
 def _ler(p: Path) -> dict:
     try:
-        dados = json.loads(p.read_text(encoding="utf-8"))
+        dados = json.loads(p.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return {}
     return dados if isinstance(dados, dict) else {}

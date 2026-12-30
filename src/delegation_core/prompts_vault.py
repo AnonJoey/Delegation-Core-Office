@@ -49,6 +49,8 @@ def brief(config_dir: Path, vault: Path, processos: dict | None) -> str:
     ativos = (processos or {}).get("active") or []
     linhas += [f"- {p['name']} ({p['steps_done']} steps, updated {p['updated']}, id {p['id']})" for p in ativos] \
         or ["- none"]
+    if (parados := (processos or {}).get("stale_count")):
+        linhas.append(f'- {parados} active but not updated recently, left out: `process_list(status="active")`')
     linhas += ["", "## Decisions written in the last 7 days"]
     linhas += [f"- {d}" for d in decisoes_recentes(vault)] or ["- none"]
     return "\n".join(linhas)

@@ -29,7 +29,6 @@ v0.12 improvements:
 """
 
 import logging
-import os
 import contextvars
 import threading
 from datetime import datetime
@@ -1460,24 +1459,22 @@ class VaultManager:
             append_content, cobertos = proteger(self.cfg, append_content)
             updated = existing + f"\n\n---\n*Updated {stamp}*\n\n{append_content}"
             # Escrita atomica: write_text trunca antes de escrever, e um processo que morre no meio deixa a
-            # nota cortada, sem o texto de antes.
-            tmp = f.with_name(f".{f.name}.{os.getpid()}.tmp")
-            try:
-                with tmp.open("w", encoding="utf-8") as fh:
-                    fh.write(updated)
-                    fh.flush()
-                    os.fsync(fh.fileno())
-                from .arquivos_json import substituir
-                substituir(tmp, f)
-            finally:
-                tmp.unlink(missing_ok=True)
+            # nota cortada, sem o texto de antes. O mesmo helper de toda escrita de nota (notes.gravar_nota).
+            notes.gravar_nota(f, updated)
             rel = f.relative_to(self.cfg.vault).as_posix()
             fm = self._parse_frontmatter(updated)
             title = fm.get("title") or f.name[:-3]
-            self.index_note(updated, {"title": title, "path": rel, "folder": folder})
+            indexada = self.index_note(updated, {"title": title, "path": rel, "folder": folder})
             r = {"status": "ok", "path": rel, "appended_chars": len(append_content)}
             if cobertos:
                 r["secrets_redacted"] = cobertos
+            if not indexada:
+                # index_note devolve False quando as linhas nao entraram, e o retorno era ignorado: a
+                # resposta dizia so `status: ok` com o texto fora do indice. O texto esta no arquivo,
+                # entao o status fica; o que muda e que quem chamou fica sabendo.
+                r["indexed"] = False
+                r["warning"] = ("The text was appended to the file, but the index did not take it: search "
+                                "does not see the new text until the note is indexed again (a vault reindex).")
             return r
         except Exception as e:
             return {"error": str(e)}

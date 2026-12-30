@@ -47,3 +47,27 @@ def test_agenda_do_perfil_repete_as_tarefas_padrao_que_ficam():
         assert t["nome"] in padrao
         assert t["cron"] == padrao[t["nome"]]["cron"] and t["acao"] == padrao[t["nome"]]["acao"]
         assert (t.get("argumentos") or {}) == (padrao[t["nome"]].get("argumentos") or {})
+
+
+def test_perfil_aplicado_esconde_o_que_a_tabela_promete_e_mantem_o_resto():
+    """Comportamento, nao texto: o bloco aplicado a um Config esconde as ferramentas da tabela.
+
+    Os testes acima conferem o bloco contra valores escritos aqui. Este aplica o bloco e pergunta
+    ao modulo que monta o `tools/list` (disponibilidade.py) o que sai da lista.
+    """
+    from delegation_core import disponibilidade
+
+    e = set(disponibilidade.escondidas(Config(**_bloco()), tem_grafo=True))
+    assert {"process_create", "process_update", "process_update_full", "process_claim"} <= e
+    assert {"dream_run", "dream_findings", "dream_dismiss", "dream_apply"} <= e
+    assert {"digest_transcripts", "vault_facts", "ask_vault"} <= e
+    mantidas = {"search_vault", "vault_find_notes", "read_note", "write_note", "vault_update_note",
+                "export_session", "ingest_folder", "ingest_configured", "process_get", "process_list",
+                "schedule_list", "capabilities", "heartbeat", "compress"}
+    assert not e & mantidas
+
+
+def test_politica_do_perfil_e_valida():
+    from delegation_core.governanca.politica import validar_politicas
+
+    assert validar_politicas(_bloco()["tool_policies"]) == []

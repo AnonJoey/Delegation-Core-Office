@@ -36,7 +36,8 @@ from .config import resolve_folder
 from .sidecar import is_sidecar, load as load_sidecar, resolve_folder_hint, sidecar_for
 from .splitter import inject_sibling_links, should_split
 from .synthesizer import synthesize
-from .vault import safe_filename, unique_note_path, yaml_quote_scalar, yaml_unquote_scalar
+from .notes import criar_nota, gravar_nota
+from .vault import safe_filename, yaml_quote_scalar, yaml_unquote_scalar
 
 from .config import lang_instruction as _frase_de_idioma, with_lang as _com_idioma
 
@@ -54,6 +55,22 @@ logger = logging.getLogger("organizer")
 #   • sidecar key   no_merge: true       (v5.1-native .meta.yaml routing)
 #   • inline YAML    vault_merge: false   (original 0.1.0 frontmatter syntax)
 _VAULT_MERGE_RE = re.compile(r"^vault_merge:\s*(\S+)\s*$", re.MULTILINE)
+
+
+def _cobrir_segredos(cfg, texto: str, origem: str, results: dict) -> str:
+    """O texto da nota do `_inbox` com segredo coberto, como `write_note` e a ingestao ja fazem.
+
+    Este caminho gravava e indexava o texto extraido do documento como veio. Medido em 29/12/2026: um
+    `.txt` com um token do GitHub no `_inbox` virava nota com o token cru no `.md` e no indice, com
+    `redigir_segredos` ligado. `segredos.proteger` le a mesma chave e devolve o texto intacto quando
+    ela esta desligada. O que foi coberto entra em `results["secrets_redacted"]`, por arquivo de origem.
+    """
+    from .segredos import proteger
+
+    texto, cobertos = proteger(cfg, texto)
+    if cobertos:
+        results.setdefault("secrets_redacted", []).append(f"{origem}: {cobertos}")
+    return texto
 
 
 def _merge_forbidden(sc: dict | None, raw_text: str) -> bool:
@@ -250,7 +267,7 @@ async def heal(engine, vault_manager) -> dict:
                                     if h.get("similarity", 0) >= cfg.search_threshold]
                     inject_backlinks(vault_manager, note_stem, linked_paths)
 
-                note_path.write_text(healed_content, encoding="utf-8")
+                gravar_nota(note_path, healed_content)
                 vault_manager.index_note(
                     healed_content,
                     {"title": orig_fm.get("title") or note_stem, "path": note["path"], "folder": folder},
@@ -354,10 +371,11 @@ async def run(engine, vault_manager) -> dict:
                 safe = safe_filename(f.stem)
                 caminho = cfg.vault / folder / f"{today_str}-{safe}.md"
                 caminho.parent.mkdir(parents=True, exist_ok=True)
-                caminho = unique_note_path(caminho)
                 corpo = ensure_aliases(
                     raw_text, [clean_display(f"{today_str}-{safe}"), f.stem])
-                caminho.write_text(corpo, encoding="utf-8")
+                corpo = _cobrir_segredos(cfg, corpo, f.name, results)
+                # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
+                caminho = criar_nota(caminho, corpo)
                 rel_toco = caminho.relative_to(cfg.vault).as_posix()
                 vault_manager.index_note(
                     corpo, {"title": f.stem, "path": rel_toco, "folder": folder})
@@ -420,13 +438,17 @@ async def run(engine, vault_manager) -> dict:
                 note_content = raw_text
 
             hits = vault_manager.search(note_content[:600], limit=5)
+            cobertos: list = []
 
             if no_merge:
                 merged, merged_path = False, None
             else:
-                merged, merged_path = try_merge(vault_manager, hits, raw_text, note_content, folder, f.name, today_str)
+                merged, merged_path = try_merge(vault_manager, hits, raw_text, note_content, folder, f.name, today_str,
+                                                cobertura=cobertos)
 
             if merged:
+                if cobertos:
+                    results.setdefault("secrets_redacted", []).append(f"{f.name}: {cobertos[0]}")
                 results["merged"].append(f"{f.name} → {merged_path}")
             else:
                 links = wikilinks(hits, cfg.merge_threshold, cfg.vault)
@@ -436,10 +458,10 @@ async def run(engine, vault_manager) -> dict:
                 # v6: register the readable title as an Obsidian alias so `[[Title]]`
                 # links resolve even though the file is named `YYYY-MM-DD-slug.md`.
                 final = ensure_aliases(final, [clean_display(f"{today_str}-{safe}"), f.stem])
+                final = _cobrir_segredos(cfg, final, f.name, results)
                 dest = cfg.vault / folder / f"{today_str}-{safe}.md"
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest = unique_note_path(dest)
-                dest.write_text(final, encoding="utf-8")
+                dest = criar_nota(dest, final)
                 rel = dest.relative_to(cfg.vault).as_posix()
                 vault_manager.index_note(final, {"title": f.stem, "path": rel, "folder": folder})
                 results["classified"].append(f"{f.name} → {rel}")
@@ -517,24 +539,28 @@ async def _process_sections(
                 note_content = section_text
 
             hits = vault_manager.search(note_content[:600], limit=5)
+            cobertos: list = []
             if no_merge:
                 merged, merged_path = False, None
             else:
                 merged, merged_path = try_merge(
-                    vault_manager, hits, section_text, note_content, folder, label, today_str
+                    vault_manager, hits, section_text, note_content, folder, label, today_str,
+                    cobertura=cobertos,
                 )
 
             if merged:
+                if cobertos:
+                    results.setdefault("secrets_redacted", []).append(f"{src.name}[{title}]: {cobertos[0]}")
                 results["merged"].append(f"{src.name}[{title}] → {merged_path}")
             else:
                 links = wikilinks(hits, cfg.merge_threshold, cfg.vault)
                 final = note_content + (f"\n\n## Related\n{links}" if links else "")
                 safe  = safe_filename(f"{src.stem}–{title}")
                 final = ensure_aliases(final, [clean_display(f"{today_str}-{safe}"), label])
+                final = _cobrir_segredos(cfg, final, f"{src.name}[{title}]", results)
                 dest  = cfg.vault / folder / f"{today_str}-{safe}.md"
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest = unique_note_path(dest)
-                dest.write_text(final, encoding="utf-8")
+                dest = criar_nota(dest, final)
                 rel = dest.relative_to(cfg.vault).as_posix()
                 vault_manager.index_note(final, {"title": title, "path": rel, "folder": folder})
                 results["classified"].append(f"{src.name}[{title}] → {rel}")
@@ -666,10 +692,10 @@ async def _write_summary(engine, cfg, results: dict):
     section  = f"\n\n## Run {date_str}\n\n{body}\n"
     existing = summary_path.read_text(encoding="utf-8") if summary_path.exists() else ""
     if existing:
-        summary_path.write_text(existing.rstrip() + section, encoding="utf-8")
+        gravar_nota(summary_path, existing.rstrip() + section)
     else:
-        summary_path.write_text(
+        gravar_nota(
+            summary_path,
             f"---\ntitle: Maintenance {week}\ndate: {datetime.now().strftime('%Y-%m-%d')}\n"
             f"tags: [maintenance]\n---\n{section}",
-            encoding="utf-8",
         )

@@ -26,40 +26,21 @@ import json
 import logging
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from .agenda import Agenda, tarefas_de_config
+from .agenda import Agenda
 from .alertas import Disparo, MotorDeAlertas, Regra
 from .arquivos_json import substituir
 from .procs import sem_janela
+from .tarefas_agenda import TAREFAS_PADRAO, tarefas_em_vigor  # noqa: F401 (TAREFAS_PADRAO e lido por aqui)
 from . import raiz_vault
 
 logger = logging.getLogger("vigia")
-
-TAREFAS_PADRAO = [
-    {"nome": "historico-horario", "cron": "17 * * * *", "acao": "historico"},
-    {"nome": "alertas", "cron": "*/10 * * * *", "acao": "alertas"},
-    {"nome": "reindex-noturno", "cron": "7 4 * * *", "acao": "reindex"},
-    {"nome": "podar-historico", "cron": "43 3 * * 0", "acao": "podar_historico",
-     "argumentos": {"manter_por_nota": 50}},
-    {"nome": "sonho-noturno", "cron": "23 3 * * *", "acao": "sonho", "argumentos": {"dias": 1}},
-    {"nome": "boletim-diario", "cron": "13 7 * * *", "acao": "boletim", "argumentos": {"horas": 24}},
-    {"nome": "digestao-noturna", "cron": "37 2 * * *", "acao": "digestao", "argumentos": {"maximo": 5}},
-    # A noturna sozinha levava meses para esvaziar uma fila de mil transcricoes. Esta anda de hora
-    # em hora com lote pequeno e prazo, e sai logo quando nao ha pendente. Fora do expediente desde
-    # 28/12/2026 (das 19h as 7h, hora local): cada rodada pode deixar o modelo local, uns 10 GB,
-    # ocupado ate 15 min, e numa instalacao medida ela rodava de hora em hora no horario de trabalho.
-    # Sao 13 rodadas por dia, contra 24.
-    {"nome": "digestao-continua", "cron": "27 0-7,19-23 * * *", "acao": "digestao",
-     "argumentos": {"maximo": 6, "prazo_s": 900, "em_segundo_plano": True}},
-    {"nome": "fatos-noturno", "cron": "47 4 * * *", "acao": "fatos", "argumentos": {"maximo": 40}},
-    {"nome": "baixar-notas-da-nuvem", "cron": "*/30 * * * *", "acao": "baixar_nuvem",
-     "argumentos": {"maximo": 200}},
-]
 
 SENTINELAS = ("no_auto_reindex",)
 
@@ -128,7 +109,10 @@ def regra_agenda_falhando(ctx) -> list[Disparo]:
     if ctx.agenda is None:
         return []
     out = []
-    for nome in ctx.agenda.tarefas:
+    for nome, t in ctx.agenda.tarefas.items():
+        if not t.ligada:
+            # desligada nao roda mais: a falha antiga dela nunca zeraria e o alerta ficava aberto
+            continue
         e = ctx.agenda.estado(nome)
         if int(e.get("falhas_seguidas", 0)) >= 2:
             out.append(Disparo(nome, f"a tarefa agendada '{nome}' falhou {e['falhas_seguidas']} vezes seguidas",
@@ -384,8 +368,60 @@ def regras_padrao() -> list[Regra]:
 
 # ── avisar ──────────────────────────────────────────────────────────────────
 
+#: Motivos ja ditos no log para nao haver aviso na area de trabalho: um por processo.
+_SEM_AVISO_DITO: set[str] = set()
+
+
+def _texto_applescript(texto) -> str:
+    r"""`texto` como literal de texto do AppleScript, ja entre aspas.
+
+    AppleScript Language Guide, classe `text`, "Special String Characters": o
+    literal abre e fecha com aspas e, dentro dele, a barra invertida e o
+    caractere de escape (`\"` a aspa, `\\` a propria barra, `\n` a quebra de
+    linha). Nada mais e especial dentro das aspas, entao com a barra dobrada e
+    a aspa escapada o texto nao fecha o literal, venha o que vier nele. A barra
+    e dobrada primeiro: depois, as barras dos escapes seriam dobradas junto. A
+    quebra de linha vira `\n` porque cada `-e` do osascript e uma linha de
+    script (`man osascript`), e o NUL sai: nao cabe num argumento de processo.
+    """
+    t = str(texto).replace("\x00", "")
+    t = t.replace("\\", "\\\\").replace('"', '\\"')
+    t = t.replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n")
+    return f'"{t}"'
+
+
+def _comando_do_aviso(titulo: str, mensagem: str, critico: bool) -> tuple[list[str] | None, str]:
+    """(argv que mostra o aviso neste sistema, ""), ou (None, por que nao ha como).
+
+    O texto do alerta vem de dado do usuario (nome de nota, de processo,
+    caminho): vai sempre como argumento de uma lista, nunca por um shell.
+    """
+    if sys.platform == "win32":
+        # Sem aviso no Windows por enquanto: nenhum caminho foi medido numa
+        # maquina Windows, e um aviso que nao se viu funcionar nao entra. Ate
+        # la o alerta fica no log, e o log do daemon diz isso.
+        return None, "este pacote ainda nao mostra aviso de area de trabalho no Windows"
+    if sys.platform == "darwin":
+        if not shutil.which("osascript"):
+            return None, "osascript nao esta no PATH"
+        # `display notification <texto> with title <texto>`: comando do
+        # Standard Additions (AppleScript Language Guide, "Commands Reference",
+        # desde o OS X 10.9). `osascript -e <linha>` roda a linha (`man osascript`).
+        return ["osascript", "-e", f"display notification {_texto_applescript(mensagem)} "
+                                   f"with title {_texto_applescript(titulo)}"], ""
+    if not shutil.which("notify-send"):
+        return None, "notify-send nao esta no PATH"
+    return ["notify-send", "-a", "delegation-core", "-u", "critical" if critico else "normal",
+            titulo, mensagem], ""
+
+
 def avisar(cfg, config_dir: Path, eventos: list[dict]) -> None:
-    """Log sempre; area de trabalho se houver notify-send e nao estiver desligado."""
+    """Log sempre; area de trabalho se o sistema tiver como e nao estiver desligado.
+
+    Linux e os demais: `notify-send`. macOS: `osascript`. Windows: so o log. Sem
+    ter como avisar, uma linha no log do daemon diz isso, uma vez por processo:
+    antes o alerta ia para `alertas.log` e ninguem ficava sabendo que nao houve aviso.
+    """
     if not eventos:
         return
     log = Path(config_dir) / "alertas.log"
@@ -393,16 +429,21 @@ def avisar(cfg, config_dir: Path, eventos: list[dict]) -> None:
         for e in eventos:
             f.write(json.dumps({"quando": datetime.now().isoformat(timespec="seconds"), **e},
                                ensure_ascii=False) + "\n")
-    if not getattr(cfg, "alertas_desktop", True) or not shutil.which("notify-send"):
+    if not getattr(cfg, "alertas_desktop", True):
         return
     for e in eventos:
         titulo = ("delegation-core: " + ("resolvido" if e["tipo"] == "resolvido" else e["severidade"]))
-        urg = "critical" if e.get("severidade") == "critico" and e["tipo"] == "aberto" else "normal"
+        critico = e.get("severidade") == "critico" and e["tipo"] == "aberto"
+        comando, motivo = _comando_do_aviso(titulo, e.get("mensagem", ""), critico)
+        if comando is None:
+            if motivo not in _SEM_AVISO_DITO:
+                _SEM_AVISO_DITO.add(motivo)
+                logger.info("alertas sem aviso na area de trabalho (%s): ficam so em %s", motivo, log)
+            return
         try:
-            subprocess.run(["notify-send", "-a", "delegation-core", "-u", urg, titulo, e.get("mensagem", "")],
-                           timeout=5, check=False, capture_output=True, **sem_janela())
-        except (OSError, subprocess.SubprocessError):
-            pass
+            subprocess.run(comando, timeout=5, check=False, capture_output=True, **sem_janela())
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass  # executavel que sumiu, nao respondeu ou recusou o argumento: o alerta ja esta no log
 
 
 # ── o vigia ─────────────────────────────────────────────────────────────────
@@ -418,8 +459,7 @@ class Vigia:
         self.tracker = tracker
         self.config_dir = Path(config_dir or CONFIG_DIR)
         self.submeter = submeter  # jobs.submit, para acoes que ja tem exclusividade la
-        lista = getattr(cfg, "agenda_tarefas", None)
-        tarefas, self.erros_de_config = tarefas_de_config(TAREFAS_PADRAO if lista is None else lista)
+        tarefas, self.erros_de_config = tarefas_em_vigor(cfg, self.acoes())
         self.agenda = Agenda(self.config_dir / "agenda.json", tarefas, substituir=substituir)
         self.agenda.destravar_orfas()
         self.alertas = MotorDeAlertas(self.config_dir / "alertas.json", regras_padrao(), substituir=substituir)

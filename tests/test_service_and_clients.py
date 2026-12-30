@@ -318,3 +318,24 @@ def test_claude_desktop_reinstall_is_idempotent(tmp_path):
     cfg = Config(server_token="tok")
     clients.install_claude_desktop(cfg, target_path=path)
     assert clients.install_claude_desktop(cfg, target_path=path)["status"] == "already-configured"
+
+
+def test_claude_desktop_com_bom_e_lido_e_os_outros_servidores_ficam(tmp_path):
+    """BOM no inicio do claude_desktop_config.json (RFC 8259, 8.1: quem le pode ignora-lo).
+
+    Com ele a instalacao respondia "not valid JSON, not touching it" para um arquivo valido.
+    """
+    from delegation_core import clients
+    from delegation_core.config import Config
+
+    path = tmp_path / "Claude" / "claude_desktop_config.json"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\xef\xbb\xbf" + json.dumps({"mcpServers": {"other-server": {"command": "other"}}}).encode("utf-8"))
+
+    result = clients.install_claude_desktop(Config(server_token="desktop-tok"), target_path=path)
+
+    assert result["status"] == "installed", result
+    assert not path.read_bytes().startswith(b"\xef\xbb\xbf")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["mcpServers"]["other-server"] == {"command": "other"}
+    assert data["mcpServers"]["delegation-core"]["args"] == ["mcp-stdio"]

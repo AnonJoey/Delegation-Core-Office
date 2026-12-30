@@ -10,6 +10,7 @@ import json
 import logging
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from .arquivos_json import substituir
@@ -119,15 +120,17 @@ class ProcessTracker:
 
     # ── public API ────────────────────────────────────────────────────────────
 
+    @contextmanager
     def _travado(self):
         """Trava de thread E de processo: daemon, painel e CLI gravam o mesmo
-        arquivo, e o claim so e atomico se ninguem ler no meio."""
-        from contextlib import ExitStack
+        arquivo, e o claim so e atomico se ninguem ler no meio.
+
+        As duas num `with` so: se a de arquivo falha (o `.lock` nao abre, ou o
+        prazo acaba), a de thread e solta. Numa pilha devolvida sem fechar ela
+        ficava presa e a escrita seguinte pendurava (medido em 29/12/2026)."""
         from .locking import arquivo_travado
-        pilha = ExitStack()
-        pilha.enter_context(self._lock)
-        pilha.enter_context(arquivo_travado(self.store_path))
-        return pilha
+        with self._lock, arquivo_travado(self.store_path):
+            yield
 
     def create(self, name: str, description: str = "", steps: list | None = None,
                parent: str = "", blocked_by: list | None = None) -> dict:
@@ -338,14 +341,26 @@ class ProcessTracker:
     def children(self, process_id: str) -> list:
         return [p for p in self._read() if p.get("parent") == process_id]
 
-    def summary(self) -> dict:
-        """Compact summary for heartbeat — counts and active process names."""
+    def summary(self, max_dias: float = 0, listar: bool = True) -> dict:
+        """Compact summary for heartbeat: counts and the most recently updated active processes.
+
+        `max_dias` > 0 leaves an active process not updated for longer out of `active` and counts it in
+        `stale_count`, the rule the SessionStart brief uses. `listar=False` (registry off) returns counts only.
+        Ate 29/12/2026 saiam os cinco primeiros do arquivo, que sao os mais antigos.
+        """
         processes = self._read()
         active = [p for p in processes if p["status"] == "active"]
         paused = [p for p in processes if p["status"] == "paused"]
+        contagem = {"active_count": len(active), "paused_count": len(paused)}
+        if not listar:
+            return {**contagem, "active": []}
+        from .hooks.session_start_brief import _separar_parados
+        recentes, parados, _ = _separar_parados(active, {"brief_processos_max_dias": max_dias}, datetime.now())
+        if parados:
+            contagem["stale_count"] = parados
+        recentes = sorted(recentes, key=lambda p: str(p.get("updated") or ""), reverse=True)
         return {
-            "active_count": len(active),
-            "paused_count": len(paused),
+            **contagem,
             "active": [
                 {
                     "id": p["id"],
@@ -354,7 +369,7 @@ class ProcessTracker:
                     if p["steps"] else "open",
                     "updated": p["updated"][:10],
                 }
-                for p in active[:5]  # surface at most 5 in heartbeat
+                for p in recentes[:5]  # surface at most 5 in heartbeat
             ],
         }
 

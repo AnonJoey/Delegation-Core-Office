@@ -55,6 +55,14 @@ def test_cron_invalido_na_leitura(ruim):
         Cron.ler(ruim)
 
 
+def test_hora_casa_olha_a_hora_e_o_dia_sem_o_minuto():
+    """28/12/2026 e segunda, 26/12 e sabado."""
+    cron = Cron.ler("27 9-17 * * 1-5")
+    assert cron.hora_casa(D(2026, 12, 28, 10, 3))
+    assert not cron.hora_casa(D(2026, 12, 28, 18, 27))
+    assert not cron.hora_casa(D(2026, 12, 26, 10, 27))
+
+
 def test_cron_que_nunca_casa_e_recusado_ao_calcular():
     with pytest.raises(CronInvalido):
         Cron.ler("0 0 31 2 *").proxima(D(2026, 1, 1))
@@ -81,6 +89,74 @@ def test_atraso_vira_uma_execucao_so(agenda):
     agenda.executar(devidas[0], lambda a: "ok", agora=D(2026, 9, 27, 12, 5))
     assert agenda.devidas(D(2026, 9, 27, 12, 30)) == []
     assert [t.nome for t in agenda.devidas(D(2026, 9, 27, 13, 0))] == ["hist"]
+
+
+# ── tarefa so_na_janela e relogio que recuou ─────────────────────────────────
+
+FORA_DO_EXPEDIENTE = "27 0-7,19-23 * * *"
+
+
+def _agenda_com(tmp_path, **campos):
+    return Agenda(tmp_path / "agenda.json", [Tarefa("continua", FORA_DO_EXPEDIENTE, "digestao", **campos)])
+
+
+def test_so_na_janela_atrasada_fora_das_horas_do_cron_espera_o_proximo_horario(tmp_path):
+    """A maquina dormiu das 23:40 as 09:00: a rodada perdida nao roda dentro do expediente."""
+    ag = _agenda_com(tmp_path, so_na_janela=True)
+    ag.devidas(D(2026, 12, 28, 23, 40))
+    assert ag.devidas(D(2026, 12, 29, 9, 0, 10)) == []
+    assert ag.estado("continua")["pulada"] == {"prevista": "2026-12-29T00:27", "em": "2026-12-29T09:00:10"}
+    assert ag.devidas(D(2026, 12, 29, 19, 26, 50)) == []
+    assert [t.nome for t in ag.devidas(D(2026, 12, 29, 19, 27))] == ["continua"]
+
+
+def test_sem_so_na_janela_a_mesma_tarefa_atrasada_roda_ao_voltar(tmp_path):
+    """O contrario do teste acima: sem o campo vale a regra do atraso, que e a do reindex."""
+    ag = _agenda_com(tmp_path)
+    ag.devidas(D(2026, 12, 28, 23, 40))
+    assert [t.nome for t in ag.devidas(D(2026, 12, 29, 9, 0, 10))] == ["continua"]
+
+
+def test_so_na_janela_atrasada_dentro_das_horas_do_cron_roda(tmp_path):
+    """Acordou as 06:50, ainda fora do expediente: a rodada perdida roda, uma vez."""
+    ag = _agenda_com(tmp_path, so_na_janela=True)
+    ag.devidas(D(2026, 12, 28, 23, 40))
+    assert [t.nome for t in ag.devidas(D(2026, 12, 29, 6, 50))] == ["continua"]
+    assert "pulada" not in ag.estado("continua")
+
+
+def test_so_na_janela_vista_poucos_minutos_depois_da_hora_ainda_roda(tmp_path):
+    """O laco olha a cada 30 s e uma tarefa sincrona pode segurar a seguinte: 07:59 vista as 08:02 roda."""
+    ag = Agenda(tmp_path / "agenda.json", [Tarefa("fim", "59 7 * * *", "x", so_na_janela=True)])
+    ag.devidas(D(2026, 12, 29, 7, 0))
+    assert [t.nome for t in ag.devidas(D(2026, 12, 29, 8, 2))] == ["fim"]
+
+
+def test_tarefas_de_config_le_so_na_janela_e_recusa_o_que_nao_e_booleano():
+    base = {"nome": "a", "cron": "0 * * * *", "acao": "x"}
+    ok, erros = tarefas_de_config([{**base, "so_na_janela": True}, {**base, "nome": "b"}])
+    assert [(t.nome, t.so_na_janela) for t in ok] == [("a", True), ("b", False)] and erros == []
+    ok, erros = tarefas_de_config([{**base, "so_na_janela": "true"}])
+    assert ok == [] and "so_na_janela" in erros[0]
+
+
+def test_relogio_que_recuou_nao_cala_a_agenda(agenda):
+    """Fuso trocado ou acerto manual: a ancora ficava 4 h no futuro e nada rodava ate la."""
+    agenda.devidas(D(2026, 9, 27, 14, 30))
+    t = agenda.tarefas["hist"]
+    agenda.executar(t, lambda a: "ok", agora=D(2026, 9, 27, 15, 0, 5))
+    assert agenda.devidas(D(2026, 9, 27, 11, 0, 5)) == []          # recuou 4 h: a ancora volta para agora
+    assert [x.nome for x in agenda.devidas(D(2026, 9, 27, 12, 0))] == ["hist"]
+
+
+def test_acerto_de_segundos_no_relogio_nao_repete_a_tarefa(agenda):
+    """A tolerancia do recuo: 10 s de NTP para tras nao tornam devida a tarefa que acabou de rodar."""
+    agenda.devidas(D(2026, 9, 27, 14, 30))
+    t = agenda.tarefas["hist"]
+    agenda.executar(t, lambda a: "ok", agora=D(2026, 9, 27, 15, 0, 5))
+    assert agenda.devidas(D(2026, 9, 27, 14, 59, 55)) == []
+    assert agenda.devidas(D(2026, 9, 27, 15, 0, 0)) == []
+    assert agenda.devidas(D(2026, 9, 27, 15, 30)) == []
 
 
 def test_executar_registra_sucesso_e_falha(agenda):

@@ -40,8 +40,11 @@ def pastas(cfg) -> list[str]:
     return list(getattr(cfg, "fatos_pastas", None) or PASTAS_PADRAO)
 
 
-def notas_vivas(cfg) -> list[tuple[str, str, str]]:
-    """(caminho relativo, texto, data) das notas vivas, a mais nova primeiro."""
+def notas_vivas(cfg, ilegiveis: set[str] | None = None) -> list[tuple[str, str, str]]:
+    """(caminho relativo, texto, data) das notas vivas, a mais nova primeiro.
+
+    `ilegiveis` recebe o caminho da nota que existe e nao abriu nesta rodada.
+    """
     from .facetas import data_da_nota
 
     raiz = Path(cfg.vault)
@@ -58,6 +61,8 @@ def notas_vivas(cfg) -> list[tuple[str, str, str]]:
                 texto = p.read_text(encoding="utf-8", errors="ignore")
                 mtime = p.stat().st_mtime
             except OSError:
+                if ilegiveis is not None:
+                    ilegiveis.add(rel)
                 continue
             if "gerado_por:" in texto[:600]:
                 continue
@@ -94,21 +99,48 @@ def pendentes(cfg) -> list[tuple[str, str, str]]:
     return [(rel, t, d) for rel, t, d in notas_vivas(cfg) if arm.precisa(rel, assinatura(t))]
 
 
+def esquecimento_retido(cfg) -> str:
+    """O motivo para nao esquecer fato nenhum nesta rodada, ou "".
+
+    Esquecer os fatos de nota que saiu do disco e certo para a nota apagada de proposito. Com a
+    pasta do vault renomeada e uma pasta vazia no caminho configurado, a rodada via zero notas
+    vivas e tirava do sqlite os fatos de todas, com a agenda registrando ok (medido em 29/12/2026:
+    60 notas e 60 fatos, zero depois de uma rodada); em modo agent eles nao voltam, porque o
+    modelo que os extrai esta desligado. Dois sinais de que o disco nao esta inteiro seguram o
+    esquecimento: nenhuma das pastas de fatos existe, ou o reindex esta segurando a limpeza do
+    indice porque notas demais sumiram de uma vez (`sumico.py`). O segundo se solta junto com o
+    do indice, por `delegation-core reindex --accept-mass-removal`.
+    """
+    raiz = Path(cfg.vault)
+    if not any((raiz / pasta).is_dir() for pasta in pastas(cfg)):
+        return "none of the fact folders exists under the vault path"
+    from . import sumico
+
+    if sumico.ler():
+        return ("the reindex is holding a mass removal; "
+                "`delegation-core reindex --accept-mass-removal` releases both")
+    return ""
+
+
 def extrair_pendentes(vault, maximo: int = 40, perguntar=None, prazo_s: float = 1800) -> dict:
     """Extrai ate `maximo` notas pendentes, a mais nova primeiro, parando em `prazo_s`."""
     cfg = vault.cfg
     arm = armazem(cfg)
     if arm is None:
         return {"disabled": True}
-    vivas = notas_vivas(cfg)
-    esquecidas = arm.esquecer_exceto({rel for rel, _, _ in vivas})
+    ilegiveis: set[str] = set()
+    vivas = notas_vivas(cfg, ilegiveis)
+    retido = esquecimento_retido(cfg)
+    # A nota que existe e nao abriu agora (copia de nuvem ainda nao baixada) nao e nota apagada.
+    esquecidas = 0 if retido else arm.esquecer_exceto({rel for rel, _, _ in vivas} | ilegiveis)
+    segurou = {"forgetting_held": retido} if retido else {}
     fila = [(rel, t, d) for rel, t, d in vivas if arm.precisa(rel, assinatura(t))]
     if perguntar is None:
         from .engine import modelo_local_liberado, perguntar_local, resultado_adiado
         if not modelo_local_liberado(cfg):
             # Medido: ~13 s por nota com o gemma de 12B (40 notas em 537 s).
             return {**resultado_adiado(len(fila), segundos_por_item=13.0),
-                    "forgotten_notes": esquecidas}
+                    "forgotten_notes": esquecidas, **segurou}
         perguntar = perguntar_local(cfg, max_tokens=1800, tarefa="fatos")
     inicio, feitas, fatos_n, falhas = time.time(), [], 0, []
     for rel, texto, data in fila[:max(0, int(maximo))]:
@@ -124,7 +156,7 @@ def extrair_pendentes(vault, maximo: int = 40, perguntar=None, prazo_s: float = 
         fatos_n += len(fatos)
     return {"extracted_notes": len(feitas), "facts": fatos_n, "failed": falhas,
             "pending_left": len(fila) - len(feitas) - len(falhas), "forgotten_notes": esquecidas,
-            "seconds": round(time.time() - inicio, 1)}
+            **segurou, "seconds": round(time.time() - inicio, 1)}
 
 
 def para_busca(cfg, consulta: str, limite: int = 3) -> list[dict]:

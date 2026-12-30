@@ -15,7 +15,9 @@ their own VaultManager.
 from __future__ import annotations
 
 import logging
+import os
 import re
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -25,9 +27,9 @@ from .vault import (
     resolve_in_vault,
     resolve_vault_folder,
     safe_filename,
-    unique_note_path,
     yaml_quote_scalar,
 )
+from .notes import criar_nota, gravar_nota
 
 logger = logging.getLogger("notewriter")
 
@@ -66,7 +68,7 @@ def post_write_links(vault, note_path: Path, rel_path: str, folder: str, stem: s
             novos = [lk for lk in links.splitlines() if lk.strip() and not (existing_targets(lk) & ja)]
             updated = add_related_links(atual, novos)
             if updated != atual:
-                note_path.write_text(updated, encoding="utf-8")
+                gravar_nota(note_path, updated)
                 vault.index_note(updated, {"title": stem, "path": rel_path, "folder": folder})
             inject_backlinks(vault, stem,
                              [h["path"] for h in hits
@@ -142,7 +144,7 @@ def create_note(vault, folder: str, title: str, content: str,
     frontmatter que o chamador manda no `content` com `tags` proprio vence, pela
     mesma regra de mesclagem das outras chaves.
 
-    Filename is `{date}-{safe title}.md`, disambiguated by unique_note_path so a
+    Filename is `{date}-{safe title}.md`, disambiguated by criar_nota (-2, -3, ...) so a
     second note with the same title on the same day cannot overwrite the first —
     that collision used to destroy both the file and its index row.
     """
@@ -166,14 +168,15 @@ def create_note(vault, folder: str, title: str, content: str,
         extras = tuple(extras) + (("tags", "[" + ", ".join(yaml_quote_scalar(e) for e in limpas) + "]"),)
     dest = cfg.vault / folder / f"{today}-{safe_filename(title)}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest = unique_note_path(dest)
     # compose_note rather than concatenation: callers routinely include their own
     # frontmatter block, which stacked a second one under the generated block and
     # silently turned every key they wrote into body text.
     full = sem_nul(compose_note(title, content, today, ai_generated=ai_generated, extras=extras))
     full, cobertos = _proteger(cfg, full)
     try:
-        dest.write_text(full, encoding="utf-8")
+        # criar_nota toma o nome na propria criacao: com unique_note_path e write_text, duas criacoes do
+        # mesmo titulo no mesmo dia recebiam o mesmo caminho e uma sumia (ver notes.criar_nota).
+        dest = criar_nota(dest, full)
     except OSError as e:
         return {"error": f"Write failed: {e}"}
 
@@ -222,7 +225,8 @@ def save_note(vault, rel_path: str, content: str) -> dict:
     content = sem_nul(content)
     content, cobertos = _proteger(cfg, content)
     try:
-        dest.write_text(content, encoding="utf-8")
+        # Troca atomica: com write_text, a falha no meio deixava a nota cortada (ver notes.gravar_nota).
+        gravar_nota(dest, content)
     except OSError as e:
         return {"error": f"Write failed: {e}"}
 
@@ -285,6 +289,42 @@ def _retarget(content: str, old_stem: str, new_stem: str, old_rel: str = "") -> 
     return _LINK_RE.sub(sub, content)
 
 
+def _e_a_propria_nota(src: Path, dest: Path) -> bool:
+    """Se `dest`, que existe, e a propria `src` vista por um disco que nao distingue a caixa do nome.
+
+    Num disco assim, renomear "plano" para "Plano" achava `Plano.md` existindo, porque o nome novo
+    resolve para o arquivo de sempre, e a renomeacao era recusada com "already exists" (medido em
+    29/12/2026 num tmpfs montado com casefold). As duas condicoes juntas: a pasta nao lista o nome
+    novo com essa grafia exata, e os dois caminhos sao o mesmo arquivo. So a segunda nao basta: num
+    disco que distingue a caixa, dois nomes ligados ao mesmo arquivo (hard link) tambem sao "o mesmo
+    arquivo", e ali o nome novo ja tem dono.
+    """
+    try:
+        if dest.name in os.listdir(dest.parent):
+            return False
+        return os.path.samefile(src, dest)
+    except OSError:
+        return False
+
+
+def _renomear_em_dois_passos(src: Path, dest: Path) -> None:
+    """Troca so a grafia do nome, passando por um nome intermediario.
+
+    O `rename` direto entre duas grafias do mesmo nome nao mudou nada no disco em que isto foi medido
+    (tmpfs com casefold, Linux, 29/12/2026: `os.rename("sonda.md", "Sonda.md")` devolveu sem erro e a
+    pasta seguiu listando `sonda.md`). Pelo nome intermediario sao duas renomeacoes entre nomes
+    diferentes, que nao dependem de como o sistema trata a caixa. Se a segunda falha, a nota volta
+    ao nome de antes.
+    """
+    meio = src.with_name(f".{uuid.uuid4().hex}.tmp")
+    src.rename(meio)
+    try:
+        meio.rename(dest)
+    except OSError:
+        meio.rename(src)
+        raise
+
+
 def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> dict:
     """Rename a note and repoint every wikilink that referenced it.
 
@@ -322,8 +362,11 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     if new_stem == old_stem:
         return {"error": "New title resolves to the same filename"}
     dest = src.with_name(f"{new_stem}.md")
+    so_a_caixa = False
     if dest.exists():
-        return {"error": f"A note named {dest.name} already exists"}
+        so_a_caixa = _e_a_propria_nota(src, dest)
+        if not so_a_caixa:
+            return {"error": f"A note named {dest.name} already exists"}
 
     # Stage every file this touches before writing any of them.
     staged: list[tuple[Path, str, str]] = []          # (path, before, after)
@@ -369,13 +412,16 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     written: list[tuple[Path, str]] = []
     try:
         for path, before, after in staged:
-            path.write_text(after, encoding="utf-8")
+            gravar_nota(path, after)
             written.append((path, before))
-        src.rename(dest)
+        if so_a_caixa:
+            _renomear_em_dois_passos(src, dest)
+        else:
+            src.rename(dest)
     except OSError as e:
         for path, before in written:
             try:
-                path.write_text(before, encoding="utf-8")
+                gravar_nota(path, before)
             except OSError:
                 logger.error("Rollback failed for %s — vault may be inconsistent", path)
         return {"error": f"Rename failed, changes rolled back: {e}"}

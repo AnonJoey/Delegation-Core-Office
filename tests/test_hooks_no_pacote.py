@@ -496,3 +496,36 @@ def test_doctor_avisa_quando_nada_esta_registrado(tmp_path):
     from delegation_core import doctor
     r = doctor.check_hooks(_settings(tmp_path, {}))
     assert r["status"] == "warn" and "not registered" in r["detail"]
+
+
+BOM = b"\xef\xbb\xbf"
+
+
+def test_settings_com_bom_recebe_o_registro_e_sai_sem_bom(tmp_path):
+    """Um BOM no inicio nao faz parte do texto JSON (RFC 8259, 8.1); o PowerShell 5.1 o grava.
+
+    O registro parava em "not valid JSON" num arquivo valido, e os hooks de sessao nao entravam.
+    """
+    p = tmp_path / "settings.json"
+    dados = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "outro-programa --x"}]}]},
+             "model": "x"}
+    p.write_bytes(BOM + json.dumps(dados).encode("utf-8"))
+    exe = tmp_path / "bin" / "delegation-core-hook"
+
+    r = clients.register_session_hooks(settings_path=p, executable=exe)
+
+    assert r["status"] == "installed", r
+    assert not p.read_bytes().startswith(BOM)
+    assert _comandos(p, "SessionStart") == [f'"{exe}" session-start']
+    assert _comandos(p, "Stop") == ["outro-programa --x"]
+    assert json.loads(p.read_text(encoding="utf-8"))["model"] == "x"
+    assert (tmp_path / "settings.json.dc-backup").read_bytes().startswith(BOM), "a copia guarda o original"
+
+
+def test_recusa_diz_o_nome_do_arquivo_que_nao_leu(tmp_path):
+    """O leitor serve o settings.json do Claude Code e o hooks.json do Codex: a recusa dizia sempre settings.json."""
+    p = tmp_path / "hooks.json"
+    p.write_text("{ quebrado", encoding="utf-8")
+    r = clients.register_codex_session_hook(hooks_path=p)
+    assert r["status"] == "error" and "hooks.json" in r["detail"] and "settings.json" not in r["detail"]
+    assert p.read_text(encoding="utf-8") == "{ quebrado"

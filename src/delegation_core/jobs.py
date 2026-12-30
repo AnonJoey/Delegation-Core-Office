@@ -267,6 +267,27 @@ def _chave_args(args, kwargs) -> str:
         return repr((args, kwargs))
 
 
+def _erro_devolvido(result) -> str | None:
+    """O erro de um trabalho que DEVOLVEU o contrato de erro do projeto em vez de levantar.
+
+    `{"error": <valor verdadeiro>}` no topo do resultado, como a ingestao de um caminho que nao
+    existe. O job ficava `done` com `error: None` (medido em 25/12/2026): quem olha so o
+    `status` do `task_status` lia sucesso. Chave vazia, lista `errors` de erro parcial e erro
+    aninhado nao contam: o trabalho rodou.
+    """
+    if isinstance(result, dict) and result.get("error"):
+        return str(result["error"])
+    return None
+
+
+def _desfecho(result) -> dict:
+    """`status`, `result` e, na recusa devolvida, `error`. O resultado fica inteiro nos dois casos."""
+    erro = _erro_devolvido(result)
+    if erro is None:
+        return {"status": "done", "result": result}
+    return {"status": "error", "result": result, "error": erro}
+
+
 def submit(task_name: str, fn, *args, **kwargs) -> str:
     """Run fn(*args, **kwargs) in a daemon thread. Returns a job_id immediately.
 
@@ -317,7 +338,9 @@ def submit(task_name: str, fn, *args, **kwargs) -> str:
         started_at = datetime.now()
         try:
             result = fn(*args, **kwargs)
-            update = {"status": "done", "result": result, "finished": datetime.now().isoformat()}
+            update = {**_desfecho(result), "finished": datetime.now().isoformat()}
+            if update["status"] == "error":
+                logger.error("Background job %s (%s) returned an error: %s", job_id, task_name, update["error"])
         except BaseException as e:  # noqa: BLE001
             # BaseException, e nao so Exception: o trabalho que sai por SystemExit
             # (graph/callflow_html.py e graph/extract.py levantam, com a mensagem
@@ -331,8 +354,9 @@ def submit(task_name: str, fn, *args, **kwargs) -> str:
             update = {"status": "error", "error": erro, "finished": datetime.now().isoformat()}
         # Recorded before the status flip so that a caller observing "done"
         # always sees the run already reflected in typical_seconds(). Only
-        # successful runs shape the estimate: a job that raised after 2s says
-        # nothing about how long the work actually takes.
+        # successful runs shape the estimate: a job that raised after 2s, or
+        # that returned its refusal in tenths of a second, says nothing about
+        # how long the work actually takes.
         if update["status"] == "done":
             _record_duration(task_name, (datetime.now() - started_at).total_seconds())
         with _lock:
@@ -408,7 +432,7 @@ def rodar_exclusivo(task_name: str, fn, *args, **kwargs):
         }
     try:
         result = fn(*args, **kwargs)
-        update = {"status": "done", "result": result}
+        update = _desfecho(result)
         return result
     except BaseException as e:  # noqa: BLE001 - fecha o estado e deixa subir
         erro = str(e)

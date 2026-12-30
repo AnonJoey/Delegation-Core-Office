@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Callable
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,75 @@ class Padrao:
     tipo: str
     regex: re.Pattern
     grupo: int = 0
+    # Recebe o match e diz se o valor tem cara de credencial. So o padrao por atribuicao usa:
+    # o nome do campo (`password`, `senha`) aparece em texto comum e em codigo, o valor decide.
+    valida: Callable[[re.Match], bool] | None = None
+
+
+# ── atribuicao generica: `password: <valor>`, `"api_key": "<valor>"`, `SENHA=<valor>` ──
+#
+# O nome do campo sozinho nao diz nada ("a senha: do wifi mudou", `password = input()`,
+# `api_key = os.environ[...]`), e esta redacao roda em toda nota gravada e em toda transcricao.
+# Por isso o valor so e coberto quando tem cara de credencial, por uma de duas regras:
+#
+# A. Senha escrita por gente: 8 ou mais caracteres com letra, digito e um simbolo que nao seja
+#    separador de identificador (`-_./:`). O digito e exigido porque sem ele a regra cobria prosa
+#    ("Senha: Incorreta!", "Password: Required*") e tipo de codigo (`Option<String>`).
+# B. Token gerado: um trecho alfanumerico corrido de 16 ou mais, com letra e digito, que tem 6 ou
+#    mais viradas entre letra e digito, ou cujas fichas (palavra, sigla, numero) tem em media 3
+#    caracteres ou menos. Identificador comum nao passa: tem trecho corrido curto
+#    (`postgres-credentials-v2`, `gpt-4o-mini-2024-07-18`) ou fichas longas
+#    (`MyVeryLongCamelCaseName2`, media 3,43; `Primavera2019Relatorio`, 7,33).
+# C. UUID inteiro com letra e digito (chave de API e segredo de cliente tem esse formato em varios
+#    servicos); o UUID so de zeros, que e marcador, fica.
+#
+# Cobertura medida em 29/12/2026, 20 mil sorteios por formato em `API_KEY=<sorteio>`: base62 de 16
+# caracteres 92,3%, de 20 96,3%, de 32 99,5%; hexadecimal de 32 99,9%; base64 de 44 99,9%;
+# minusculas e digitos de 32 99,0%. Falso positivo medido no proprio repositorio (1.200 arquivos de
+# codigo, teste e documentacao, 12,1 MB): nenhum.
+#
+# Ficam de fora, de proposito: marcador de lugar e variavel (`<sua-chave>`, `${VAR}`, `$VAR`,
+# `{{ x }}`, `%(x)s`, f-string), expressao de codigo sem aspas (`input()`, `os.environ[...]`,
+# `Promise<Uint8Array>`, `process.env.API_KEY_V2!`), URL (senha em URL tem padrao proprio) e
+# valor so de palavras (`ver-no-cofre`, `changeme`).
+# O que escapa: senha fraca sem simbolo (`Primavera2019`), senha sem digito, frase-senha so de
+# letras, e o valor depois de anotacao de tipo (`password: str = "..."`).
+_NOME_DE_SEGREDO = r"(?:password|passwd|senha|secret(?:[_-]?key)?|api[_-]?key)"
+_ATRIBUICAO = re.compile(
+    r"(?i)" + _NOME_DE_SEGREDO
+    + r"[\"'`*]{0,3}[ \t]*(?:=>|:=|[:=])\*{0,2}[ \t]*"
+    + r"([\"'`]?)([^\s\"'`,;]{8,})"
+)
+_FICHA = re.compile(r"[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
+_CORRIDO = re.compile(r"[A-Za-z0-9]{16,}")
+_VIRADA = re.compile(r"(?<=[A-Za-z])[0-9]|(?<=[0-9])[A-Za-z]")
+_UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+_SEPARADOR_DE_NOME = frozenset("-_./:")
+_SO_EM_CODIGO = frozenset("([{<>|")
+_CADEIA_DE_NOMES = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+[!?]*")
+
+
+def _token_gerado(trecho: str) -> bool:
+    if not (any(c.isdigit() for c in trecho) and any(c.isalpha() for c in trecho)):
+        return False
+    if len(_VIRADA.findall(trecho)) >= 6:
+        return True
+    fichas = _FICHA.findall(trecho)
+    return bool(fichas) and sum(map(len, fichas)) / len(fichas) <= 3.0
+
+
+def _cara_de_credencial(m: re.Match) -> bool:
+    aspas, v = m.group(1), m.group(2)
+    if v[0] in "<$%" or "{" in v or "://" in v:
+        return False
+    if not aspas and (any(c in _SO_EM_CODIGO for c in v) or _CADEIA_DE_NOMES.fullmatch(v)):
+        return False
+    if any(_token_gerado(t) for t in _CORRIDO.findall(v)):
+        return True
+    if _UUID.fullmatch(v):
+        return any(c.isdigit() for c in v) and any(c.isalpha() for c in v)
+    simbolo = any(not c.isalnum() and c not in _SEPARADOR_DE_NOME for c in v)
+    return simbolo and any(c.isdigit() for c in v) and any(c.isalpha() for c in v)
 
 
 PADROES: tuple[Padrao, ...] = (
@@ -51,16 +121,32 @@ PADROES: tuple[Padrao, ...] = (
     # do servidor gss em 09/12/2026, num arquivo ingerido: nenhum padrao daqui o cobria.
     Padrao("google_oauth", re.compile(r"\bGOCSPX-[A-Za-z0-9_-]{20,}")),
     Padrao("aws", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    # A metade secreta do par da AWS nao tem prefixo: so o nome do campo a identifica.
+    Padrao("aws_secreto", re.compile(
+        r"(?i)aws_secret_access_key[\"']?[ \t]*[:=][ \t]*[\"']?([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+=])"), grupo=1),
+    # Azure, medido em 25/12/2026: `redigir` devolvia {} para cada um destes quatro.
+    # Connection string do Storage (AccountKey) e do Service Bus (SharedAccessKey): base64 depois do `=`.
+    Padrao("azure_storage", re.compile(r"(?i)\b(?:AccountKey|SharedAccessKey)=([A-Za-z0-9+/]{40,}={0,2})"), grupo=1),
+    Padrao("azure_openai", re.compile(
+        r"(?i)AZURE_OPENAI(?:_API)?_KEY[\"']?[ \t]*[:=][ \t]*[\"']?([0-9a-f]{32})(?![0-9a-z])"), grupo=1),
+    Padrao("azure_apim", re.compile(
+        r"(?i)\bOcp-Apim-Subscription-Key[\"']?[ \t]*[:=][ \t]*[\"']?([0-9a-f]{32})(?![0-9a-z])"), grupo=1),
+    # Client secret do Entra: tres caracteres, um digito, `Q~` e mais 31 a 34 (hoje o digito e 8).
+    Padrao("entra", re.compile(r"(?<![A-Za-z0-9_~.-])[A-Za-z0-9_~.]{3}[0-9]Q~[A-Za-z0-9_~.-]{31,34}(?![A-Za-z0-9_~-])")),
+    Padrao("stripe", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{20,}")),
     Padrao("slack", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
     Padrao("clickup", re.compile(r"\bpk_[0-9]+_[A-Z0-9]{20,}")),
     Padrao("huggingface", re.compile(r"\bhf_[A-Za-z0-9]{30,}")),
     Padrao("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     Padrao("bearer", re.compile(r"(?i)\b(?:authorization:\s*)?bearer\s+([A-Za-z0-9._~+/=-]{20,})"), grupo=1),
     Padrao("senha_em_url", re.compile(r"://[^/\s:@]+:([^/\s@]{6,})@"), grupo=1),
+    # Por ultimo: o que um padrao de cima ja cobriu chega aqui como `[REDIGIDO...` e nao e contado de novo.
+    Padrao("atribuicao", _ATRIBUICAO, grupo=2, valida=_cara_de_credencial),
 )
 
 
-_SEM_SUFIXO = frozenset({"chave_privada", "senha_em_url"})
+# `atribuicao` pode ser senha escrita por gente: nenhum caractere dela fica na marca.
+_SEM_SUFIXO = frozenset({"chave_privada", "senha_em_url", "atribuicao"})
 
 
 def _cobrir(tipo: str, segredo: str) -> str:
@@ -82,6 +168,8 @@ def redigir(texto: str, extras: tuple[str, ...] = ()) -> tuple[str, dict[str, in
         def troca(m, p=p):
             alvo = m.group(p.grupo)
             if alvo.startswith("[REDIGIDO"):
+                return m.group(0)
+            if p.valida is not None and not p.valida(m):
                 return m.group(0)
             contagem[p.tipo] = contagem.get(p.tipo, 0) + 1
             inteiro = m.group(0)

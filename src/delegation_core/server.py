@@ -256,16 +256,16 @@ This server is the user's own memory: their notes, meeting transcripts, document
 _TRECHO_ASK_VAULT = "call `ask_vault` (a fact) or `search_vault` (a topic)"
 
 
-def instrucoes_para(engine_mode: str) -> str:
+def instrucoes_para(engine_mode: str, politicas: dict | None = None) -> str:
     """As instrucoes do `initialize` para este modo do motor.
 
-    Em `agent` o texto manda so para o `search_vault`. O `ask_vault` roda o modelo
-    local em qualquer modo (cerca de 10 s por pergunta), e uma instalacao que
-    escolheu `agent` para nao usar o modelo local recebia, em toda conversa, a
-    instrucao de chama-lo antes de responder sobre qualquer pessoa ou empresa
-    (relato de 28/12/2026). A ferramenta continua na lista; so a instrucao muda.
+    Em `agent` o texto manda so para o `search_vault`: ali o `ask_vault` nao sobe o
+    modelo local (a menos de `local_em_modo_agent`) e devolve erro, e a instrucao
+    mandava chama-lo em toda conversa (relato de 28/12/2026). O mesmo vale quando
+    `tool_policies` bloqueia o `ask_vault` para todo cliente, em qualquer modo.
     """
-    if (engine_mode or "").strip().lower() == "agent":
+    from .disponibilidade import bloqueadas_para_todos
+    if (engine_mode or "").strip().lower() == "agent" or "ask_vault" in bloqueadas_para_todos(politicas):
         return INSTRUCOES_DO_SERVIDOR.replace(_TRECHO_ASK_VAULT, "call `search_vault`")
     return INSTRUCOES_DO_SERVIDOR
 
@@ -489,6 +489,12 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     snippet_chars caps snippet length (0 = default); lower it when you only need
     titles and paths, since in agent mode every snippet is spent from your context.
     """
+    # Abaixo de 1 vira 1, como em vault_list_notes e vault_find_notes. Ate 29/12/2026 limit=0 e limit=-1
+    # respondiam "No results" com notas que casavam, e com since/until o corte `[:limit]` devolvia todas
+    # menos a ultima (limit=-1) ou nenhuma (limit=0).
+    limit = max(1, int(limit))
+    # Negativo e o padrao, como em vault_find_similar: cortava o trecho ate ficar vazio.
+    snippet_chars = max(0, int(snippet_chars))
     scope = (scope or _default_scope()).strip().lower()
     if scope not in ESCOPOS_DE_BUSCA:
         return json.dumps(erros.entrada_invalida(
@@ -939,7 +945,7 @@ async def heartbeat(force: bool = False) -> str:
             status, llama_state = "degraded", "offline"
     stats, health, processes = await asyncio.to_thread(
         lambda: (_vault.get_stats(), saude_sem_espera.resumo(_vault, force=force),
-                 _tracker.summary()))
+                 _resumo_dos_processos(cfg)))
     # Um indice sendo reconstruido responde, mas responde pouco: sem isto a
     # busca parece so pior, e nada diz que vai melhorar sozinha.
     pedido = recuperacao.reconstrucao_pendente()
@@ -2307,12 +2313,18 @@ async def ask_vault(question: str, limit: int = 5, scope: str = "notes", folder:
     return json.dumps(saida, ensure_ascii=False)
 
 
+def _resumo_dos_processos(cfg) -> dict:
+    """O resumo do registro com o corte do brief do SessionStart; so as contagens com o registro desligado."""
+    return _tracker.summary(max_dias=getattr(cfg, "brief_processos_max_dias", 0),
+                            listar=bool(getattr(cfg, "processos_enabled", True)))
+
+
 @mcp.prompt(name="brief", description="What needs attention in the vault, active processes and recent decisions")
 def prompt_brief() -> str:
     from . import prompts_vault
     from .config import CONFIG_DIR
 
-    return prompts_vault.brief(CONFIG_DIR, _vault.cfg.vault, _tracker.summary() if _tracker else None)
+    return prompts_vault.brief(CONFIG_DIR, _vault.cfg.vault, _resumo_dos_processos(_vault.cfg) if _tracker else None)
 
 
 @mcp.prompt(name="ask", description="Answer a question from the vault, only with verified quotes")
@@ -2564,6 +2576,7 @@ def dream_apply(old: str, new: str) -> str:
     reg = sonho_vault.achados(_vault.cfg)
     if reg is None:
         return json.dumps(erros.desligado("dreaming is disabled (sonho_enabled=false)"))
+    from .notes import gravar_nota
     achado = next((f for f in reg.todos() if f["old"] == old and f["new"] == new), None)
     if achado is None:
         return json.dumps(erros.nao_encontrado(f"No open finding for {old} updated by {new}. dream_findings lists them."))
@@ -2585,7 +2598,7 @@ def dream_apply(old: str, new: str) -> str:
     with historico_vault.sob_historico(_vault.cfg, f"dream_apply {old}"):
         try:
             novo_texto = texto.rstrip("\n") + "\n" + bloco
-            arq.write_text(novo_texto, encoding="utf-8")
+            gravar_nota(arq, novo_texto)
             _vault.index_note(novo_texto, {"title": arq.stem, "path": old, "folder": arq.parent.name})
         except Exception as e:  # noqa: BLE001
             return json.dumps(erros.falha(f"dream_apply could not write {old}: {e}"))
@@ -3381,7 +3394,8 @@ async def tool_policy(tool: str = "") -> str:
     from .governanca.middleware import ler_politicas, nome_do_cliente
     politicas = ler_politicas(_arq)
     cliente = nome_do_cliente()
-    nomes = [tool] if tool else sorted(t.name for t in await mcp.list_tools())
+    # As escondidas entram: a bloqueada para todo cliente saiu do tools/list, e e a primeira que se procura aqui.
+    nomes = [tool] if tool else sorted({t.name for t in await mcp.list_tools()} | set(_OCULTAS))
     linhas = []
     for nome in nomes:
         acao, origem = politica_efetiva(politicas, cliente, nome)
@@ -3545,7 +3559,7 @@ def run_server(cfg: Config):
 
     versao_em_execucao.fixar()
     # Antes de qualquer transporte subir: o initialize de cada cliente le este texto.
-    mcp.instructions = instrucoes_para(cfg.engine_mode)
+    mcp.instructions = instrucoes_para(cfg.engine_mode, getattr(cfg, "tool_policies", None))
     _engine  = DelegationEngine(cfg)
     _vault   = VaultManager(cfg)
     _tracker = ProcessTracker(cfg.processes_path)

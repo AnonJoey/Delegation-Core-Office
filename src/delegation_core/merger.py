@@ -20,6 +20,8 @@ Texto em comum (servidor, 10/12/2026):
 import logging
 import re
 
+from .notes import gravar_nota
+
 logger = logging.getLogger("merger")
 
 _MAX_INCOMING = 32 * 1024    # characters of extracted text
@@ -93,11 +95,13 @@ def try_merge(
     folder: str,
     filename: str,
     today: str,
+    cobertura: list | None = None,
 ) -> tuple[bool, str]:
     """Attempt to merge note_content into an existing near-duplicate.
 
     Returns (merged: bool, target_path: str).
     target_path is the vault-relative path merged into, or "" when not merged.
+    What was redacted from the incoming text is appended to `cobertura` when given.
 
     Merge is skipped when:
       - the root folder is in _NEVER_MERGE_FOLDERS
@@ -128,6 +132,15 @@ def try_merge(
         if comum < _MIN_TEXTO_EM_COMUM:
             logger.debug("Skipping merge into %s: %.0f%% of the text in common", hit["path"], 100 * comum)
             continue
+        # O texto que chega do `_inbox` passa pela cobertura de segredo antes de entrar na nota, como o
+        # texto anexado por `vault_update_note`. So o que chega: a nota que ja existe fica como esta.
+        # `proteger` devolve o texto intacto com `redigir_segredos` desligado.
+        from .segredos import proteger
+        note_content, cobertos = proteger(cfg, note_content)
+        if cobertos:
+            logger.info("Merge of %s into %s: secrets redacted %s", filename, hit["path"], cobertos)
+            if cobertura is not None:
+                cobertura.append(cobertos)
         merged = (
             existing_text
             # Hifen: este marcador vai para o CORPO da nota no vault, e a
@@ -135,7 +148,7 @@ def try_merge(
             + f"\n\n---\n*Merged from `{filename}` - {today}*\n\n"
             + note_content
         )
-        existing_path.write_text(merged, encoding="utf-8")
+        gravar_nota(existing_path, merged)
         vault_manager.index_note(
             merged,
             {"title": hit["title"], "path": hit["path"], "folder": hit.get("folder", folder)},

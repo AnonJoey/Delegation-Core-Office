@@ -32,7 +32,7 @@ class _Vault:
 
 
 class _Tracker:
-    def summary(self):
+    def summary(self, **_):
         return {}
 
 
@@ -64,7 +64,7 @@ def test_init_com_erro_nao_e_starting(tmp_path, monkeypatch):
 def test_heartbeat_devolve_o_acento_sem_escape(tmp_path, monkeypatch):
     """Nome de processo em portugues vinha como `execu\\u00e7\\u00e3o` (heartbeat do gss, 12/12/2026)."""
     class _TrackerComAcento:
-        def summary(self):
+        def summary(self, **_):
             return {"active": [{"name": "Plano de execução"}]}
 
     monkeypatch.setattr(server, "_engine", _Engine(tmp_path))

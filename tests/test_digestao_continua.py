@@ -31,6 +31,34 @@ def test_continua_so_fora_do_expediente():
     assert not cron.casa(datetime(2026, 12, 28, 19, 26))   # so no minuto 27
 
 
+def test_maquina_que_dormiu_a_noite_nao_roda_a_continua_ao_acordar_no_expediente(tmp_path):
+    """Conferir so as horas do cron nao bastava: a regra do atraso rodava a rodada perdida as 09:00.
+
+    Com a lista padrao e a agenda de verdade: daemon no ar ate as 23:40, a maquina dorme e acorda as
+    09:00 do dia seguinte. As rotinas noturnas rodam uma vez ao acordar (e o que mantem o indice em
+    dia num notebook); a digestao continua espera as 19:27.
+    """
+    from datetime import datetime, timedelta
+
+    from delegation_core import vigia as V
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    v = V.Vigia(SimpleNamespace(vault=vault, agenda_tarefas=None), vault=None, tracker=None,
+                config_dir=tmp_path / "cfg")
+    rodou = []
+    acoes = {t["acao"] for t in TAREFAS_PADRAO}
+    v.acoes = lambda: {a: (lambda args, a=a: rodou.append(a) or {"ok": True}) for a in acoes}
+    v.ciclo(agora=datetime(2026, 12, 28, 23, 40))
+    nomes = v.ciclo(agora=datetime(2026, 12, 29, 9, 0, 10))
+    assert "digestao-continua" not in nomes
+    assert {"reindex-noturno", "digestao-noturna", "alertas"} <= set(nomes)
+    t = datetime(2026, 12, 29, 9, 0, 40)
+    while t < datetime(2026, 12, 29, 19, 27):
+        assert "digestao-continua" not in v.ciclo(agora=t), t
+        t += timedelta(minutes=7)
+    assert "digestao-continua" in v.ciclo(agora=datetime(2026, 12, 29, 19, 27, 5))
+
+
 def test_noturna_nao_mudou():
     t = _tarefa("digestao-noturna")
     assert t["cron"] == "37 2 * * *"

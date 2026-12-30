@@ -159,3 +159,41 @@ def test_find_process_ambiguous_prefix_raises_with_candidates():
 
 def test_find_process_no_match_returns_none():
     assert _find_process([{"id": "proc_aaaa11"}], "proc_zzzz") is None
+
+
+def _com_datas(tracker, datas):
+    import json
+    for i, _ in enumerate(datas):
+        tracker.create(f"P{i}")
+    itens = json.loads(tracker.store_path.read_text(encoding="utf-8"))
+    for p, d in zip(itens, datas, strict=True):
+        p["updated"] = d
+    tracker.store_path.write_text(json.dumps(itens), encoding="utf-8")
+
+
+def test_summary_mostra_os_mais_recentes_e_conta_os_parados(tracker):
+    """Saiam os cinco primeiros do arquivo, que sao os mais antigos, sem o corte do brief (29/12/2026)."""
+    from datetime import datetime, timedelta
+    agora = datetime.now()
+    _com_datas(tracker, [(agora - timedelta(days=d)).isoformat() for d in (90, 80, 70, 60, 50, 3, 1, 2)])
+    s = tracker.summary()
+    assert [p["name"] for p in s["active"]] == ["P6", "P7", "P5", "P4", "P3"] and "stale_count" not in s
+    s = tracker.summary(max_dias=30)
+    assert [p["name"] for p in s["active"]] == ["P6", "P7", "P5"]
+    assert (s["active_count"], s["stale_count"]) == (8, 5)
+
+
+def test_summary_com_o_registro_desligado_so_conta(tracker):
+    tracker.create("aberto")
+    assert tracker.summary(listar=False) == {"active_count": 1, "paused_count": 0, "active": []}
+
+
+def test_o_servidor_aplica_o_corte_e_a_chave_do_registro(tracker, monkeypatch):
+    from datetime import datetime, timedelta
+
+    from delegation_core import server
+    from delegation_core.config import Config
+    _com_datas(tracker, [(datetime.now() - timedelta(days=d)).isoformat() for d in (90, 1)])
+    monkeypatch.setattr(server, "_tracker", tracker)
+    assert [p["name"] for p in server._resumo_dos_processos(Config())["active"]] == ["P1"]
+    assert server._resumo_dos_processos(Config(processos_enabled=False))["active"] == []

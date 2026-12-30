@@ -89,6 +89,31 @@ def test_case_variant_folder_is_an_error_with_the_invisible_note_count(cfg, past
     assert "3 note(s) invisible" in result["detail"]
 
 
+def test_outra_caixa_no_disco_que_e_a_propria_pasta_configurada_nao_e_sombra(cfg):
+    """`Reference/` no disco com `reference` no config, em disco sem distincao de caixa.
+
+    E o padrao do APFS e do NTFS: os dois nomes sao um diretorio so, o reindex entra por
+    `vault / "reference"` e le as notas. O doctor dava erro, contava as notas como invisiveis e
+    mandava remover a pasta, que ali e a configurada. Onde a caixa e significativa (Linux), o
+    mesmo estado, dois nomes para um diretorio, e montado com link simbolico.
+    """
+    import os
+
+    c = Config(vault_path=cfg.vault_path, vault_folders=["reference", "sessions", "decisions"])
+    (c.vault / "Reference" / "n.md").write_text("x", encoding="utf-8")
+    if _caixa_e_significativa(c.vault):
+        try:
+            for nome in ("Reference", "Sessions", "Decisions"):
+                os.symlink(nome, c.vault / nome.lower(), target_is_directory=True)
+        except OSError:
+            pytest.skip("sem distincao de caixa nem link simbolico: nao ha como montar o caso")
+    assert (c.vault / "reference" / "n.md").is_file()
+
+    result = doctor.check_vault_folders(c)
+
+    assert result["status"] == "ok", result
+
+
 def test_internal_underscore_folders_are_not_treated_as_shadows(cfg):
     for name in ("_inbox", "_processed", "_failed"):
         (cfg.vault / name).mkdir()

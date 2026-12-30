@@ -359,6 +359,23 @@ def test_daemon_que_nao_responde_apos_subir_e_reportado(cenario, monkeypatch):
     monkeypatch.setattr(installer, "service", _NaoAtende)
     r = installer.update()
     assert r["status"] == "started_but_not_answering"
+    assert "did not answer" in r["detail"]
+
+
+def test_daemon_mudo_depois_de_registro_que_falhou_traz_os_dois_detalhes(cenario, monkeypatch):
+    class _NadaFunciona(installer.service):
+        @staticmethod
+        def install():
+            return {"status": "failed", "detail": "Access is denied."}
+
+        @staticmethod
+        def is_up(wait_seconds=0.0):
+            return wait_seconds == 0.0
+
+    monkeypatch.setattr(installer, "service", _NadaFunciona)
+    r = installer.update()
+    assert r["status"] == "started_but_not_answering"
+    assert "did not answer" in r["detail"] and "Access is denied." in r["detail"]
     assert "60s" in r["detail"]
 
 
@@ -664,3 +681,86 @@ def test_head_destacado_de_verdade_e_recusado(cenario, monkeypatch, tmp_path):
     r = installer.update()
     assert r["status"] == "refused_no_upstream" and "detached HEAD at" in r["detail"]
     assert cenario["diario"] == []
+
+
+# ── o passo register_service diz o que o gerenciador de servicos respondeu ───
+#
+# Ate 29/12/2026 o passo saia `ok: True` com qualquer resposta do
+# `service.install()`: com `written_but_not_started` (o systemctl ou o launchctl
+# recusou) ou `failed` (nem a tarefa agendada nem a pasta Startup do Windows), o
+# update imprimia OK no passo e "Updated." no fim, com o daemon sem registro
+# para subir no login.
+
+def _fim_do_update_com(monkeypatch, tmp_path, resposta):
+    import delegation_core.clients as clients
+    monkeypatch.setattr(installer, "refresh_shipped_files", lambda r: {})
+    monkeypatch.setattr(installer, "is_editable", lambda: True)
+    monkeypatch.setattr(clients, "register_session_hooks", lambda: {"status": "ok"})
+    monkeypatch.setattr(clients, "register_codex_session_hook", lambda: {"status": "ok"})
+    monkeypatch.setattr(installer.service, "install", lambda: resposta)
+    return {p["step"]: p for p in installer.finish_update(tmp_path)}["register_service"]
+
+
+@pytest.mark.parametrize("resposta,esperado", [
+    ({"status": "installed"}, True),
+    # sistema sem integracao: nao ha o que registrar, e o resultado ja diz para rodar o daemon a mao
+    ({"status": "unsupported", "detail": "No service integration for FreeBSD."}, True),
+    ({"status": "written_but_not_started", "detail": "Failed to enable unit"}, False),
+    ({"status": "failed", "detail": "Access is denied.; Startup folder fallback failed: x"}, False),
+    ({"status": "resposta_que_ainda_nao_existe"}, False),
+    ({}, False),
+], ids=lambda v: v.get("status", "sem_status") if isinstance(v, dict) else None)
+def test_o_passo_do_servico_segue_a_resposta_do_gerenciador(monkeypatch, tmp_path, resposta, esperado):
+    passo = _fim_do_update_com(monkeypatch, tmp_path, resposta)
+    assert passo["ok"] is esperado
+    # a resposta inteira continua no passo: e dela que sai o detalhe mostrado
+    assert {k: passo[k] for k in resposta} == resposta
+
+
+@pytest.mark.parametrize("resposta", [
+    {"status": "written_but_not_started", "detail": "Failed to enable unit: nao deu"},
+    {"status": "failed", "detail": "Access is denied."},
+], ids=lambda v: v["status"])
+def test_update_nao_se_declara_ok_com_o_servico_sem_registro(cenario, monkeypatch, resposta):
+    class _NaoRegistra(installer.service):
+        @staticmethod
+        def install():
+            cenario["diario"].append("register"); return resposta
+
+    monkeypatch.setattr(installer, "service", _NaoRegistra)
+    r = installer.update()
+
+    assert r["status"] == "service_not_registered", r
+    assert resposta["status"] in r["detail"] and resposta["detail"] in r["detail"]
+    passo = {p["step"]: p for p in r["steps"]}["register_service"]
+    assert passo["ok"] is False
+    # o codigo novo ja esta instalado: o daemon que estava no ar volta mesmo assim
+    assert "start" in cenario["diario"] and cenario["estado"]["no_ar"] is True
+
+
+def test_update_com_o_servico_registrado_continua_ok(cenario):
+    r = installer.update()
+    assert r["status"] == "ok", r
+    assert {p["step"]: p for p in r["steps"]}["register_service"]["ok"] is True
+
+
+def test_o_resumo_do_update_mostra_o_passo_que_falhou_e_nao_diz_updated(cenario, monkeypatch, capsys):
+    """O que o usuario le: a marca do passo e a linha final vem do resultado do `update`."""
+    import argparse
+
+    from delegation_core import cli
+
+    class _NaoRegistra(installer.service):
+        @staticmethod
+        def install():
+            return {"status": "written_but_not_started", "detail": "Failed to enable unit: nao deu"}
+
+    monkeypatch.setattr(installer, "service", _NaoRegistra)
+    monkeypatch.setenv("COLUMNS", "200")  # a linha do detalhe nao quebra no meio
+    codigo = cli.cmd_update(argparse.Namespace(check=False, no_restart=False, channel="branch", rollback=False))
+
+    saida = capsys.readouterr().out
+    assert codigo == 1
+    assert "FALHOU register_service" in " ".join(saida.split())
+    assert "Updated." not in saida
+    assert "service_not_registered" in saida and "Failed to enable unit: nao deu" in " ".join(saida.split())

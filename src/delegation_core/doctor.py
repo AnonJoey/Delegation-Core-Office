@@ -58,7 +58,7 @@ def check_hooks(settings_path: Path | None = None) -> dict:
     path = settings_path or CLAUDE_SETTINGS
     fix = "delegation-core update  (registers the session hooks)"
     try:
-        dados = _json.loads(path.read_text(encoding="utf-8") or "{}") if path.exists() else {}
+        dados = _json.loads(path.read_text(encoding="utf-8-sig") or "{}") if path.exists() else {}
     except (OSError, ValueError) as e:
         return {"check": "hooks", "status": "warn",
                 "detail": f"{path} unreadable ({type(e).__name__}): hooks not checked"}
@@ -91,6 +91,14 @@ def check_hooks(settings_path: Path | None = None) -> dict:
             "detail": "SessionStart and SessionEnd run delegation-core-hook"}
 
 
+def _mesma_pasta(a: Path, b: Path) -> bool:
+    """Os dois nomes levam ao mesmo diretorio (outra caixa em disco sem distincao, ou link)."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def check_vault_folders(cfg) -> dict:
     """Configured folders must exist, and no case-variant sibling may shadow one."""
     # Vazio, `Path("")` e a pasta atual, que existe: a conferencia rodava nela. Um config.json
@@ -118,6 +126,13 @@ def check_vault_folders(cfg) -> dict:
             continue
         canonical = lowered.get(child.name.lower())
         if canonical and child.name != canonical:
+            # Disco sem distincao de caixa (o padrao do APFS e do NTFS): `Reference/` no disco e a
+            # propria `reference/` do config. O reindex e a listagem entram por `vault / "reference"`
+            # e leem as notas; nao ha sombra. Medido em 29/12/2026 num diretorio casefold: o doctor
+            # dizia "1 note(s) invisible to search" de uma nota que a listagem devolvia, e mandava
+            # remover "the stray directory", que ali e a pasta configurada.
+            if _mesma_pasta(child, vault / canonical):
+                continue
             n = len(list(child.rglob("*.md")))
             shadows.append(f"{child.name}/ shadows {canonical}/ ({n} note(s) invisible to search)")
 
@@ -150,7 +165,7 @@ def check_config_keys(config_file: Path | None = None) -> dict:
     if not caminho.exists():
         return {"check": "config_keys", "status": "ok", "detail": "sem config.json (valores padrao)"}
     try:
-        dados = json.loads(caminho.read_text(encoding="utf-8"))
+        dados = json.loads(caminho.read_text(encoding="utf-8-sig"))
         if not isinstance(dados, dict):
             raise ValueError("a raiz nao e um objeto")
     except (OSError, ValueError) as e:

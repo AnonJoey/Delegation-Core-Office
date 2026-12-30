@@ -128,18 +128,18 @@ def test_rename_refuses_a_path_outside_the_vault(vault):
 
 def test_rename_rolls_back_when_a_write_fails(vault, monkeypatch):
     """A half-renamed vault must not be a reachable state."""
-    from pathlib import Path
-
-    real_write = Path.write_text
+    # rename_note writes through notes.gravar_nota (temporary file and replace) since 29/12/2026; the
+    # failure used to be injected on Path.write_text, which rename_note no longer calls.
+    real_write = notewriter.gravar_nota
     calls = {"n": 0}
 
-    def flaky(self, data, **kw):
+    def flaky(dest, texto):
         calls["n"] += 1
         if calls["n"] == 2:                 # first referrer
             raise OSError("disk full")
-        return real_write(self, data, **kw)
+        return real_write(dest, texto)
 
-    monkeypatch.setattr(Path, "write_text", flaky)
+    monkeypatch.setattr(notewriter, "gravar_nota", flaky)
     result = notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
 
     assert "error" in result

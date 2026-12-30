@@ -5,7 +5,10 @@
 
 With `agenda_enabled` on, the daemon runs these tasks by cron (local time). `agenda_tarefas`
 in `config.json` replaces the list; each entry may set `"ligada": false` to keep a task
-defined but off. `schedule_list` shows next run, last result and consecutive failures;
+defined but off. A task that was due while the daemon was down or the machine asleep runs
+once when it is back, at whatever time that is; an entry with `"so_na_janela": true` makes
+up for a late run only while the current hour is still one its cron names, and otherwise
+waits for its next slot. `schedule_list` shows next run, last result and consecutive failures;
 `schedule_run` runs one now. While the vault folder does not exist (renamed, moved or not
 mounted), only `alertas` runs: the others are skipped, not counted as runs or failures, and
 run on the first cycle after the folder is back.
@@ -19,6 +22,6 @@ run on the first cycle after the folder is back.
 | `sonho-noturno` | `23 3 * * *` | `sonho` | `{"dias": 1}` | Runs the dream pass over notes from the last `dias` days and writes a summary note in the vault (needs `sonho_enabled` and the local model). |
 | `boletim-diario` | `13 7 * * *` | `boletim` | `{"horas": 24}` | Writes a bulletin note in Sessions covering the last `horas` hours: notes changed, open alerts and alert events, failing tasks, stalled processes, dream findings, and questions asked more than once that search never answered well. Writes nothing when there is nothing to report. |
 | `digestao-noturna` | `37 2 * * *` | `digestao` | `{"maximo": 5}` | Summarizes up to `maximo` raw transcripts that have no curated session note (needs `digestao_enabled` and the local model). |
-| `digestao-continua` | `27 0-7,19-23 * * *` | `digestao` | `{"maximo": 6, "prazo_s": 900, "em_segundo_plano": true}` | Every hour outside working hours (19:00 to 07:59, local time), summarizes up to `maximo` more pending transcripts and stops after `prazo_s` seconds, so the backlog drains without an external script. The deadline is checked between the pieces of one transcript too: the pieces already answered are kept, and the next run continues from there. Returns at once when nothing is pending (needs `digestao_enabled` and the local model). |
+| `digestao-continua` | `27 0-7,19-23 * * *` | `digestao` | `{"maximo": 6, "prazo_s": 900, "em_segundo_plano": true}` | Every hour outside working hours (19:00 to 07:59, local time), summarizes up to `maximo` more pending transcripts and stops after `prazo_s` seconds, so the backlog drains without an external script. The deadline is checked between the pieces of one transcript too: the pieces already answered are kept, and the next run continues from there. Returns at once when nothing is pending (needs `digestao_enabled` and the local model). Set with `so_na_janela`: a run missed while the machine was off or asleep is not made up for at 09:00, it waits for the next slot. |
 | `fatos-noturno` | `47 4 * * *` | `fatos` | `{"maximo": 40}` | Extracts facts from up to `maximo` notes still waiting for extraction (needs `fatos_enabled` and the local model). |
 | `baixar-notas-da-nuvem` | `*/30 * * * *` | `baixar_nuvem` | `{"maximo": 200}` | On macOS, asks the cloud provider (files on demand) to download up to `maximo` notes that exist on disk only as empty placeholders, so search and reindex can read them again. Does nothing on other systems. |

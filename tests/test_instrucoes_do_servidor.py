@@ -26,8 +26,8 @@ def test_toda_ferramenta_citada_nas_instrucoes_existe():
 
 
 # ── modo agent (28/12/2026) ─────────────────────────────────────────────────
-# Uma instalacao em `agent` recebia a instrucao de chamar o `ask_vault`, que roda o modelo local
-# em qualquer modo, antes de responder sobre qualquer pessoa ou empresa.
+# Uma instalacao em `agent` recebia a instrucao de chamar o `ask_vault`, que ali devolve erro,
+# antes de responder sobre qualquer pessoa ou empresa.
 
 def test_trecho_do_ask_vault_existe_no_texto():
     """Se o texto mudar e o trecho sumir, a troca do modo agent deixaria de acontecer sem aviso."""
@@ -72,3 +72,11 @@ def test_run_server_troca_as_instrucoes_pelo_modo(monkeypatch, tmp_path):
         assert "ask_vault" not in server.mcp.instructions
     finally:
         server.mcp.instructions = antes
+
+
+def test_ask_vault_bloqueado_para_todos_sai_das_instrucoes_em_qualquer_modo():
+    bloqueio = {"*": {"ask_vault": "block"}}
+    for modo in ("local", "hybrid"):
+        assert "ask_vault" not in server.instrucoes_para(modo, bloqueio)
+        # um cliente liberado mantem a ferramenta na lista, e o texto e um so para todos
+        assert "ask_vault" in server.instrucoes_para(modo, {**bloqueio, "painel": {"ask_vault": "allow"}})

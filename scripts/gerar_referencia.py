@@ -246,7 +246,10 @@ def pagina_agenda() -> str:
     linhas = [CABECALHO, "# Scheduled tasks\n\n",
               "With `agenda_enabled` on, the daemon runs these tasks by cron (local time). `agenda_tarefas`\n"
               "in `config.json` replaces the list; each entry may set `\"ligada\": false` to keep a task\n"
-              "defined but off. `schedule_list` shows next run, last result and consecutive failures;\n"
+              "defined but off. A task that was due while the daemon was down or the machine asleep runs\n"
+              "once when it is back, at whatever time that is; an entry with `\"so_na_janela\": true` makes\n"
+              "up for a late run only while the current hour is still one its cron names, and otherwise\n"
+              "waits for its next slot. `schedule_list` shows next run, last result and consecutive failures;\n"
               "`schedule_run` runs one now. While the vault folder does not exist (renamed, moved or not\n"
               "mounted), only `alertas` runs: the others are skipped, not counted as runs or failures, and\n"
               "run on the first cycle after the folder is back.\n\n",

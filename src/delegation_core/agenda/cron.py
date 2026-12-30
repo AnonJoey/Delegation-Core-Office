@@ -105,6 +105,10 @@ class Cron:
             return dia_ok or sem_ok
         return dia_ok and sem_ok
 
+    def hora_casa(self, t: datetime) -> bool:
+        """`casa` sem olhar o minuto: a hora, o dia e o mes de `t` estao entre os do cron."""
+        return any(self.casa(t.replace(minute=m)) for m in self.minutos)
+
     def proxima(self, depois: datetime) -> datetime:
         """O primeiro minuto estritamente depois de `depois` que casa.
 

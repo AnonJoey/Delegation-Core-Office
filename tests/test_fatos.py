@@ -118,6 +118,67 @@ def perguntar_porta(system, prompt):
     return json.dumps({"facts": [f("daemon", "port", m.group(1))]})
 
 
+def _extraido(tmp_path):
+    v = _vault(tmp_path)
+    r = fatos_vault.extrair_pendentes(v, perguntar=perguntar_porta)
+    assert r["extracted_notes"] == 2 and "forgetting_held" not in r
+    return v, fatos_vault.armazem(v.cfg)
+
+
+def test_pastas_de_fatos_ausentes_nao_esquecem_nada(tmp_path):
+    """A pasta do vault foi renomeada e ficou uma pasta vazia no caminho configurado.
+
+    A rodada via zero notas vivas e esquecia os fatos de todas; em modo agent eles nao voltavam.
+    """
+    v, arm = _extraido(tmp_path)
+    raiz = v.cfg.vault
+    guardado = tmp_path / "v-renomeado"
+    raiz.rename(guardado)
+    raiz.mkdir()
+    r = fatos_vault.extrair_pendentes(v, perguntar=lambda s, p: pytest.fail("nada a extrair"))
+    assert r["forgotten_notes"] == 0 and "fact folders" in r["forgetting_held"]
+    assert arm.estatisticas()["notes"] == 2
+    raiz.rmdir()
+    guardado.rename(raiz)
+    r = fatos_vault.extrair_pendentes(v, perguntar=lambda s, p: pytest.fail("ja extraidas"))
+    assert (r["extracted_notes"], r["forgotten_notes"]) == (0, 0) and "forgetting_held" not in r
+    fatos_vault._ARMAZEM.clear()
+
+
+def test_reindex_segurando_sumico_segura_os_fatos_e_o_aceite_solta_os_dois(tmp_path, monkeypatch):
+    from delegation_core import sumico
+
+    v, arm = _extraido(tmp_path)
+    retido = {"notas_sumidas": 300}
+    monkeypatch.setattr(sumico, "ler", lambda: retido)
+    (v.cfg.vault / "Fixes" / "2026-09-26-porta.md").unlink()
+    r = fatos_vault.extrair_pendentes(v, perguntar=perguntar_porta)
+    assert r["forgotten_notes"] == 0 and "accept-mass-removal" in r["forgetting_held"]
+    assert arm.estatisticas()["notes"] == 2
+    monkeypatch.setattr(sumico, "ler", lambda: None)      # o que `reindex --accept-mass-removal` faz
+    r = fatos_vault.extrair_pendentes(v, perguntar=perguntar_porta)
+    assert r["forgotten_notes"] == 1 and "forgetting_held" not in r
+    fatos_vault._ARMAZEM.clear()
+
+
+def test_nota_que_nao_abriu_nesta_rodada_nao_perde_os_fatos(tmp_path, monkeypatch):
+    """Erro de leitura (copia de nuvem ainda nao baixada) nao e nota apagada."""
+    from pathlib import Path
+
+    v, arm = _extraido(tmp_path)
+    de_verdade = Path.read_text
+
+    def ler(self, *a, **k):
+        if self.name == "2026-09-26-porta.md":
+            raise OSError(5, "Input/output error")
+        return de_verdade(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", ler)
+    r = fatos_vault.extrair_pendentes(v, perguntar=lambda s, p: pytest.fail("nada mudou"))
+    assert r["forgotten_notes"] == 0 and arm.estatisticas()["notes"] == 2
+    fatos_vault._ARMAZEM.clear()
+
+
 def test_extrair_pendentes_so_notas_vivas_e_so_uma_vez(tmp_path):
     v = _vault(tmp_path)
     r = fatos_vault.extrair_pendentes(v, perguntar=perguntar_porta)

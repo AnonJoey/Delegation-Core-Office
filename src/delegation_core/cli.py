@@ -307,11 +307,15 @@ def _reordenador_no_update() -> dict:
     return {"step": "reordenador", "ok": not resultado.startswith("falhou"), "result": resultado}
 
 
-def _chaves_novas_no_update() -> dict:
-    """Chave `*_enabled` que esta versao liga por padrao e o config nao escreve (chaves_novas.py)."""
+def _chaves_novas_no_update(gravar: bool = False) -> dict:
+    """Chave `*_enabled` que esta versao liga por padrao e o config nao escreve (chaves_novas.py).
+
+    `gravar`: o pai disse que mostra o aviso (installer.PAI_MOSTRA_O_AVISO). Sem isso a lista
+    e devolvida e o registro fica como estava, para o aviso sair no update seguinte.
+    """
     try:
         from . import chaves_novas
-        return chaves_novas.conferir()
+        return chaves_novas.conferir(gravar=gravar)
     except Exception as e:  # noqa: BLE001
         return {"step": "new_default_on", "ok": False, "detail": f"{type(e).__name__}: {e}"}
 
@@ -327,7 +331,8 @@ def cmd_update_finish(args):
     passos = installer.finish_update(Path(args.root))
     passos.append(_resgate_no_update())
     passos.append(_reordenador_no_update())
-    passos.append(_chaves_novas_no_update())
+    import os
+    passos.append(_chaves_novas_no_update(gravar=os.environ.get(installer.PAI_MOSTRA_O_AVISO) == "1"))
     print(installer.FINISH_MARKER + json.dumps(passos, default=str))
     return 0
 
@@ -525,10 +530,9 @@ def cmd_service(args):
 
     for key, value in result.items():
         console.print(f"[bold]{key}[/bold]: {value}")
-    # main() descarta o valor de retorno dos comandos, entao um `return 1` aqui
-    # nunca virava codigo de saida. As instrucoes da migracao do indice encadeiam
-    # estes comandos: sair com 0 depois de falhar faria o passo seguinte rodar
-    # com o daemon ainda no ar.
+    # As instrucoes da migracao do indice encadeiam estes comandos: sair com 0
+    # depois de falhar faria o passo seguinte rodar com o daemon ainda no ar.
+    # O sys.exit e de quando o main() descartava o retorno dos comandos.
     if result.get("status") in ("unsupported", "failed"):
         sys.exit(1)
     return 0
@@ -1272,13 +1276,14 @@ def _inject_related_links(vault, note_path, rel_path: str, folder: str, stem: st
     """Best-effort forward wikilinks + backlinks after a direct CLI write, mirroring
     server.py's _post_write_links(): BGE search only, no llama.cpp call needed."""
     from .linker import inject_backlinks, wikilinks
+    from .notes import gravar_nota
     try:
         content = note_path.read_text(encoding="utf-8")
         hits = [h for h in vault.search(content[:600], limit=6) if h.get("path") != rel_path][:5]
         links = wikilinks(hits, vault.cfg.merge_threshold, vault.cfg.vault)
         if links:
             updated = content.rstrip() + f"\n\n## Related\n{links}\n"
-            note_path.write_text(updated, encoding="utf-8")
+            gravar_nota(note_path, updated)
             vault.index_note(updated, {"title": stem, "path": rel_path, "folder": folder})
             inject_backlinks(vault, stem, [h["path"] for h in hits
                                            if h.get("similarity", 0) >= vault.cfg.merge_threshold])
@@ -2673,6 +2678,9 @@ def main():
     elif args.command in extras:
         return extras[args.command](args) or 0
     elif args.command in dispatch:
-        dispatch[args.command](args)
+        # O retorno inteiro do comando e o codigo de saida do processo. bool e subclasse
+        # de int e nao e codigo (True viraria 1); dict e texto tambem nao.
+        retorno = dispatch[args.command](args)
+        return retorno if type(retorno) is int else 0
     else:
         parser.print_help()

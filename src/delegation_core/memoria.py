@@ -24,9 +24,11 @@ import json
 import shutil
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from .arquivos_json import ler_json, substituir
+from .arquivos_json import gravar_por_temporario, ler_json
+from .locking import arquivo_travado
 
 
 def hash_texto(dados: bytes | str) -> str:
@@ -128,20 +130,29 @@ def corrigir(vault, nota: str, trecho_antigo: str, trecho_novo: str, motivo: str
 # ── propostas ────────────────────────────────────────────────────────────────
 
 class Propostas:
-    """`proposals.json` em CONFIG_DIR. Atomico, uma trava por processo."""
+    """`proposals.json` em CONFIG_DIR. Troca atomica, e o ciclo de ler, modificar e gravar roda
+    sob trava de thread e de processo: quem propoe e o daemon, quem rejeita e aplica e a CLI.
+
+    A trava era so um `threading.Lock` por instancia, e cada `propostas()` cria uma: entre os
+    dois processos, quem gravava por ultimo escrevia a lista lida antes da decisao do outro
+    (rejeicao perdida, proposta de volta a `pending`, medido em 25/12/2026).
+    """
 
     def __init__(self, caminho: Path):
         self.caminho = Path(caminho)
         self._trava = threading.Lock()
+
+    @contextmanager
+    def _travado(self):
+        with self._trava, arquivo_travado(self.caminho):
+            yield
 
     def _ler(self) -> list[dict]:
         return ler_json(self.caminho, list)
 
     def _gravar(self, itens: list[dict]) -> None:
         self.caminho.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.caminho.with_suffix(".tmp")
-        tmp.write_text(json.dumps(itens, indent=2, ensure_ascii=False), encoding="utf-8")
-        substituir(tmp, self.caminho)
+        gravar_por_temporario(self.caminho, json.dumps(itens, indent=2, ensure_ascii=False))
 
     def propor(self, vault, nota: str, texto_novo: str, trecho_antigo: str = "",
                motivo: str = "", autor: str = "") -> dict:
@@ -162,7 +173,7 @@ class Propostas:
             "by": autor, "base_hash": hash_texto(atual), "status": "pending",
             "created": datetime.now().isoformat(timespec="seconds"), "decided": None,
         }
-        with self._trava:
+        with self._travado():
             itens = self._ler()
             itens.append(item)
             self._gravar(itens)
@@ -179,7 +190,7 @@ class Propostas:
         return achados[0] if len(achados) == 1 else None
 
     def rejeitar(self, pid: str) -> dict | None:
-        with self._trava:
+        with self._travado():
             itens = self._ler()
             i = self._achar(itens, pid)
             if i and i["status"] == "pending":
@@ -193,7 +204,7 @@ class Propostas:
         arquivo e NAO toca o indice, que e do daemon: quem chama reindexa."""
         from .notes import resolve_in_vault
         gravar = gravar or _gravar_arquivo(cfg)
-        with self._trava:
+        with self._travado():
             itens = self._ler()
             i = self._achar(itens, pid)
             if i is None:
@@ -234,9 +245,9 @@ def _gravar_arquivo(cfg):
         if p is None:
             return {"error": f"Path outside the vault: {rel}"}
         texto, _ = _proteger(cfg, texto)
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(texto, encoding="utf-8")
-        substituir(tmp, p)
+        # Temporario oculto (ponto na frente) e que nao termina em `.md`: fica dentro do vault,
+        # e `<nota>.md.tmp` aparecia para o editor de notas e para o sync.
+        gravar_por_temporario(p, texto, prefixo=".")
         return {"status": "ok"}
     return gravar
 
