@@ -117,7 +117,9 @@ class Aprovacoes:
         with self._trava:
             pedidos = self._ler()
             self._vencer(pedidos)
-            achados = [p for p in pedidos if p["id"] == pedido_id or p["id"].startswith(pedido_id)]
+            # Todo id comeca com "": sem a guarda, o id vazio aprovava o unico pedido da lista.
+            achados = [p for p in pedidos if p["id"] == pedido_id or p["id"].startswith(pedido_id)] \
+                if (pedido_id or "").strip() else []
             if len(achados) != 1:
                 return None
             p = achados[0]

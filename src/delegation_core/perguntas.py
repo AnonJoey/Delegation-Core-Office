@@ -79,7 +79,8 @@ def _notas(raiz: Path, caminhos) -> list[str]:
 
 
 def _achar(itens, qid):
-    achados = [i for i in itens if i["id"] == qid or i["id"].startswith(qid)]
+    # Todo id comeca com "": sem a guarda, o id vazio mudava a unica pergunta da lista.
+    achados = [i for i in itens if i["id"] == qid or i["id"].startswith(qid)] if (qid or "").strip() else []
     if len(achados) != 1:
         raise ErroDePergunta(f"question not found: {qid}")
     return achados[0]

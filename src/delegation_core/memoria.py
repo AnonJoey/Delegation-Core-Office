@@ -189,7 +189,8 @@ class Propostas:
         return sorted(itens, key=lambda i: i["created"], reverse=True)
 
     def _achar(self, itens, pid):
-        achados = [i for i in itens if i["id"] == pid or i["id"].startswith(pid)]
+        # Todo id comeca com "": sem a guarda, o id vazio decidia a unica proposta da lista.
+        achados = [i for i in itens if i["id"] == pid or i["id"].startswith(pid)] if (pid or "").strip() else []
         return achados[0] if len(achados) == 1 else None
 
     def rejeitar(self, pid: str) -> dict | None:

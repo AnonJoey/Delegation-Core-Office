@@ -75,6 +75,32 @@ def _find_process(processes: list, process_id: str) -> dict | None:
     return matches[0] if matches else None
 
 
+def _e_processo(p) -> bool:
+    if isinstance(p, dict):
+        return True
+    logger.error("processes store: an entry that is not an object was left out: %.200r", p)
+    return False
+
+
+def _completo(p: dict) -> dict:
+    """A entrada com os campos que o codigo le. Uma so editada a mao, sem `steps` por exemplo, derrubava
+    `heartbeat` e `process_list` de toda sessao com KeyError (medido em 29/12/2026)."""
+    for campo in ("id", "name", "description", "status", "created", "updated"):
+        if not isinstance(p.get(campo), str):
+            p[campo] = "" if p.get(campo) is None else str(p[campo])
+    for campo, texto in (("steps", "description"), ("notes", "text")):
+        itens = p.get(campo) if isinstance(p.get(campo), list) else []
+        p[campo] = [i if isinstance(i, dict) else {texto: str(i)} for i in itens]
+        for i in p[campo]:
+            i.setdefault(texto, "")
+    for i, s in enumerate(p["steps"]):
+        s.setdefault("index", i)
+        s["done"] = bool(s.get("done"))
+    for n in p["notes"]:
+        n["text"] = str(n["text"] or "")
+    return p
+
+
 def _achar_sem_levantar(processes: list, process_id: str) -> dict | None:
     """`_find_process` para referencia ja GRAVADA (um `blocked_by` antigo): ambigua conta como nao achada."""
     try:
@@ -100,7 +126,7 @@ def recibo(proc: dict, step_done: int = -1) -> dict:
     for campo in ("verification", "owner", "blocked_by"):
         if proc.get(campo):
             r[campo] = proc[campo]
-    if step_done >= len(passos):
+    if step_done >= len(passos) or step_done < -1:
         r["warning"] = f"step_done={step_done} ignored: the process has {len(passos)} steps (0 to {len(passos) - 1})"
     return r
 
@@ -112,7 +138,12 @@ class ProcessTracker:
         if not self.store_path.exists():
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
             try:
-                self._write([])
+                # Dentro da trava e olhando de novo: dois processos que subiam juntos com o arquivo ausente
+                # gravavam `[]` por cima do que o outro tinha acabado de criar (medido em 29/12/2026: 15 a
+                # 31 erros e ate 8 arquivos corrompidos em 100 rodadas de 8 processos).
+                with self._travado():
+                    if not self.store_path.exists():
+                        self._write([])
             except OSError:
                 # O arquivo vazio inicial e conveniencia: ausente ja e lista vazia.
                 # O daemon sobe; a falha esta no log e volta na primeira gravacao.
@@ -420,7 +451,7 @@ class ProcessTracker:
                 "file was not deleted; move it aside if the content matters.",
                 self.store_path, type(dados).__name__)
             return []
-        return dados
+        return [_completo(p) for p in dados if _e_processo(p)]
 
     def _write(self, processes: list):
         """Grava a lista inteira, ou levanta: quem chamou nao pode responder sucesso sem o disco.
