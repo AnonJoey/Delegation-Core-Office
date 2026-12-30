@@ -177,7 +177,7 @@ def create_note(vault, folder: str, title: str, content: str,
         # criar_nota toma o nome na propria criacao: com unique_note_path e write_text, duas criacoes do
         # mesmo titulo no mesmo dia recebiam o mesmo caminho e uma sumia (ver notes.criar_nota).
         dest = criar_nota(dest, full)
-    except OSError as e:
+    except (OSError, UnicodeError) as e:  # UnicodeError: texto com substituto solto, que UTF-8 nao grava
         return {"error": f"Write failed: {e}"}
 
     rel = dest.relative_to(cfg.vault).as_posix()
@@ -227,7 +227,7 @@ def save_note(vault, rel_path: str, content: str) -> dict:
     try:
         # Troca atomica: com write_text, a falha no meio deixava a nota cortada (ver notes.gravar_nota).
         gravar_nota(dest, content)
-    except OSError as e:
+    except (OSError, UnicodeError) as e:  # UnicodeError: texto com substituto solto, que UTF-8 nao grava
         return {"error": f"Write failed: {e}"}
 
     rel = dest.relative_to(cfg.vault).as_posix()
@@ -325,6 +325,21 @@ def _renomear_em_dois_passos(src: Path, dest: Path) -> None:
         raise
 
 
+def _com_titulo(texto: str, titulo: str) -> str:
+    """O texto com a linha `title:` do frontmatter trocada; sem frontmatter ou sem a linha, igual.
+
+    A troca e por funcao: num texto de substituicao, a contrabarra dobrada que o YAML pede chegava ao
+    arquivo como uma so, e um titulo com caminho do Windows deixava um frontmatter que nao abre
+    (29/12/2026). E so dentro do bloco: uma linha `title:` no corpo e texto do autor.
+    """
+    bloco = re.match(r"---[ \t]*\n.*?^---[ \t]*$", texto, flags=re.MULTILINE | re.DOTALL)
+    if bloco is None:
+        return texto
+    novo = re.sub(r"^title:.*$", lambda _: f"title: {yaml_quote_scalar(titulo)}", bloco.group(0),
+                  count=1, flags=re.MULTILINE)
+    return novo + texto[bloco.end():]
+
+
 def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> dict:
     """Rename a note and repoint every wikilink that referenced it.
 
@@ -338,12 +353,15 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     written are restored, so a half-renamed vault is not a reachable state.
     """
     cfg = vault.cfg
-    src = resolve_in_vault(cfg.vault, rel_path)
+    # A grafia do disco: num disco que nao distingue caixa, `decisions/plano.md` abre a nota, e era essa
+    # grafia que ia para o indice, com as linhas da grafia certa sobrando la.
+    from .nome_de_nota import grafia_do_disco
+    src = resolve_in_vault(cfg.vault, grafia_do_disco(cfg.vault, rel_path) or rel_path)
     if src is None:
         return {"error": f"Path outside the vault: {rel_path}"}
     if not src.is_file() or src.suffix != ".md":
         return {"error": f"Not a note: {rel_path}"}
-    new_title = (new_title or "").strip()
+    new_title = re.sub(r"[\x00-\x1f\x7f]+", " ", new_title or "").strip()
     if not new_title:
         return {"error": "new_title is required"}
 
@@ -381,8 +399,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     # truncated form the filename happens to hold.
     own_new = own
     if retitle:
-        own_new = re.sub(r'^title:.*$', f"title: {yaml_quote_scalar(new_title)}",
-                         own, count=1, flags=re.MULTILINE)
+        own_new = _com_titulo(own, new_title)
     staged.append((src, own, own_new))
 
     referrers = []
@@ -418,7 +435,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
             _renomear_em_dois_passos(src, dest)
         else:
             src.rename(dest)
-    except OSError as e:
+    except (OSError, UnicodeError) as e:
         for path, before in written:
             try:
                 gravar_nota(path, before)
@@ -446,7 +463,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
                         {"title": new_title, "path": new_rel, "folder": folder},
                         reaproveitar_de=src_rel):
         carimbar.append(new_rel)
-    vault.delete_notes([rel_path])
+    vault.delete_notes([src_rel])
     for path, _, after in staged[1:]:
         rel = path.relative_to(cfg.vault).as_posix()
         if vault.index_note(after, {"title": path.stem, "path": rel,
@@ -462,6 +479,6 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     except Exception:
         pass
 
-    return {"status": "ok", "path": new_rel, "previous_path": rel_path,
+    return {"status": "ok", "path": new_rel, "previous_path": src_rel,
             "links_rewritten": len(referrers), "referrers": referrers,
             "skipped_unreadable": skipped_unreadable}

@@ -1445,30 +1445,20 @@ def vault_update_note(note_name: str, append_content: str, expected_hash: str = 
     expected_hash (from vault_note_hash) makes the append fail with the current
     hash if someone else changed the note since you read it.
     """
+    conferir = None
     if expected_hash:
         from . import memoria
-        alvo, erro = memoria.resolver_unica(_vault, note_name)
-        if erro:
-            return json.dumps(erro)
-        conflito = memoria.conferir_hash(alvo, expected_hash)
-        if conflito:
-            return json.dumps(conflito)
-        # Grava no arquivo resolvido, e nao pelo nome: update_note escolhe a
-        # primeira nota cujo nome CONTEM o texto, que pode ser outra.
-        rel = alvo.relative_to(_vault.cfg.vault).as_posix()
-        stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-        novo = alvo.read_text(encoding="utf-8-sig") + f"\n\n---\n*Updated {stamp}*\n\n{append_content}"
-        r = _notewriter.save_note(_vault, rel, novo)
-        if "error" in r:
-            return json.dumps(r)
-        _post_write_links(alvo, rel, alvo.parent.name, alvo.stem)
-        return json.dumps({"status": "ok", "path": rel, "appended_chars": len(append_content),
-                           "hash": memoria.hash_texto(alvo.read_bytes())})
-    result = _vault.update_note(note_name, append_content)
+
+        def conferir(dados):
+            return memoria.conferir_bytes(dados, expected_hash)
+    result = _vault.update_note(note_name, append_content, conferir=conferir) if conferir else \
+        _vault.update_note(note_name, append_content)
     if "error" not in result:
         # Os links vao para a nota em que o texto entrou, pelo caminho que update_note devolveu.
         f = _vault.cfg.vault / result["path"]
         _post_write_links(f, result["path"], f.parent.name, f.stem)
+        if conferir:
+            result["hash"] = memoria.hash_texto(f.read_bytes())
     return json.dumps(result, ensure_ascii=False)
 
 

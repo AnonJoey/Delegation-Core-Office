@@ -28,6 +28,7 @@ v0.12 improvements:
     chunking change would never reach the index.
 """
 
+import io
 import logging
 import contextvars
 import threading
@@ -544,8 +545,16 @@ class VaultManager:
             esperado_texto = texto_indexavel(content)
             if not esperado_texto:
                 return False
-            guardado = self.collection.get(where={"path": rel}, include=["documents"])
+            guardado = self.collection.get(where={"path": rel}, include=["documents", "metadatas"])
             ids = guardado.get("ids") or []
+            # Linha com a pasta ou o titulo de uma escrita antiga: nao e igual, mesmo com o texto igual.
+            # Reindexar custa pouco, porque o vetor de texto igual e reaproveitado.
+            pasta, titulo = rel.split("/", 1)[0], self._parse_frontmatter(content).get("title")
+            for m in guardado.get("metadatas") or []:
+                if "/" in rel and (m or {}).get("folder") != pasta:
+                    return False
+                if titulo and (m or {}).get("title") != titulo:
+                    return False
             docs = guardado.get("documents") or []
             if len(ids) != len(docs):
                 return False
@@ -710,6 +719,14 @@ class VaultManager:
         # the sloppier callers did.
         if chunkable and content:
             fm = self._parse_frontmatter(content)
+            # A pasta e o titulo saem daqui, com a regra do reindex, e nao de quem chama: cada caminho de
+            # escrita mandava uma convencao (pasta de topo, nome do pai, caminho do pai; nome do arquivo ou
+            # titulo), e o filtro `folder` da busca e igualdade exata. Um vault_update_note numa nota de
+            # subpasta a tirava do filtro, e as vizinhas que ganhavam o link de volta tambem (29/12/2026).
+            if "/" in raw_path:
+                metadata = {**metadata, "folder": raw_path.split("/", 1)[0]}
+            if fm.get("title"):
+                metadata = {**metadata, "title": fm["title"]}
             if "client" not in metadata and "client" in fm:
                 declared = fm.get("client", "")
                 slug = client_slug(declared, aliases)
@@ -1401,13 +1418,15 @@ class VaultManager:
         vault_update_note, and vault_find_similar all silently miss any note
         nested one level down (e.g. research/Client/...).
         """
+        from .nome_de_nota import forma
         matches: list[Path] = []
+        procurado = forma(note_name)
         for folder in self.cfg.vault_folders:
             folder_path = self.cfg.vault / folder
             if not folder_path.exists():
                 continue
             for f in folder_path.rglob("*.md"):
-                if note_name.lower() in f.name[:-3].lower():
+                if procurado in forma(f.name[:-3]):
                     matches.append(f)
         if len(matches) > 1:
             logger.warning(
@@ -1438,8 +1457,11 @@ class VaultManager:
         hits = self.search(sem_frontmatter(source_content)[:1000], limit=limit + 1, snippet_chars=snippet_chars)
         return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold][:limit]
 
-    def update_note(self, note_name: str, append_content: str) -> dict:
+    def update_note(self, note_name: str, append_content: str, conferir=None) -> dict:
         """Append content to an existing note and re-index it.
+
+        `conferir`, quando passado, recebe os bytes lidos e devolve um erro ou None: a conferencia do
+        `expected_hash` e a escrita usam a mesma leitura.
 
         O nome segue `nome_de_nota.resolver_unica`: parte que varias notas tem e recusada
         com os candidatos, em vez de cair na primeira delas.
@@ -1450,7 +1472,11 @@ class VaultManager:
             return erro
         folder = f.parent.name
         try:
-            existing = f.read_text(encoding="utf-8-sig")
+            dados = f.read_bytes()
+            conflito = conferir(dados) if conferir else None
+            if conflito:
+                return conflito
+            existing = io.TextIOWrapper(io.BytesIO(dados), encoding="utf-8-sig").read()  # como o read_text
             stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
             append_content = append_content.replace("\x00", " ")  # o .md nao leva NUL, como o indice
             # O texto anexado passa pela mesma cobertura de segredo que write_note e save_note: este

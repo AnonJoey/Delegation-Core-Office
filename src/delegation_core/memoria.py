@@ -52,9 +52,12 @@ def info_hash(vault, nota: str) -> dict:
 
 def conferir_hash(p: Path, esperado: str) -> dict | None:
     """None se bate (ou se nao foi pedido). Senao, o erro de conflito com o hash atual."""
-    if not esperado:
-        return None
-    atual = hash_texto(p.read_bytes())
+    return conferir_bytes(p.read_bytes(), esperado) if esperado else None
+
+
+def conferir_bytes(dados: bytes, esperado: str) -> dict | None:
+    """`conferir_hash` sobre bytes ja lidos: quem grava confere a mesma leitura que vai usar."""
+    atual = hash_texto(dados)
     if atual == esperado:
         return None
     from . import erros

@@ -14,6 +14,7 @@ import pytest
 
 import delegation_core.server as server
 from delegation_core import historico_vault, memoria
+from delegation_core.vault import VaultManager
 
 
 class VaultFalso:
@@ -32,6 +33,10 @@ class VaultFalso:
     def delete_notes(self, rels):
         self.apagadas.extend(rels)
         return len(rels)
+
+    # A escrita de verdade: o vault_update_note com hash passa por ela desde 30/12/2026.
+    update_note = VaultManager.update_note
+    _parse_frontmatter = VaultManager._parse_frontmatter
 
     def find_notes_by_stem(self, nome):
         saida = []
