@@ -96,6 +96,16 @@ def save_registry(reg: dict) -> None:
     _atomic_write(REGISTRY, json.dumps(reg, indent=2, ensure_ascii=False))
 
 
+def texto_json(dados) -> str:
+    """O JSON com o acento legivel. Meio emoji (`\\ud83d` sozinho) e JSON valido e nao cabe em UTF-8: ai sai com escape."""
+    texto = json.dumps(dados, indent=2, ensure_ascii=False)
+    try:
+        texto.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(dados, indent=2)
+    return texto
+
+
 def _atomic_write(path: Path, text: str) -> None:
     """Write via a sibling temp file then rename. A partial write to ~/.claude.json
     would leave the client unable to start, so this is not optional.
@@ -131,7 +141,7 @@ def write_client_config(cfg: dict) -> None:
     backup = CLIENT_CONFIG.with_suffix(".json.dc-backup")
     if CLIENT_CONFIG.exists() and not backup.exists():
         shutil.copy2(CLIENT_CONFIG, backup)
-    _atomic_write(CLIENT_CONFIG, json.dumps(cfg, indent=2, ensure_ascii=False))
+    _atomic_write(CLIENT_CONFIG, texto_json(cfg))
 
 
 def _mounted(cfg: dict) -> dict:

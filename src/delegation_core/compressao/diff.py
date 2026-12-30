@@ -30,12 +30,13 @@ _HUNK = re.compile(r"^(?:@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@"
                    r"|@@@ -\d+(?:,\d+)? -\d+(?:,\d+)? \+\d+(?:,\d+)? @@@"
                    r"|@@@@ -\d+(?:,\d+)? -\d+(?:,\d+)? -\d+(?:,\d+)? \+\d+(?:,\d+)? @@@@)(.*)$")
 _NOVA_FAIXA = re.compile(r"\+(\d+)")
+_TAMANHOS = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 _CAB = [re.compile(r"^diff --git a/(.+) b/(.+)$"), re.compile(r"^diff --combined (.+)$"),
         re.compile(r"^diff --cc (.+)$"),
         # O git poe entre aspas o nome com acento: sem estas duas, o arquivo entrava no anterior.
         re.compile(r'^diff --git (?:"a/.+"|a/.+) "b/(.+)"\r?$'), re.compile(r'^diff --git "a/.+" b/(.+)$')]
 # Comeca outro commit (`git log -p`, `format-patch`, `log --oneline -p`), ou um submodulo.
-_COMMIT = re.compile(r"^(?:(?:commit |From )?[0-9a-f]{7,64}(?:\s|$)|Submodule )")
+_COMMIT = re.compile(r"^(?:(?:commit (?:[<>^=-] ?)?|From )?[0-9a-f]{7,64}(?:\s|$)|Submodule )")
 _VELHO = re.compile(r'^--- ("?a/(.+)|/dev/null)$')
 _NOVO = re.compile(r'^\+\+\+ ("?b/(.+)|/dev/null)$')
 _BINARIO = re.compile(r"^Binary files .+ differ$")
@@ -78,6 +79,12 @@ class _Hunk:
     context_lines: int = 0
     score: float = 0.0
 
+    def completo(self) -> bool:
+        """Ja tem as linhas que o cabecalho anuncia, nos dois lados."""
+        m = _TAMANHOS.match(self.header)
+        return bool(m) and (self.deletions + self.context_lines >= int(m.group(1) or 1)
+                            and self.additions + self.context_lines >= int(m.group(2) or 1))
+
 
 @dataclass
 class _Arquivo:
@@ -118,6 +125,16 @@ def _bigramas_cjk(texto: str) -> list[str]:
 def parse_diff(linhas: list[str]):
     arquivos, atual, hunk, antes = [], None, None, []
     for linha in linhas:
+        if hunk is not None and atual is not None and linha.startswith("-- ") and hunk.completo():
+            # Depois do ultimo hunk, `-- ` e a assinatura do `format-patch`, e nao uma linha removida.
+            atual.hunks.append(hunk)
+            arquivos.append(atual)
+            atual, hunk = None, None
+        elif hunk is not None and _VELHO.match(linha) and hunk.completo():
+            # Outro arquivo, sem `diff --git`: sai inteiro, como o texto entre arquivos.
+            atual.hunks.append(hunk)
+            arquivos.append(atual)
+            atual, hunk = None, None
         if any(r.match(linha) for r in _CAB):
             if hunk is not None and atual is not None:
                 atual.hunks.append(hunk)

@@ -242,7 +242,8 @@ def save_note(vault, rel_path: str, content: str, cobrir: bool = True) -> dict:
     # Deliberately no post_write_links here: appending a "## Related" block to
     # text the user just typed would edit their note behind them on every save.
     from .codificacao import hash_texto
-    gravado = content.encode("utf-8")
+    # Do disco: no Windows a gravacao troca a quebra de linha, e o hash do texto recebido nao seria o do arquivo.
+    gravado = dest.read_bytes()
     r = {"status": "ok", "path": rel, "bytes": len(gravado), "hash": hash_texto(gravado)}
     if cobertos:
         r["secrets_redacted"] = cobertos

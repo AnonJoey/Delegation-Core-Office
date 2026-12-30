@@ -258,7 +258,7 @@ const selectNote = async (p) => { keepDraft(); currentNotePath = p; noteChangedS
   nos["note-content"].textContent = disco[p]; currentNoteHash = "h:" + disco[p]; };
 const apiPost = (u, b) => new Promise((ok) => { pedido = b; responde = () => { disco[b.path] = b.content; ok({ hash: "h:" + b.content }); }; });
 document.getElementById("note-content");
-""" + "\n".join(map(pega, ("enterEditMode", "keepDraft", "exitEditMode", "cancelEdit", "saveCurrentNote"))) + f"""
+""" + "\n".join(map(pega, ("enterEditMode", "keepDraft", "exitEditMode", "cancelEdit", "saveCurrentNote", "sendCurrentNote"))) + f"""
 const ed = document.getElementById("note-editor"), volta = {str(volta).lower()};
 await selectNote("A"); enterEditMode(); ed.value = "v1";
 let p = saveCurrentNote();

@@ -55,7 +55,8 @@ from pathlib import Path
 
 from .config import Config
 from .arquivos_json import ArquivoIlegivel
-from .windows import SELF, _atomic_write, read_client_config, write_client_config
+from . import windows
+from .windows import SELF, _atomic_write, read_client_config, texto_json, write_client_config
 
 logger = logging.getLogger("clients")
 
@@ -167,19 +168,23 @@ def gravar_entrada(cliente: str, path: Path, nome: str, entrada: dict, raiz: str
         return {**r, "status": "error", "detail": f"{raiz} is not an object, not touching it"}
     antes = servidores.get(nome)
     servidores[nome] = entrada
-    if antes != entrada:
-        _gravar_settings(path, dados)
-    if "headers" in entrada:
+    # Antes de gravar: a copia e a troca levam o modo do arquivo, e o token nao fica legivel nem por um instante.
+    if any(isinstance(s, dict) and "headers" in s for s in servidores.values()):
         _so_o_dono(path)
+    if antes != entrada and (erro := _gravar_settings(path, dados)):
+        return {**r, "status": "error", "detail": erro}
     return {**r, "status": "already-configured" if antes == entrada else "updated" if antes else "installed",
             "replaced": antes}
 
 
 def _so_o_dono(path: Path) -> None:
-    try:
-        path.chmod(path.stat().st_mode & 0o700)
-    except OSError as e:
-        logger.warning("could not restrict %s to its owner: %s", path, e)
+    """O arquivo com token e a copia dele: a `.dc-backup` de um arquivo 0644 ficava 0644, com o token (30/12/2026)."""
+    for p in (path, path.with_suffix(".json.dc-backup")):
+        try:
+            if p.exists():
+                p.chmod(p.stat().st_mode & 0o700)
+        except OSError as e:
+            logger.warning("could not restrict %s to its owner: %s", p, e)
 
 
 def install_antigravity(cfg: Config) -> dict:
@@ -208,10 +213,15 @@ def _na_config_do_claude_code(nome: str, entrada: dict) -> dict:
         return {**r, "status": "error", "detail": str(e)}
     servers = client_cfg.get("mcpServers") or {}
     previous = servers.get(nome)
+    if "headers" in entrada:
+        _so_o_dono(windows.CLIENT_CONFIG)
     if previous == entrada:
         return {**r, "status": "already-configured"}
     client_cfg["mcpServers"] = {**servers, nome: entrada}
-    write_client_config(client_cfg)
+    try:
+        write_client_config(client_cfg)
+    except OSError as e:
+        return {**r, "status": "error", "detail": f"cannot be written ({e})"}
     return {**r, "replaced": previous, "status": "updated"}
 
 
@@ -343,13 +353,18 @@ def _ler_settings(path: Path) -> tuple[dict | None, str | None]:
     return dados, None
 
 
-def _gravar_settings(path: Path, dados: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and path.stat().st_size:
-        backup = path.with_suffix(".json.dc-backup")
-        if not backup.exists():
-            shutil.copy2(path, backup)
-    _atomic_write(path, json.dumps(dados, indent=2, ensure_ascii=False) + "\n")
+def _gravar_settings(path: Path, dados: dict) -> str:
+    """O motivo de nao ter gravado, ou "": um atalho para pasta que nao existe, uma pasta sem escrita."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size:
+            backup = path.with_suffix(".json.dc-backup")
+            if not backup.exists():
+                shutil.copy2(path, backup)
+        _atomic_write(path, texto_json(dados) + "\n")
+    except OSError as e:
+        return f"cannot be written ({e})"
+    return ""
 
 
 def _evento_que_nao_e_lista(hooks: dict, eventos) -> str:
@@ -410,7 +425,8 @@ def register_session_hooks(settings_path: Path | None = None,
         hooks[evento] = grupos
 
     if json.dumps(dados, sort_keys=True) != antes:
-        _gravar_settings(path, dados)
+        if erro := _gravar_settings(path, dados):
+            return {"client": "claude-code-hooks", "path": str(path), "status": "error", "detail": erro}
         status = "updated" if substituidos else "installed"
     else:
         status = "already-configured"
@@ -450,7 +466,8 @@ def unregister_session_hooks(settings_path: Path | None = None) -> dict:
             del hooks[evento]
     if not removidos:
         return {"client": "claude-code-hooks", "path": str(path), "status": "absent"}
-    _gravar_settings(path, dados)
+    if erro := _gravar_settings(path, dados):
+        return {"client": "claude-code-hooks", "path": str(path), "status": "error", "detail": erro}
     return {"client": "claude-code-hooks", "path": str(path), "status": "removed",
             "removed": removidos}
 
@@ -535,7 +552,8 @@ def register_codex_session_hook(hooks_path: Path | None = None) -> dict:
         groups.append({"hooks": [{"type": "command", "command": command, "timeout": timeout}]})
         hooks[event] = groups
     if json.dumps(data, sort_keys=True) != before:
-        _gravar_settings(path, data)
+        if error := _gravar_settings(path, data):
+            return {"client": "codex-hooks", "path": str(path), "status": "error", "detail": error}
         status = "updated" if replaced else "installed"
     else:
         status = "already-configured"
@@ -564,5 +582,6 @@ def unregister_codex_session_hook(hooks_path: Path | None = None) -> dict:
             hooks.pop(event, None)
     if not removed:
         return {"client": "codex-hooks", "path": str(path), "status": "absent"}
-    _gravar_settings(path, data)
+    if error := _gravar_settings(path, data):
+        return {"client": "codex-hooks", "path": str(path), "status": "error", "detail": error}
     return {"client": "codex-hooks", "path": str(path), "status": "removed", "removed": removed}

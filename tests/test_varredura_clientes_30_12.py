@@ -132,3 +132,55 @@ def test_janelas_com_o_arquivo_do_cliente_ilegivel(tmp_path, monkeypatch, bruto)
               lambda: windows.save_workspace("w"), lambda: windows.apply_workspace("w")):
         assert "nothing was written" in json.dumps(f())
     assert windows.CLIENT_CONFIG.read_bytes() == bruto and not windows.REGISTRY.exists()
+
+
+@so_posix
+def test_a_copia_e_o_claude_json_com_token_so_o_dono_le(tmp_path):
+    """O arquivo de uma versao anterior: 0644 com o token, e a copia sai dele."""
+    alvo = clients.ANTIGRAVITY_CONFIG
+    alvo.parent.mkdir()
+    antiga = clients.antigravity_entry(N(server_url="http://127.0.0.1:1/mcp", server_token="tok-1"))
+    alvo.write_text(json.dumps({"mcpServers": {"delegation-core": antiga}}))
+    alvo.chmod(0o644)
+    assert clients.install_antigravity(CFG)["status"] == "updated"
+    copia = alvo.with_suffix(".json.dc-backup")
+    assert "tok-1" in copia.read_text()
+    assert [p.stat().st_mode & 0o077 for p in (alvo, copia)] == [0, 0]
+    windows.CLIENT_CONFIG.write_text(json.dumps({"mcpServers": {"delegation-core": clients.claude_code_entry(CFG)}}))
+    windows.CLIENT_CONFIG.chmod(0o644)
+    assert clients.install_claude_code(CFG)["status"] == "already-configured"
+    assert windows.CLIENT_CONFIG.stat().st_mode & 0o077 == 0
+
+
+def test_meio_emoji_no_arquivo_do_cliente(tmp_path):
+    bruto = r'{"a": "\ud83d x"}'
+    for instalar, onde in ((clients.install_antigravity, clients.ANTIGRAVITY_CONFIG),
+                           (clients.install_claude_code, windows.CLIENT_CONFIG)):
+        onde.parent.mkdir(exist_ok=True)
+        onde.write_text(bruto)
+        assert instalar(CFG)["status"] in ("installed", "updated")
+        lido = json.loads(onde.read_text())
+        assert lido["a"] == json.loads(bruto)["a"] and lido["mcpServers"]
+
+
+@so_posix
+def test_atalho_que_nao_da_para_seguir_vira_erro(tmp_path):
+    clients.ANTIGRAVITY_CONFIG.parent.mkdir()
+    s = tmp_path / "settings.json"
+    for p in (clients.ANTIGRAVITY_CONFIG, windows.CLIENT_CONFIG, s):
+        p.symlink_to(tmp_path / "nao-existe" / p.name)
+    for r in (clients.install_antigravity(CFG), clients.install_claude_code(CFG), clients.register_session_hooks(s),
+              clients.register_codex_session_hook(s)):
+        assert r["status"] == "error" and "cannot be written" in r["detail"]
+
+
+def test_o_bloco_do_codex_sai_com_o_cabecalho(tmp_path, monkeypatch, capsys):
+    """Colado sem `[mcp_servers.delegation-core]`, o bloco caia dentro da tabela anterior."""
+    from delegation_core import cli
+    clients.CODEX_CONFIG.write_text('mcp_servers = {o = {command = "x"}}\n')
+    antes = clients.CODEX_CONFIG.read_text()
+    monkeypatch.setattr("delegation_core.config.Config.load", classmethod(lambda cls, *a, **k: N(
+        server_url=CFG.server_url, server_token="tok-1", ensure_server_token=lambda: "tok-1")))
+    cli.cmd_clients(N(show=False, claude_code=False, claude_desktop=False, codex=True, antigravity=False))
+    saida = capsys.readouterr().out
+    assert "[mcp_servers.delegation-core]" in saida and clients.CODEX_CONFIG.read_text() == antes

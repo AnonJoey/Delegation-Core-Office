@@ -45,3 +45,9 @@ def test_grupo_que_nao_existe_vira_vazio_como_no_rust():
     motor.arquivo_do_usuario().write_text(
         '[filters.g]\nmatch_command = "^meu"\nreplace = [{ pattern = "(a)b", replacement = "$1$nome${9}x" }]\n')
     assert motor.aplicar(motor.achar("meu"), "ab") == "ax"
+
+
+def test_regex_que_estoura_o_numero_vira_filtro_errado():
+    from delegation_core.filtros_saida import motor
+    with pytest.raises(motor.ErroDeFiltro, match="invalid regex"):
+        motor.compilar("x", {"match_command": "^x", "strip_lines_matching": ["a{99999999999}"]})

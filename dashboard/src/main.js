@@ -1330,7 +1330,17 @@ async function cancelEdit() {
 }
 
 async function saveCurrentNote() {
-  if (!currentNotePath) return;
+  const button = document.getElementById("btn-save-note");
+  if (!currentNotePath || button.disabled) return;
+  button.disabled = true; // a second Save before the answer would carry the old hash and be refused as a conflict
+  try {
+    await sendCurrentNote();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function sendCurrentNote() {
   const content = document.getElementById("note-editor").value;
   const path = currentNotePath; // another note can be opened before the answer comes
   editorStatus("Saving…");
@@ -1349,6 +1359,7 @@ async function saveCurrentNote() {
       // Typed while the save was on its way: it stays in the editor, over the version that was just saved.
       editorOpenedWith = content;
       currentNoteHash = res.hash || currentNoteHash;
+      document.getElementById("note-content").textContent = content; // Edit opens from here
       noteChangedSinceOpened = true; // Cancel loads the note again: the panes still show the text from before the save
       editorStatus("Saved. What you typed after pressing Save is not saved yet.");
       return;

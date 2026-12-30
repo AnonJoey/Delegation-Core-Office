@@ -135,7 +135,7 @@ def ancorado(padrao: str) -> bool:
 def _re(p: str, onde: str) -> re.Pattern:
     try:
         return re.compile(p)
-    except re.error as e:
+    except (re.error, OverflowError, RecursionError) as e:
         raise ErroDeFiltro(f"{onde}: invalid regex {p!r}: {e}") from None
 
 

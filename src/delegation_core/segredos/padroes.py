@@ -72,7 +72,7 @@ class Padrao:
 # valor so de palavras (`ver-no-cofre`, `changeme`).
 # O que escapa: senha fraca sem simbolo (`Primavera2019`), senha sem digito, frase-senha so de
 # letras, e o valor depois de anotacao de tipo (`password: str = "..."`).
-_NOME_DE_SEGREDO = r"(?:password|passwd|senha|secret(?:[_-]?key)?|api[_-]?key)"
+_NOME_DE_SEGREDO = r"(?:password|passwd|senha|secret(?:[_-]?key)?|api[_-]?key|token)"
 _ATRIBUICAO = re.compile(
     r"(?i)" + _NOME_DE_SEGREDO
     + r"[\"'`*]{0,3}[ \t]*(?:=>|:=|[:=])\*{0,2}[ \t]*"
@@ -110,8 +110,16 @@ def _cara_de_credencial(m: re.Match) -> bool:
     return simbolo and any(c.isdigit() for c in v) and any(c.isalpha() for c in v)
 
 
+# Texto que so cita os dois marcadores nao e chave: tres palavras seguidas no meio dizem isso. Ate 30/12/2026 a nota que
+# explicava onde a chave comeca e onde termina perdia tudo entre as duas citacoes. A segunda metade e a chave cortada antes
+# do fim. O `hooks/session_export.py` tem copia desta expressao, porque roda sem o pacote.
+_PEM = (r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+       r"(?:(?:Comment: [^\n]*\n|(?!-----BEGIN |Comment: |[ \t][^\W\d_]+[ \t]+[^\W\d_]+[ \t]+[^\W\d_]+)[\s\S])*?"
+       r"-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+       r"|(?:\s|\\[nr])*[A-Za-z0-9+/=]{40,}(?:(?:\s|\\[nr])+[A-Za-z0-9+/=]{40,})*)")
+
 PADROES: tuple[Padrao, ...] = (
-    Padrao("chave_privada", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----")),
+    Padrao("chave_privada", re.compile(_PEM)),
     Padrao("anthropic", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
     Padrao("openai", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}")),
     Padrao("github", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}")),
@@ -136,9 +144,17 @@ PADROES: tuple[Padrao, ...] = (
     Padrao("stripe", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{20,}")),
     Padrao("slack", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
     Padrao("clickup", re.compile(r"\bpk_[0-9]+_[A-Z0-9]{20,}")),
+    Padrao("gitlab", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
+    Padrao("npm", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
+    Padrao("sendgrid", re.compile(r"\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}")),
+    Padrao("digitalocean", re.compile(r"\bdo[opr]_v1_[0-9a-f]{64}")),
+    Padrao("google_acesso", re.compile(r"\bya29\.[A-Za-z0-9_-]{30,}")),
+    Padrao("telegram", re.compile(r"(?<![0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])")),
+    Padrao("azure_sas", re.compile(r"[?&]sig=([A-Za-z0-9%+/]{40,}=?)"), grupo=1),
     Padrao("huggingface", re.compile(r"\bhf_[A-Za-z0-9]{30,}")),
     Padrao("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     Padrao("bearer", re.compile(r"(?i)\b(?:authorization:\s*)?bearer\s+([A-Za-z0-9._~+/=-]{20,})"), grupo=1),
+    Padrao("basic", re.compile(r"(?i)\bauthorization[\"']?[ \t]*[:=][ \t]*[\"']?basic[ \t]+([A-Za-z0-9+/]{8,}={0,2})"), grupo=1),
     Padrao("senha_em_url", re.compile(r"://[^/\s:@]+:([^/\s@]{6,})@"), grupo=1),
     # Por ultimo: o que um padrao de cima ja cobriu chega aqui como `[REDIGIDO...` e nao e contado de novo.
     Padrao("atribuicao", _ATRIBUICAO, grupo=2, valida=_cara_de_credencial),
@@ -146,7 +162,7 @@ PADROES: tuple[Padrao, ...] = (
 
 
 # `atribuicao` pode ser senha escrita por gente: nenhum caractere dela fica na marca.
-_SEM_SUFIXO = frozenset({"chave_privada", "senha_em_url", "atribuicao"})
+_SEM_SUFIXO = frozenset({"chave_privada", "senha_em_url", "atribuicao", "basic"})
 
 
 def _cobrir(tipo: str, segredo: str) -> str:

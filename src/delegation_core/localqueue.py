@@ -118,8 +118,11 @@ def _nome_da_copia() -> Path:
     """Onde guardar o arquivo estragado. Uma copia por conteudo: a segunda corrupcao nao apaga a primeira."""
     dados, base = STORE_PATH.read_bytes(), STORE_PATH.with_suffix(".json.corrupt")
     for p in base.parent.glob(base.name + "*"):
-        if p.read_bytes() == dados:
-            return p
+        try:
+            if p.read_bytes() == dados:
+                return p
+        except OSError:  # uma copia que nao se le nao pode impedir a copia nova
+            continue
     return base if not base.exists() else base.with_name(f"{base.name}-{datetime.now():%Y%m%d-%H%M%S-%f}")
 
 

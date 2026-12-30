@@ -181,3 +181,36 @@ def test_write_note_diz_ao_agente_o_que_cobriu(tmp_path, monkeypatch):
     assert r["secrets_redacted"] == {"aws": 1}
     r = json.loads(server.write_note(folder="Fixes", title="t2", content="nada secreto"))
     assert "secrets_redacted" not in r
+
+
+# ── varredura de 30/12/2026 ─────────────────────────────────────────────────
+
+_X = "Zx9Kq2Lm7Rt4Wv8Bn3Hs6Jd1Fg5Pc0Yu2Ea7Io4Tz8Mk"  # 45 caracteres, sorteado
+
+
+@pytest.mark.parametrize("tipo,texto", [
+    ("gitlab", "glpat-" + _X[:20]), ("npm", "npm_" + _X[:36]), ("telegram", "123456789:AA" + _X[:33]),
+    ("sendgrid", f"SG.{_X[:22]}.{_X[:43]}"), ("digitalocean", "dop_v1_" + "0f" * 32), ("google_acesso", "ya29." + _X),
+    ("azure_sas", f"https://x.blob.core.windows.net/c?sv=2022&sig={_X[:43]}%3D"), ("basic", f"Authorization: Basic {_X}=="),
+    ("atribuicao", f"MCP_TOKEN={_X}"), ("atribuicao", f'"access_token": "{_X}"'),
+    ("chave_privada", f"-----BEGIN PGP PRIVATE KEY BLOCK-----\nComment: feita com o meu programa\n\n{_X}\n-----END PGP PRIVATE KEY BLOCK-----"),
+    ("chave_privada", f"-----BEGIN RSA PRIVATE KEY-----\n{_X}\n{_X}"),
+    ("chave_privada", rf'"-----BEGIN PRIVATE KEY-----\n{_X}\n{_X}\n-----END PRIVATE KEY-----\n"'),
+])
+def test_formatos_que_passavam_em_claro(tipo, texto):
+    coberto, n = redigir(f"antes {texto} depois")
+    assert n == {tipo: 1} and _X[:20] not in coberto and coberto.endswith(" depois")
+
+
+def test_nota_que_cita_os_marcadores_de_chave_fica_inteira():
+    from delegation_core.hooks import session_export
+    nota = ("O arquivo comeca com `-----BEGIN PRIVATE KEY-----`.\n\nO texto do meio da nota nao e chave.\n\n"
+            "E termina com `-----END PRIVATE KEY-----`.")
+    assert redigir(nota) == (nota, {}) and session_export._redigir(nota) == (nota, 0)
+    comum = "max_tokens: 12000, input_tokens=48213377, tokenizer: BertTokenizerFast2, o token: do cliente mudou"
+    assert redigir(comum) == (comum, {})
+
+
+def test_padrao_da_chave_nao_custa_exponencial():
+    texto = "-----BEGIN PRIVATE KEY-----\n" + "Comment: abc\n" * 60
+    assert redigir(texto) == (texto, {})

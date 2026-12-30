@@ -534,3 +534,22 @@ def test_related_de_exemplo_em_bloco_de_codigo_nao_recebe_o_link():
     nota = "# a\n\n```md\n## Related\n- exemplo\n```\n\nfim\n"
     x = linker.add_related_links(nota, ["- [[b]]"])
     assert x.startswith(nota.rstrip()) and x.endswith("## Related\n- [[b]]\n")
+
+
+def test_digitar_durante_o_salvar_nao_traz_o_texto_antigo_de_volta(painel, tmp_path):  # noqa: F811
+    porta, arq = painel
+    novo = """  await selectNote(dados.rel, null); enterEditMode();
+  editor.value = "A"; const p = saveCurrentNote(); editor.value = "AB";
+  const q = saveCurrentNote(); await q; await p;
+  saida.aviso = document.getElementById("note-editor-status").textContent;
+  editor.value = "A"; keepDraft(); enterEditMode(); saida.reaberto = editor.value;
+  editor.value = "FIM"; await saveCurrentNote(); saida.disco = fs.readFileSync(dados.nota, "utf8");
+"""
+    ini, fim = _ROTEIRO_JS.index("  await selectNote(dados.rel, null);"), _ROTEIRO_JS.index("})().then(")
+    (tmp_path / "r.js").write_text(_ROTEIRO_JS[:ini] + novo + _ROTEIRO_JS[fim:])
+    (tmp_path / "d.json").write_text(json.dumps({"porta": porta, "token": TOKEN, "nota": str(arq), "rel": NOTA}))
+    r = subprocess.run([_node(), str(tmp_path / "r.js"), str(MAIN_JS), str(tmp_path / "d.json")],
+                       capture_output=True, text=True, timeout=PRAZO_S)
+    assert r.stdout.strip(), r.stderr
+    s = json.loads(r.stdout.strip().splitlines()[-1])
+    assert s["aviso"].startswith("Saved.") and s["reaberto"] == "A" and s["disco"] == "FIM"

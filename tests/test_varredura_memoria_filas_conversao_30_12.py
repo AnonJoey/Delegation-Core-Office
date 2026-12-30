@@ -916,3 +916,11 @@ def test_upsert_com_metadado_que_nao_se_grava_nao_grava_nada(v):
 def test_titulo_recuado_nao_entra_na_lista_de_links():
     t = linker.add_related_links("x\n\n## Related\n- [[a]]\n ## Outra\n texto\n", ["- [[b]]"])
     assert t.index("[[b]]") < t.index("## Outra")
+
+
+def test_copia_antiga_ilegivel_nao_impede_a_nova(fila):
+    q.STORE_PATH.with_suffix(".json.corrupt").mkdir(parents=True)
+    q.STORE_PATH.write_text('[{"perdida"', encoding="utf-8")
+    q._cache = None
+    assert q._read() == []
+    assert [p.read_text(encoding="utf-8") for p in q.STORE_PATH.parent.glob("*.corrupt-*")] == ['[{"perdida"']
