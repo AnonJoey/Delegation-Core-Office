@@ -156,7 +156,7 @@ def redigir(f: dict, hoje: str) -> tuple[str, str]:
     if f.get("tarefas_falhando"):
         ln += ["## Tarefas agendadas com falha", ""]
         for n, e in f["tarefas_falhando"].items():
-            ln.append(f"- {n}: {e[:160]}")
+            ln.append(f"- {n}: {str(e or '')[:160]}")
         ln.append("")
     if f.get("sonhos"):
         ln += ["## Sonho", ""]

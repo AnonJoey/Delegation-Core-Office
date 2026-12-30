@@ -17,6 +17,7 @@ import json
 import logging
 from pathlib import Path
 from .notes import ler_texto_de_fora
+from .paginas_sem_texto import aviso_de_paginas_sem_texto  # noqa: F401  (o splitter usa por aqui)
 from .procs import sem_janela
 
 logger = logging.getLogger("extractor")
@@ -335,18 +336,6 @@ def _html(path: Path) -> str:
     return texto
 
 
-def aviso_de_paginas_sem_texto(numeros: list[int]) -> str:
-    """A linha que diz quais paginas nao tem texto a ler, ou "" se todas tem."""
-    if not numeros:
-        return ""
-    faixas, inicio = [], numeros[0]
-    for n, seguinte in zip(numeros, [*numeros[1:], None]):
-        if seguinte != n + 1:
-            faixas.append(str(n) if n == inicio else f"{inicio}-{n}")
-            inicio = seguinte
-    return f"\n\n[Pages with no text to read (scanned or blank): {', '.join(faixas)}]"
-
-
 def _pdf(path: Path) -> str:
     import pypdf
     # O pypdf avisa a cada fonte CFF e a cada objeto malformado: 5.282 e 733 linhas em 27
@@ -383,7 +372,7 @@ def _docx(path: Path) -> str:
             if texto:
                 parts.append(texto)
             continue
-        for row in bloco.rows:
+        for row in bloco.rows:  # os controles ja sairam (`blocos_do_docx`)
             cells = [texto_do_docx(cell._tc) for cell in row.cells]
             if any(cells):
                 parts.append(" | ".join(cells))

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from delegation_core import restaurar_nota
 from delegation_core import (config, doctor_enriquecimento, graph_hook, graph_hook_rebuild, graphbridge,
                              historico_vault, linker, memoria, notes, notewriter, perguntas, registros, sonho_vault)
 from delegation_core.config import Config
@@ -29,7 +30,7 @@ so_posix = pytest.mark.skipif(os.name == "nt", reason="o gancho e um script de s
 class V:
     def __init__(self, raiz):
         self.cfg = SimpleNamespace(vault=raiz, vault_folders=["Fixes"], historico_enabled=True,
-                                   redigir_segredos=True, historico_dir="")
+                                   redigir_segredos=True, historico_dir="", external_link_dirs=[])
 
     def index_note(self, *a, **k):
         return True
@@ -41,6 +42,7 @@ class V:
         return [f for f in self.cfg.vault.rglob("*.md") if n.lower() in f.stem.lower()]
 
     update_note = VaultManager.update_note
+    resolvable_link_targets = VaultManager.resolvable_link_targets
     _parse_frontmatter = VaultManager._parse_frontmatter
 
 
@@ -185,6 +187,18 @@ def test_instalar_de_novo_troca_o_bloco_antigo(repo, tmp_path):
 
 
 @so_posix
+def test_gancho_de_pasta_com_nome_contido_no_outro_fica(tmp_path, repo):
+    a, b = tmp_path / "app2", tmp_path / "app"
+    for r in (a, b):
+        subprocess.run(["git", "init", "-q", str(r)], check=True)
+        subprocess.run(["git", "-C", str(r), "config", "core.hooksPath", str(tmp_path / "hooks")], check=True)
+    graph_hook.install(a)
+    assert "app2" in graph_hook.install(b)["error"]
+    a.rename(tmp_path / "saiu")  # a pasta do bloco nao existe mais: o novo entra no lugar
+    assert graph_hook.install(b)["status"] == "updated"
+
+
+@so_posix
 def test_pasta_de_ganchos_dividida_mantem_o_bloco_do_primeiro(repo, tmp_path):
     outro = tmp_path / "outro"
     subprocess.run(["git", "init", "-q", str(outro)], check=True)
@@ -192,7 +206,7 @@ def test_pasta_de_ganchos_dividida_mantem_o_bloco_do_primeiro(repo, tmp_path):
         subprocess.run(["git", "-C", str(r), "config", "core.hooksPath", str(tmp_path / "hooks")], check=True)
     graph_hook.install(repo)
     antes = (tmp_path / "hooks/post-commit").read_text()
-    assert "another folder" in graph_hook.install(outro)["error"]
+    assert "already rebuilds the graph of" in graph_hook.install(outro)["error"]
     assert (tmp_path / "hooks/post-commit").read_text() == antes
 
 
@@ -366,9 +380,9 @@ def test_restaurar_pelo_id_traz_a_versao_escolhida(v):
     boa = h.versoes("Fixes/n.md")[1]
     n.write_text("ruim\nmais\n")
     h.registrar("Fixes/n.md", n.read_bytes(), "varredura")  # a de hora em hora, entre a lista e o clique
-    r = historico_vault.restaurar(v, "Fixes/n.md", 0, boa["id"])
+    r = restaurar_nota.restaurar(v, "Fixes/n.md", 0, boa["id"])
     assert n.read_text() == "BOA\n" and r["restored"]["id"] == boa["id"]
-    assert "error" in historico_vault.restaurar(v, "Fixes/n.md", 0, 999_999)
+    assert "error" in restaurar_nota.restaurar(v, "Fixes/n.md", 0, 999_999)
 
 
 # ── editor do painel ────────────────────────────────────────────────────────
@@ -399,6 +413,50 @@ def test_texto_por_salvar_volta_ao_editor_da_nota(painel, tmp_path):  # noqa: F8
     assert s["conflito"] == "SEGUNDO" and s["disco"] == s["recarregado"] == "mudada por outro\n"
 
 
+def test_salvar_e_abrir_outra_nota_nao_mexe_no_rascunho_dela(painel, tmp_path):  # noqa: F811
+    porta, arq = painel
+    (arq.parent / "b.md").write_text("outra\n")
+    novo = """  await selectNote("Fixes/b.md", null); enterEditMode(); editor.value = "RASCUNHO DE B";
+  await selectNote(dados.rel, null); enterEditMode(); editor.value = "TEXTO DE A";
+  const p = saveCurrentNote(); await selectNote("Fixes/b.md", null); await p;
+  saida.disco = fs.readFileSync(dados.nota, "utf8"); saida.aberta = currentNotePath;
+  saida.pendentes = [...noteDrafts.entries()].map(([k, d]) => [k, d.text]);
+  await renameCurrentNote(); saida.aviso = document.getElementById("note-editor-status").textContent;
+  enterEditMode(); saida.b = editor.value;
+  editor.value = "outra" + String.fromCharCode(10); await selectNote(dados.rel, null); saida.resto = noteDrafts.size;
+"""
+    ini, fim = _ROTEIRO_JS.index("  await selectNote(dados.rel, null);"), _ROTEIRO_JS.index("})().then(")
+    (tmp_path / "r.js").write_text(_ROTEIRO_JS[:ini] + novo + _ROTEIRO_JS[fim:])
+    (tmp_path / "d.json").write_text(json.dumps({"porta": porta, "token": TOKEN, "nota": str(arq), "rel": NOTA}))
+    r = subprocess.run([_node(), str(tmp_path / "r.js"), str(MAIN_JS), str(tmp_path / "d.json")],
+                       capture_output=True, text=True, timeout=PRAZO_S)
+    assert r.stdout.strip(), r.stderr
+    s = json.loads(r.stdout.strip().splitlines()[-1])
+    assert s["disco"] == "TEXTO DE A" and s["aberta"] == "Fixes/b.md"
+    assert s["pendentes"] == [["Fixes/b.md", "RASCUNHO DE B"]] and s["b"] == "RASCUNHO DE B"
+    assert "Save or Cancel" in s["aviso"] and s["resto"] == 0
+
+
+def test_relink_trata_nota_com_sublinhado_e_repair_nao_mistura_c_com_c_sharp(v):
+    from delegation_core import repair
+    raiz = v.cfg.vault
+    (raiz / "Fixes/_indice.md").write_text("x\n")
+    v.search = lambda *a, **k: []
+    assert linker.relink_folder(v, "Fixes", min_similarity=0.5)["processed"] == 1
+    for n in ("Curso C#", "Curso C"):
+        (raiz / f"Fixes/2026-12-01-{n}.md").write_text("x\n")
+    assert [n.stem for n in repair._notas_da_origem(raiz, raiz / "Curso C.html")] == ["2026-12-01-Curso C"]
+    assert "2026-12-01-Curso C#" in [n.stem for n in repair._notas_da_origem(raiz, raiz / "Curso C#.html")]
+
+
+def test_nota_com_nul_ou_crlf(v):
+    n = v.cfg.vault / "Fixes/n.md"
+    n.write_bytes(b"um\x00 texto em utf-8 normal\r\n")
+    assert v.update_note("Fixes/n.md", "novo")["status"] == "ok"
+    h = historico_vault.abrir(v.cfg)
+    assert not [x for x in h.versoes("Fixes/n.md") if "UTF-8" in str(x)]
+
+
 # ── registros editados a mao, frontmatter e nomes ───────────────────────────
 
 @pytest.mark.parametrize("texto", ["[]", "null", '{"alertas": ["x"]}', '{"alertas": {"estado": "x"}}'])
@@ -414,7 +472,8 @@ def test_doctor_responde_a_registro_com_o_tipo_errado(tmp_path, texto):
 def test_pergunta_sem_campos_nao_derruba_a_lista(v, tmp_path):
     perguntas.registrar(v.cfg.vault, "certa?")
     arq = tmp_path / "cfg/open_questions.json"
-    arq.write_text(json.dumps([*json.loads(arq.read_text()), {"id": "q_x", "question": "sem campos", "topic": None, "severity": []},
+    arq.write_text(json.dumps([*json.loads(arq.read_text()), {"id": "q_x", "question": "sem campos", "topic": None, "severity": [], "supporting": 5,
+                                "contradicting": [None], "resolution": 3},
                                "lixo"]))
     assert perguntas.listar(assunto="certa")
     assert {i["question"] for i in perguntas.listar(raiz=v.cfg.vault)} == {"certa?", "sem campos"}

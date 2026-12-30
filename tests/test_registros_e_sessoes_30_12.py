@@ -6,6 +6,7 @@ import zipfile
 
 import pytest
 
+from delegation_core import restaurar_nota
 from delegation_core import (
     config, dag_runner, digestao_vault, fatos_vault, historico_vault, memoria, perguntas, portabilidade, standup, windows,
 )
@@ -132,7 +133,7 @@ def test_restaurar_nota_em_cp1252_mantem_os_acentos(v):
     p = v.cfg.vault / "Reference/n.md"
     p.write_bytes("A função.\n".encode("cp1252"))
     memoria.esquecer(v, "Reference/n.md")
-    historico_vault.restaurar(v, "Reference/n.md", 1)
+    restaurar_nota.restaurar(v, "Reference/n.md", 1)
     assert "função" in p.read_text("utf-8")
 
 
@@ -237,7 +238,7 @@ def test_um_byte_ruim_nao_estraga_a_nota_utf8_restaurada(v):
     p = v.cfg.vault / "Reference/n.md"
     p.write_bytes("A função é ótima. ".encode() + b"\xff\n")
     memoria.esquecer(v, "Reference/n.md")
-    historico_vault.restaurar(v, "Reference/n.md", 1)
+    restaurar_nota.restaurar(v, "Reference/n.md", 1)
     assert "A função é ótima." in p.read_text("utf-8")
 
 

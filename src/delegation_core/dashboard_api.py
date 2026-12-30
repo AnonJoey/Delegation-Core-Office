@@ -910,7 +910,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/system/purge_orphans":
             self._handle_purge_orphans()
         elif parsed.path == "/api/vault/note/restore":
-            from . import historico_vault
+            from . import restaurar_nota
             data = self._read_json_body()
             if data is None:
                 return
@@ -922,7 +922,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not rel or (n < 1 and versao < 1):
                 self._send_json({"error": "path and version_id (or version, >= 1) are required"}, status=400)
                 return
-            r = historico_vault.restaurar(_vault, rel, n, versao)
+            r = restaurar_nota.restaurar(_vault, rel, n, versao)
             from . import envelhecimento_vault
             envelhecimento_vault.depois_de_restaurar(_vault.cfg, rel, r)
             self._send_json(r, status=400 if "error" in r else 200)

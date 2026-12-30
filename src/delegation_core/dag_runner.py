@@ -88,6 +88,8 @@ def _comando(passo: str, valor) -> str:
     """O `command` do YAML como linha de shell. A lista (`[touch, a b]`) vira uma linha com cada argumento entre aspas:
     dada como lista ao shell, so o primeiro item rodava e o passo saia `success` (30/12/2026)."""
     if isinstance(valor, list) and valor and not any(isinstance(x, (list, dict)) or x is None for x in valor):
+        if len(valor) == 1 and isinstance(valor[0], str):
+            return valor[0]  # `[a && b]` ja rodava como linha de shell, e segue assim
         partes = [str(x).lower() if isinstance(x, bool) else str(x) for x in valor]
         return subprocess.list2cmdline(partes) if os.name == "nt" else shlex.join(partes)
     if isinstance(valor, str):

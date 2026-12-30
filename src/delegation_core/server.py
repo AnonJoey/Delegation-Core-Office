@@ -118,7 +118,7 @@ from . import windows as _windows
 from . import calibracao
 from . import erros
 from . import fonte_ausente
-from . import historico_vault
+from . import historico_vault, restaurar_nota
 from . import busca_hibrida
 from . import referencias_vault
 from . import fatos_vault
@@ -1158,7 +1158,7 @@ def local_task_submit(prompt: str, system: str = "", task: str = "default",
     try:
         record = _localqueue.submit(
             prompt=prompt, system=system, task=task,
-            submitted_by=_current_client_name(), run_after=run_after, note=note, cfg=_vault.cfg,
+            submitted_by=_current_client_name(), run_after=run_after, note=note, cfg=getattr(_vault, "cfg", None),
         )
     except ValueError as e:
         # Prompt vazio e run_after que nao se le: os dois sao do pedido.
@@ -1419,7 +1419,7 @@ async def vault_note_restore(note: str, version: int = 0, version_id: int = 0) -
     rel, erro = _caminho_da_nota(note)
     if erro:
         return json.dumps(erro, ensure_ascii=False)
-    r = await asyncio.to_thread(historico_vault.restaurar, _vault, rel, version, version_id)
+    r = await asyncio.to_thread(restaurar_nota.restaurar, _vault, rel, version, version_id)
     envelhecimento_vault.depois_de_restaurar(_vault.cfg, rel, r)
     if "error" in r:
         return json.dumps(erros.nao_encontrado(r["error"]) if "not found" in r["error"]

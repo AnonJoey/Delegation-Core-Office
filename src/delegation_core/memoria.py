@@ -29,6 +29,7 @@ from datetime import datetime
 from pathlib import Path
 from .arquivos_json import gravar_por_temporario, ler_json, ler_json_para_gravar
 from .codificacao import decodificar_para_gravar
+from .historico_vault import guardar_versao as _guardar_versao  # noqa: F401
 from .locking import arquivo_travado
 from .segredos import proteger, proteger_trecho
 
@@ -66,16 +67,6 @@ def conferir_bytes(dados: bytes, esperado: str) -> dict | None:
     return erros.entrada_invalida(
         "conflict: the note changed since you read it. Re-read it, merge, and retry "
         "with the new hash.", current_hash=atual, expected_hash=esperado)
-
-
-def _guardar_versao(cfg, rel: str, dados: bytes, origem: str) -> None:
-    try:
-        from .historico_vault import abrir
-        h = abrir(cfg)
-        if h is not None:
-            h.registrar(rel, dados, origem=origem)
-    except Exception:  # noqa: BLE001 - historico e protecao, nao condicao
-        pass
 
 
 def esquecer(vault, nota: str, motivo: str = "", autor: str = "") -> dict:

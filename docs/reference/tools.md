@@ -1008,7 +1008,9 @@ killing the llama.cpp process every other queued task is waiting on.
 List local-model tasks, newest first, with who submitted each one.
 
 Filter by status ("queued", "running", "scheduled", "done", "error",
-"cancelled") or omit it for everything. Use this to see what the other
+"cancelled") or omit it for everything. Prompts and answers longer than 300
+characters come cut, with their size in `prompt_chars` and `result_chars`:
+local_task_status returns the whole task. Use this to see what the other
 connected agents have put in the line before adding to it.
 
 **Access:** read
@@ -1965,14 +1967,17 @@ Put a saved version of a note back on disk, and reindex it.
 
 Reversible: the current text is saved as a version first, so restoring
 again undoes this. A deleted note comes back at its old path. Use
-vault_note_history to pick the version number.
+vault_note_history to pick the version: pass its `id` as `version_id`,
+which stays the same when a newer version is saved in between, or its
+position as `version`. The answer says which version came back.
 
 **Access:** write · **Config key:** `historico_enabled`
 
 | Parameter | Type | Required | Default |
 |---|---|---|---|
 | `note` | string | yes |  |
-| `version` | integer | yes |  |
+| `version` | integer | no | `0` |
+| `version_id` | integer | no | `0` |
 
 ## vault_proposals
 

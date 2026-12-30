@@ -162,11 +162,20 @@ def responder(raiz: Path, qid: str, revisao_esperada: int, resposta: str, eviden
         return q
 
 
+def _evidencia(i: dict) -> list[str]:
+    r = i.get("resolution")
+    e = r.get("evidence") if isinstance(r, dict) else None
+    return [c for c in e if isinstance(c, str)] if isinstance(e, list) else []
+
+
 def listar(estado: str = "open", assunto: str = "", raiz: Path | None = None) -> list[dict]:
     # Entrada editada a mao sem um campo derrubava a lista inteira.
     vazia = {"id": "", "question": "", "topic": "", "status": "open", "severity": "medium", "created": "",
              "supporting": [], "contradicting": []}
     itens = [{**vazia, **{k: x for k, x in i.items() if x is not None}} for i in _ler() if isinstance(i, dict)]
+    for i in itens:
+        for k in ("supporting", "contradicting"):
+            i[k] = [c for c in i[k] if isinstance(c, str)] if isinstance(i[k], list) else []
     if estado == "open":
         itens = [i for i in itens if i["status"] in ABERTOS]
     elif estado != "all":
@@ -178,7 +187,7 @@ def listar(estado: str = "open", assunto: str = "", raiz: Path | None = None) ->
     if raiz is not None:
         # Evidencia que sumiu do vault (nota esquecida, renomeada) aparece, nao some em silencio.
         for i in itens:
-            todas = i["supporting"] + i["contradicting"] + ((i.get("resolution") or {}).get("evidence") or [])
+            todas = i["supporting"] + i["contradicting"] + _evidencia(i)
             perdidas = [c for c in todas if not (Path(raiz) / c).is_file()]
             if perdidas:
                 i["missing_evidence"] = perdidas

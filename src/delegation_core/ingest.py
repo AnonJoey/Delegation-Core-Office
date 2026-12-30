@@ -503,6 +503,24 @@ def _merge_patterns(*groups) -> list[str]:
     return merged
 
 
+def _soltar_dependentes_de_outras_fontes(caminhos: set[str], esta: str) -> dict[str, list[str]]:
+    """Nas outras fontes que tambem tem estes arquivos, tira o carimbo deles e das copias que contavam com o texto deles.
+
+    Devolve {fonte: [copias]}. Com o carimbo "duplicate" a copia nao seria relida nunca mais, e o texto dela sumia da busca.
+    """
+    soltos = {}
+    for fonte, meta in _load_registry(para_gravar=True).items():
+        arquivos = meta.get("files") if isinstance(meta, dict) else None
+        if fonte == esta or not isinstance(arquivos, dict) or not caminhos & arquivos.keys():
+            continue
+        copias = [k for k, c in arquivos.items() if isinstance(c, (list, tuple)) and len(c) >= 3]
+        _update_source_entry(fonte, {**meta, "files": {k: c for k, c in arquivos.items()
+                                                       if k not in caminhos and k not in copias}})
+        if copias:
+            soltos[fonte] = copias
+    return soltos
+
+
 def _fonte_pai_registrada(source: Path, registry: dict) -> str | None:
     """Se `source` e um arquivo contido numa pasta ja registrada, devolve a pasta mais especifica.
 
@@ -669,8 +687,8 @@ class IngestManager:
             logger.warning("Dedup: could not read the indexed text of %s: %s", f_str, e)
             return ""
 
-    def _apagar_trechos_que_sobraram(self, f_str: str, manter: set[str]) -> int:
-        """Apaga as linhas externas de `f_str` cujo id nao esta em `manter`."""
+    def _apagar_trechos_que_sobraram(self, f_str: str, manter: set[str], levantar: bool = False) -> int:
+        """Apaga as linhas externas de `f_str` cujo id nao esta em `manter`. Com `levantar`, a falha chega a quem chamou."""
         collection = getattr(self._vault, "collection", None)
         if collection is None or not hasattr(collection, "delete"):
             return 0
@@ -684,6 +702,8 @@ class IngestManager:
                 collection.delete(ids=velhos)
             return len(velhos)
         except Exception as e:
+            if levantar:
+                raise
             logger.warning("Could not remove stale chunks of %s: %s", f_str, e)
             return 0
 
@@ -834,6 +854,7 @@ class IngestManager:
         # que a ingestao rodou. Por isso o indice e consultado uma vez por fonte.
         presentes = None if force else self._arquivos_no_indice(source_key)
         reingeridos_sem_linhas: list[str] = []
+        sairam_com_texto = False
         skipped_duplicate: list[str] = []
         linhas_repetidas = 0
         trechos_velhos = 0
@@ -906,10 +927,14 @@ class IngestManager:
                 content = extract(f)
                 if not content or not content.strip():
                     skipped_empty.append(f.name)
-                    if content is not None and f_str in cached_files:
+                    if content is not None and (f_str in cached_files or self._tem_linha(f_str)):
                         # O arquivo foi esvaziado: o texto de antes seguia respondendo busca (30/12/2026).
-                        perdeu_linhas = perdeu_linhas or dedup is not None and bool(self._texto_no_indice(f_str))
-                        trechos_velhos += self._apagar_trechos_que_sobraram(f_str, set())
+                        # O carimbo so sai depois da remocao: sem ele ninguem tentaria de novo.
+                        tinha = bool(self._texto_no_indice(f_str))
+                        new_cached_files[f_str] = list(cached_files.get(f_str) or [0, 0])
+                        trechos_velhos += self._apagar_trechos_que_sobraram(f_str, set(), levantar=True)
+                        perdeu_linhas = perdeu_linhas or tinha
+                        sairam_com_texto = sairam_com_texto or tinha
                         esvaziados.add(f_str)
                     continue
                 # Imagem sem texto lido (icone, foto sem legenda, OCR ausente)
@@ -1011,7 +1036,8 @@ class IngestManager:
                 errors.append(f"{f.name}: {e}")
 
         # O padrao de exclusao novo nao tira do indice o que ja estava la: quem excluiu uma pasta precisa saber.
-        ainda_na_busca = [k for k in cached_files if k not in esvaziados and _excluido_por_dentro(Path(k), source, patterns)]
+        ainda_na_busca = [k for k in cached_files if k not in esvaziados and list(cached_files[k])[2:] != ["duplicate"]
+                          and _excluido_por_dentro(Path(k), source, patterns)]
         dependentes = [k for k, c in {**cached_files, **new_cached_files}.items()
                        if perdeu_linhas and len(c) >= 3 and k not in indexed]
         if fonte_pai is not None:
@@ -1081,6 +1107,13 @@ class IngestManager:
             # meant looks exactly like a folder with fewer files in it.
             result["excluded"] = len(excluded)
             result["excluded_files"] = excluded[:20]
+        espera = _soltar_dependentes_de_outras_fontes(esvaziados, source_key) if sairam_com_texto else {}
+        if fonte_pai is not None and (fora := [k for k in dependentes if source not in (Path(k), *Path(k).parents)]):
+            espera[fonte_pai] = fora
+        if espera:
+            result["waiting_for_other_sources"] = {fonte: ks[:20] for fonte, ks in espera.items()}
+            result["waiting_hint"] = ("These files repeat text that just left the index and are outside this folder. Run "
+                                      "ingest_folder on each source named here to put their text back in the search.")
         if ainda_na_busca:
             result["excluded_still_searchable"] = len(ainda_na_busca)
             result["excluded_still_searchable_files"] = ainda_na_busca[:20]

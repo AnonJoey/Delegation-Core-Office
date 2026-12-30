@@ -89,6 +89,18 @@ def _hook_script(repo_root: Path, graph_name: str | None) -> str:
     )
 
 
+def _pasta_do_bloco(bloco: str) -> str:
+    """A pasta que um bloco ja instalado reconstroi, ou "". Lida como o shell le: `/c/app` esta contido em `/c/app2`."""
+    for linha in bloco.split("\n"):
+        try:
+            partes = shlex.split(linha)
+        except ValueError:
+            continue
+        if "delegation_core.graph_hook_rebuild" in partes[:-1]:
+            return partes[partes.index("delegation_core.graph_hook_rebuild") + 1]
+    return ""
+
+
 def install(path: str | Path = ".", name: str | None = None) -> dict:
     """Install a post-commit hook that rebuilds the code graph (in the
     background, code-only, no LLM, no vault filing) after every commit.
@@ -114,9 +126,10 @@ def install(path: str | Path = ".", name: str | None = None) -> dict:
             inicio, fim = content.index(_HOOK_MARKER), content.find(_HOOK_MARKER_END)
             if fim < 0 or content[inicio:fim] == script[:script.index(_HOOK_MARKER_END)]:
                 return {"status": "already installed", "path": str(hook_path)}
-            if not any(q in content[inicio:fim] for q in (f'"{root}"', shlex.quote(str(root)))):
+            dono = _pasta_do_bloco(content[inicio:fim])
+            if dono and Path(dono).is_dir() and Path(dono).resolve() != root.resolve():
                 # pasta de ganchos dividida (core.hooksPath, worktree): trocar o bloco tirava o do outro
-                return {"error": f"{hook_path} already rebuilds the graph of another folder; run the uninstall there "
+                return {"error": f"{hook_path} already rebuilds the graph of {dono}; run the uninstall there "
                                  f"first, or keep it as it is"}
             hook_path.write_text(content[:inicio] + script.rstrip("\n") + content[fim + len(_HOOK_MARKER_END):],
                                  encoding="utf-8", newline="\n")

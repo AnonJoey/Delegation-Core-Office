@@ -36,7 +36,7 @@ def decodificar_para_gravar(dados: bytes) -> str:
         texto = decodificar(dados)
         if misturado or "\ufffd" in texto:
             texto = "\0"
-    if "\0" in texto:
+    if texto.count("\0") * 4 > len(texto):  # UTF-16 sem marca tem um NUL por letra; um solto e so um caractere
         raise ValueError("the note is not in UTF-8, UTF-16 or Windows-1252, or mixes them; writing it back would "
                          "change its text. Convert it to UTF-8 first.")
     return texto.replace("\r\n", "\n").replace("\r", "\n")

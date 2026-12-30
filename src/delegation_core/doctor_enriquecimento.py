@@ -118,8 +118,8 @@ def check_agenda(cfg, config_dir: Path | None = None) -> dict:
     # So as tarefas que a agenda ainda roda: a desligada ou tirada da lista fica no arquivo com a
     # falha antiga, que nunca mais zera, e o `schedule_list` que o fix manda olhar nem a mostra.
     em_vigor = {t.nome for t in tarefas if t.ligada}
-    falhando = {n: e.get("ultimo_erro", "") for n, e in estado.items()
-                if n in em_vigor and isinstance(e, dict) and int(e.get("falhas_seguidas", 0)) >= 2}
+    falhando = {n: str(e.get("ultimo_erro") or "") for n, e in estado.items()
+                if n in em_vigor and isinstance(e, dict) and str(e.get("falhas_seguidas")).isdigit() and int(e["falhas_seguidas"]) >= 2}
     if falhando:
         problemas += [f"{n} failing: {erro[:80]}" for n, erro in falhando.items()]
         consertos.append("schedule_list shows the error; logs(source='server', grep='agenda') shows context")

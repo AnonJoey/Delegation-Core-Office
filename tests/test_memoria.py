@@ -104,7 +104,7 @@ def test_esquecer_move_tira_do_indice_e_volta(vault):
     assert (vault.cfg.vault / r["trash"]).read_text().startswith("# unica")
     reg = (vault.cfg.vault / ".lixeira" / "registro.jsonl").read_text()
     assert "obsoleta" in reg
-    from delegation_core.historico_vault import restaurar
+    from delegation_core.restaurar_nota import restaurar
     assert restaurar(vault, "Decisions/unica.md", 1).get("recreated")
     assert (vault.cfg.vault / "Decisions" / "unica.md").read_text().startswith("# unica")
 

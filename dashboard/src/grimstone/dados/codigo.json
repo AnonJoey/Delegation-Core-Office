@@ -1427,33 +1427,33 @@
  ],
  "modulos": [
   {
-   "arquivos": 143,
+   "arquivos": 145,
    "caminho": "",
-   "linhas": 38046,
+   "linhas": 38517,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 38046
+    "autoral": 38517
    }
   },
   {
    "arquivos": 56,
    "caminho": "graph/",
-   "linhas": 29865,
+   "linhas": 29870,
    "nome": "graph",
    "origem": "graphify",
    "por_origem": {
-    "graphify": 29865
+    "graphify": 29870
    }
   },
   {
    "arquivos": 37,
    "caminho": "compressao/",
-   "linhas": 10906,
+   "linhas": 10944,
    "nome": "compressao",
    "origem": "headroom",
    "por_origem": {
-    "headroom": 10906
+    "headroom": 10944
    }
   },
   {
@@ -1469,11 +1469,11 @@
   {
    "arquivos": 28,
    "caminho": "cores/",
-   "linhas": 1707,
+   "linhas": 1709,
    "nome": "cores",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1204,
+    "autoral": 1206,
     "humanizer": 503
    }
   },
@@ -1510,11 +1510,11 @@
   {
    "arquivos": 3,
    "caminho": "historico/",
-   "linhas": 499,
+   "linhas": 500,
    "nome": "historico",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 499
+    "autoral": 500
    }
   },
   {
@@ -1549,6 +1549,16 @@
    }
   },
   {
+   "arquivos": 6,
+   "caminho": "governanca/",
+   "linhas": 429,
+   "nome": "governanca",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 429
+   }
+  },
+  {
    "arquivos": 4,
    "caminho": "passagem/",
    "linhas": 429,
@@ -1556,16 +1566,6 @@
    "origem": "ai-memory",
    "por_origem": {
     "ai-memory": 429
-   }
-  },
-  {
-   "arquivos": 6,
-   "caminho": "governanca/",
-   "linhas": 421,
-   "nome": "governanca",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 421
    }
   },
   {
@@ -1621,11 +1621,11 @@
   {
    "arquivos": 2,
    "caminho": "segredos/",
-   "linhas": 166,
+   "linhas": 188,
    "nome": "segredos",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 166
+    "autoral": 188
    }
   },
   {
@@ -1699,7 +1699,7 @@
     "Apache-2.0",
     "MIT"
    ],
-   "linhas": 29865,
+   "linhas": 29870,
    "modo": [
     "vendorizado"
    ],
@@ -1738,7 +1738,7 @@
    "licencas": [
     "Apache-2.0"
    ],
-   "linhas": 10906,
+   "linhas": 10944,
    "modo": [
     "copiado",
     "portado"
@@ -1796,19 +1796,19 @@
   }
  ],
  "totais": {
-  "arquivos": 374,
+  "arquivos": 376,
   "ferramentas": 128,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 93172,
-  "linhas_autorais": 46510,
+  "linhas": 93719,
+  "linhas_autorais": 47014,
   "modulos": 26,
   "testes": {
-   "arquivos": 466,
-   "funcoes": 4533
+   "arquivos": 469,
+   "funcoes": 4645
   }
  },
  "versao": "0.18.1"

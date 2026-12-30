@@ -1001,6 +1001,9 @@ def to_graphml(
         except (TypeError, ValueError):
             return str(val)
 
+    ids = {n: _graphml_safe(n) for n in H.nodes() if isinstance(n, str) and _graphml_safe(n) != n}
+    if ids:
+        H = nx.relabel_nodes(H, {n: novo for n, novo in ids.items() if novo not in H})
     for key, val in list(H.graph.items()):
         H.graph[key] = _graphml_safe(val)
     for node_id in H.nodes():

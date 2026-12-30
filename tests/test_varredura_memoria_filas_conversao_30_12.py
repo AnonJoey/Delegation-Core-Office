@@ -744,3 +744,157 @@ def test_changed_notes(tmp_path, monkeypatch, caso):
     monkeypatch.setattr(registro_grafos, "_load_registry", lambda cfg: {"g": {"source_path": str(repo)}})
     r = cv.notas_de_codigo_mudado(cfg, "g")
     assert r["nodes_changed"] == 1 and r["notes_total"] == 1
+
+
+# ── achados da revisao deste lote ─────────────
+
+
+def test_pdf_escaneado_nao_e_sucesso_e_chama_o_ocr(tmp_path, monkeypatch):
+    pypdf = pytest.importorskip("pypdf")
+    from delegation_core.cores.multimodal import pipeline
+    w = pypdf.PdfWriter()
+    w.add_blank_page(width=200, height=200)
+    f = tmp_path / "scan.pdf"
+    w.write(str(f))
+    monkeypatch.setattr(pipeline, "ocr_de_pdf", lambda *a, **k: {"status": "SUCCESS", "text": "TEXTO DO OCR"})
+    assert "TEXTO DO OCR" in pipeline.MultimodalPipeline().ingest_asset(str(f))["markdown"]
+    monkeypatch.setattr(pipeline, "ocr_de_pdf", lambda *a, **k: {"status": "ERROR"})
+    assert pipeline.MultimodalPipeline().ingest_asset(str(f))["status"] != "SUCCESS"
+
+
+@so_posix
+def test_command_de_um_item_segue_linha_de_shell(tmp_path):
+    r, i = _r(tmp_path, 'steps:\n  - id: a\n    command: ["echo um && echo dois"]\n')
+    passo = r.get_run_status(i)["steps"][0]
+    assert passo["status"] == "success" and "dois" in passo["output"]
+
+
+def test_remocao_que_falha_e_tentada_de_novo(v, tmp_path, monkeypatch):
+    f = tmp_path / "docs" / "a.txt"
+    f.parent.mkdir()
+    f.write_text(T, encoding="utf-8")
+    m = IngestManager(v)
+    m.ingest(str(f.parent))
+    f.write_text("", encoding="utf-8")
+    real = v.collection.delete
+
+    def trava(*a, **k):
+        raise RuntimeError("database is locked")
+    for force in (False, True):
+        monkeypatch.setattr(v.collection, "delete", trava, raising=False)
+        assert any("locked" in e for e in m.ingest(str(f.parent), force=force)["errors"])
+    monkeypatch.setattr(v.collection, "delete", real, raising=False)
+    m.ingest(str(f.parent))
+    assert "SIGILOSO" not in docs(v)
+
+
+LONGO = "".join(f"{n}. No item {n} do contrato SIGILOSO o valor combinado foi de {n * 137} reais por mes.\n" for n in range(1, 40))
+
+
+def test_copia_segue_na_busca_com_o_dedup_desligado(v, tmp_path):
+    d = tmp_path / "docs"
+    d.mkdir()
+    for n in ("a.txt", "b.txt"):
+        (d / n).write_text(LONGO, encoding="utf-8")
+    m = IngestManager(v)
+    copia, = m.ingest(str(d))["duplicate_files"]
+    v.cfg.ingest_dedup_repeated_text = False
+    (d / ("a.txt" if copia.endswith("b.txt") else "b.txt")).write_text("", encoding="utf-8")
+    m.ingest(str(d))
+    assert "SIGILOSO" in docs(v)
+
+
+@pytest.mark.parametrize("so_o_arquivo", [False, True])
+def test_copia_fora_da_subpasta_e_dita(v, tmp_path, so_o_arquivo):
+    d = tmp_path / "docs"
+    for n in ("p", "q"):
+        (d / n).mkdir(parents=True)
+        (d / n / "a.txt").write_text(LONGO, encoding="utf-8")
+    m = IngestManager(v)
+    copia, = m.ingest(str(d))["duplicate_files"]  # qual das duas e a copia depende da ordem da pasta no disco
+    original = d / ("p" if copia == str(d / "q" / "a.txt") else "q") / "a.txt"
+    original.write_text("", encoding="utf-8")
+    r = m.ingest(str(original if so_o_arquivo else original.parent))
+    assert r["waiting_for_other_sources"] == {str(d): [copia]}
+    m.ingest(str(d))
+    assert "SIGILOSO" in docs(v)
+
+
+def test_esvaziado_ingerido_antes_pela_subpasta(v, tmp_path):
+    f = tmp_path / "docs" / "sub" / "a.txt"
+    f.parent.mkdir(parents=True)
+    f.write_text(T, encoding="utf-8")
+    m = IngestManager(v)
+    m.ingest(str(f.parent))
+    f.write_text("", encoding="utf-8")
+    m.ingest(str(tmp_path / "docs"))
+    assert "SIGILOSO" not in docs(v)
+
+
+@pytest.mark.parametrize("texto,sep", [
+    ("1,a;b;c\n2,d;e;f\n", ","),
+    ("id,tags (a;b;c)\n1,x;y;z\n", ","),
+    ("nome,obs\nAna,x; y\nBia,a, b; c\n", ","),
+    ("1,5;2,5;3,5\n4,5;5,5;6,5\n", ";"),
+    ('id,obs\n1,"a;b\nc;d\ne;f"\n2,"g;h\ni;j"\n', ","),
+    ("nome;valor\nAna;1,50\nBia;2,75\n", ";"),
+])
+def test_separador_com_os_dois_no_texto(texto, sep):
+    assert markitdown.separador_do_csv(texto) == sep
+
+
+def _docx(tmp_path, corpo):
+    docx = pytest.importorskip("docx")
+    from docx.oxml import parse_xml
+    d = docx.Document()
+    ns = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+          'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"')
+    for x in corpo:
+        d.element.body.insert(0, parse_xml(x.replace(">", f" {ns}>", 1)))
+    d.save(str(tmp_path / "d.docx"))
+    return extractor.extract(tmp_path / "d.docx"), markitdown.MarkItDown().convert(tmp_path / "d.docx")
+
+
+def test_docx_celula_e_linha_em_controle(tmp_path):
+    def cel(t):
+        return f"<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>"
+    tabela = ("<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>"
+              f"<w:tr>{cel('Cliente')}<w:sdt><w:sdtContent>{cel('ACME')}</w:sdtContent></w:sdt></w:tr>"
+              f"<w:sdt><w:sdtContent><w:tr>{cel('Valor')}{cel('500')}</w:tr></w:sdtContent></w:sdt></w:tbl>")
+    par = "<w:p><w:r><w:t>" + "Texto comprido do contrato para passar do piso de substancia. " * 4 + "</w:t></w:r></w:p>"
+    ext, conv = _docx(tmp_path, [par, tabela])
+    assert "Cliente | ACME" in ext and "Valor | 500" in ext
+    assert "| Cliente | ACME |" in conv and "| Valor | 500 |" in conv
+
+
+def test_docx_tabulacao_alternativa_e_controle_vazio(tmp_path):
+    par = ('<w:p><w:r><w:t>Item</w:t><w:ptab w:relativeTo="margin" w:alignment="right" w:leader="none"/><w:t>R$ 10</w:t></w:r>'
+           "<w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:t>XIS</w:t></mc:Choice><mc:Fallback><w:t>XIS</w:t>"
+           "</mc:Fallback></mc:AlternateContent></w:r>"
+           "<w:sdt><w:sdtPr><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:r><w:t>Clique para digitar</w:t></w:r></w:sdtContent></w:sdt></w:p>")
+    _, conv = _docx(tmp_path, [par])
+    assert "Item\tR$ 10" in conv and conv.count("XIS") == 1 and "Clique" not in conv
+
+
+def test_segunda_corrupcao_nao_apaga_a_primeira_copia(fila):
+    boa = {"id": "a", "status": "queued", "prompt": "x", "run_after": None}
+    for perdida in ("perdida1", "perdida2"):
+        q.STORE_PATH.write_text(json.dumps([boa, {"id": 3, "prompt": perdida}]), encoding="utf-8")
+        q._cache = None
+        assert [t["id"] for t in q._read()] == ["a"]
+    copias = " ".join(p.read_text(encoding="utf-8") for p in q.STORE_PATH.parent.glob("*.corrupt*"))
+    assert "perdida1" in copias and "perdida2" in copias
+    q._cache = None
+    q._read()
+    assert len(list(q.STORE_PATH.parent.glob("*.corrupt*"))) == 2
+
+
+def test_upsert_com_metadado_que_nao_se_grava_nao_grava_nada(v):
+    with pytest.raises(ap.ErroDeEscopo):
+        ap.upsert_records(v, E, [{"text": "primeiro"}, {"text": "segundo", "metadata": {"a": {1, 2}}}])
+    assert not [p for p in v.cfg.vault.rglob("*.md")]
+
+
+def test_titulo_recuado_nao_entra_na_lista_de_links():
+    t = linker.add_related_links("x\n\n## Related\n- [[a]]\n ## Outra\n texto\n", ["- [[b]]"])
+    assert t.index("[[b]]") < t.index("## Outra")

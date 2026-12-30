@@ -67,7 +67,7 @@ def _normalizar(nome: str) -> str:
     nesses casos, e sao eles que precisam ser achados.
     """
     import re
-    return re.sub(r"[\s_#^\[\]-]+", "-", nome.strip().lower()).strip("-")
+    return re.sub(r"[\s_-]+", "-", nome.strip().lower()).strip("-")
 
 
 def _sem_data(nome: str) -> str:
@@ -91,8 +91,9 @@ def _notas_da_origem(vault: Path, origem: Path) -> list[Path]:
     `Plano de migracao do servidor` e trocava o corpo dela (30/12/2026). A nota sem a data no nome nao saiu do
     organizer, que sempre a poe.
     """
-    alvo = _normalizar(safe_filename(origem.stem))
-    if not alvo:
+    # O nome de hoje e o de antes de 30/12/2026, que guardava `# ^ [ ]`.
+    alvos = {_normalizar(safe_filename(origem.stem, antigo=a)) for a in (False, True)} - {""}
+    if not alvos:
         return []
     achadas = []
     for nota in vault.rglob("*.md"):
@@ -100,7 +101,7 @@ def _notas_da_origem(vault: Path, origem: Path) -> list[Path]:
         if partes and partes[0].startswith("_"):
             continue                      # _inbox, _processed, _dump, _failed
         nome = _normalizar(nota.stem)
-        if _sem_data(nome) == alvo and _sem_data(nome) != nome:
+        if _sem_data(nome) in alvos and _sem_data(nome) != nome:
             achadas.append(nota)
     return sorted(achadas)
 

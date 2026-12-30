@@ -65,8 +65,8 @@ _VAZIA = {"prompt": "", "system": "", "task": "default", "submitted_by": "unknow
 
 
 def _e_tarefa(t) -> bool:
-    return (isinstance(t, dict) and isinstance(t.get("id"), str) and t.get("status") in STATES
-            and all(isinstance(t.get(k, ""), str) for k in ("prompt", "created", "run_after")))
+    return (isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(t.get("status"), str)
+            and all(isinstance(t.get(k) or "", str) for k in ("prompt", "created", "run_after")))
 
 
 def _now() -> str:
@@ -114,6 +114,15 @@ class LeituraNegada(OSError):
     failed read would be written over the real queue (second review of fork PR 314)."""
 
 
+def _guardar_copia() -> None:
+    """O arquivo estragado ao lado do bom. Uma copia por conteudo: a segunda corrupcao nao apaga a primeira."""
+    dados, base = STORE_PATH.read_bytes(), STORE_PATH.with_suffix(".json.corrupt")
+    if any(p.read_bytes() == dados for p in base.parent.glob(base.name + "*")):
+        return
+    destino = base if not base.exists() else base.with_name(f"{base.name}-{datetime.now():%Y%m%d-%H%M%S-%f}")
+    shutil.copy2(STORE_PATH, destino)
+
+
 def _read(para_gravar: bool = False) -> list[dict]:
     """As tarefas do disco, como copias: quem chama pode mexer sem tocar no cache.
 
@@ -127,15 +136,15 @@ def _read(para_gravar: bool = False) -> list[dict]:
     try:
         with STORE_PATH.open(encoding="utf-8") as fh:
             data = json.load(fh)
-        tarefas = [{**_VAZIA, **t} for t in data if _e_tarefa(t)] if isinstance(data, list) else []
+        tarefas = [{**_VAZIA, **{k: v for k, v in t.items() if v is not None}} for t in data if _e_tarefa(t)] if isinstance(data, list) else []
         if not isinstance(data, list) or len(tarefas) != len(data):
             # Uma entrada estragada (edicao a mao) descartava a fila inteira, ou matava o worker. Ela sai, e o arquivo
             # como estava fica ao lado, porque a proxima gravacao nao a leva.
             logger.error("local task store has %s malformed entries; they are skipped, and the file as it was is kept "
                          "in %s", len(data) - len(tarefas) if isinstance(data, list) else "only",
-                         STORE_PATH.with_suffix(".json.corrupt").name)
+                         f"{STORE_PATH.name}.corrupt*")
             try:
-                shutil.copy2(STORE_PATH, STORE_PATH.with_suffix(".json.corrupt"))
+                _guardar_copia()
             except OSError as e:
                 logger.warning("could not keep a copy of the local task store: %s", e)
         if assinatura is not None:

@@ -1313,6 +1313,7 @@ function keepDraft() {
   if (!editing) return;
   const text = document.getElementById("note-editor").value;
   if (text !== editorOpenedWith) noteDrafts.set(currentNotePath, { text, hash: currentNoteHash });
+  else noteDrafts.delete(currentNotePath);
   exitEditMode();
 }
 
@@ -1331,16 +1332,23 @@ async function cancelEdit() {
 async function saveCurrentNote() {
   if (!currentNotePath) return;
   const content = document.getElementById("note-editor").value;
+  const path = currentNotePath; // another note can be opened before the answer comes
   editorStatus("Saving…");
   try {
-    const payload = { path: currentNotePath, content };
+    const payload = { path, content };
     if (currentNoteHash) payload.expected_hash = currentNoteHash;
     const res = await apiPost("/api/vault/note/save", payload);
     if (res.error) throw new Error(res.error);
-    noteDrafts.delete(currentNotePath);
+    const here = currentNotePath === path;
+    if (here || noteDrafts.get(path)?.text === content) noteDrafts.delete(path);
+    if (!here) return;
     exitEditMode();
-    await selectNote(currentNotePath, null);   // re-read from disk, re-render, refresh links
+    await selectNote(path, null);   // re-read from disk, re-render, refresh links
   } catch (e) {
+    if (currentNotePath !== path) {
+      editorStatus(`${path} was not saved: ${e.message}. Its text is kept: open the note and press Edit.`, true);
+      return;
+    }
     if (e.status === 409) {
       // The note changed after it was opened. Nothing was written; the text typed here stays in the editor.
       noteChangedSinceOpened = true;
@@ -1355,23 +1363,27 @@ async function saveCurrentNote() {
 async function renameCurrentNote() {
   if (!currentNotePath) return;
   keepDraft();
+  const path = currentNotePath;
+  if (noteDrafts.has(path)) {
+    // Renaming also rewrites the title in the file, and the unsaved text could no longer be saved over it.
+    editorStatus("This note has text that was not saved. Press Edit, then Save or Cancel, before you rename it.", true);
+    return;
+  }
   const current = currentNotePath.split("/").pop().replace(/\.md$/, "");
   const title = prompt("Rename note to:", current);
   if (!title || !title.trim() || title.trim() === current) return;
   editorStatus("Renaming…");
   try {
     const res = await apiPost("/api/vault/note/rename", {
-      path: currentNotePath,
+      path,
       new_title: title.trim(),
     });
     if (res.error) throw new Error(res.error);
     // The server repoints every [[wikilink]] aimed at the old stem; say how
     // many, since that is the part a user cannot verify by looking.
     editorStatus(`Renamed: ${res.links_rewritten} note(s) repointed`);
-    if (noteDrafts.has(currentNotePath)) noteDrafts.set(res.path, noteDrafts.get(currentNotePath));
-    noteDrafts.delete(currentNotePath);
     await loadNotes(selectedFolder);
-    await selectNote(res.path, null);
+    if (currentNotePath === path) await selectNote(res.path, null);
   } catch (e) {
     editorStatus(`Rename failed: ${e.message}`, true);
   }

@@ -1497,10 +1497,11 @@ class VaultManager:
             if conflito:
                 return conflito
             existing = decodificar_para_gravar(dados)
-            if dados.removeprefix(b"\xef\xbb\xbf").decode("utf-8", "replace") != existing:
+            cru = dados.removeprefix(b"\xef\xbb\xbf").decode("utf-8", "replace")
+            if cru.replace("\r\n", "\n").replace("\r", "\n") != existing:
                 # outra codificacao: o arquivo passa a UTF-8, e os bytes de antes ficam no historico
-                from .memoria import _guardar_versao
-                _guardar_versao(self.cfg, f.relative_to(self.cfg.vault).as_posix(), dados, "antes de passar a UTF-8")
+                from .historico_vault import guardar_versao
+                guardar_versao(self.cfg, f.relative_to(self.cfg.vault).as_posix(), dados, "antes de passar a UTF-8")
             stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
             append_content = append_content.replace("\x00", " ")  # o .md nao leva NUL, como o indice
             # O texto anexado passa pela mesma cobertura de segredo que write_note e save_note: este

@@ -22,6 +22,7 @@ from types import SimpleNamespace
 import pytest
 
 from delegation_core import historico_vault, notewriter, organizer, raiz_vault, session, vigia
+from delegation_core import restaurar_nota
 from delegation_core.config import Config
 
 HOOK = Path(__file__).resolve().parents[1] / "src" / "delegation_core" / "hooks" / "session_export.py"
@@ -372,7 +373,7 @@ def test_restaurar_do_historico_nao_recria_o_vault(vault_local, tmp_path):
     try:
         historico_vault.fotografar(cfg)
         os.rename(vault_local, vault_local.with_name("Vault-renomeado"))
-        r = historico_vault.restaurar(v, "Fixes/a.md", 1)
+        r = restaurar_nota.restaurar(v, "Fixes/a.md", 1)
     finally:
         for h in historico_vault._INSTANCIAS.values():
             h.fechar()

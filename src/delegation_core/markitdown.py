@@ -33,13 +33,41 @@ def textos_das_formas(formas) -> list[str]:
 
 
 def separador_do_csv(texto: str) -> str:
-    """O separador que se repete igual em mais linhas do comeco: o Excel em portugues grava `;`, e a virgula e o decimal."""
-    linhas = [re.sub(r'"[^"]*"', "", x) for x in texto.splitlines()[:20] if x.strip()]
+    """O separador que se repete igual em mais linhas do comeco: o Excel em portugues grava `;`, e a virgula e o decimal.
 
-    def nota(sep: str) -> tuple[int, int]:
-        vezes = Counter(n for n in (x.count(sep) for x in linhas) if n)
-        return max(((q, n) for n, q in vezes.items()), default=(0, 0))
-    return max(",;\t", key=nota)
+    Empatados, fica a virgula, a nao ser que toda virgula esteja entre dois algarismos."""
+    # O campo entre aspas sai inteiro, com as quebras de linha dele.
+    limpo = re.sub(r'(?:^|(?<=[,;\t]))"(?:[^"]|"")*"(?=[,;\t\r\n]|\Z)', "", texto[:200_000], flags=re.M)
+    linhas = [x for x in limpo.splitlines() if x.strip()][:20]
+    notas = {sep: max(Counter(n for n in (x.count(sep) for x in linhas) if n).values(), default=0) for sep in ";\t,"}
+    melhor = max(";\t", key=notas.__getitem__)
+    if notas[melhor] and notas[melhor] == notas[","]:
+        soltas = any("," in re.sub(r"(?<=\d),(?=\d)", "", x) for x in linhas)
+        return "," if soltas else melhor
+    return melhor if notas[melhor] > notas[","] else ","
+
+
+def _soltar_controles(tabela) -> None:
+    """Poe no lugar a celula e a linha que estao dentro de um controle de conteudo: `row.cells` nao as via."""
+    from docx.oxml.ns import qn
+    for sdt in list(tabela.iter(qn("w:sdt"))):
+        pai, dentro = sdt.getparent(), sdt.find(qn("w:sdtContent"))
+        if dentro is None or not any(e.tag in (qn("w:tr"), qn("w:tc")) for e in dentro.iter()) or pai.tag == qn("w:tc"):
+            continue
+        filhos = list(dentro)
+        if _vazio(sdt):
+            for t in [t for f in filhos for t in f.iter(qn("w:t"))]:
+                t.text = ""
+        for f in filhos:
+            sdt.addprevious(f)
+        pai.remove(sdt)
+
+
+def _vazio(sdt) -> bool:
+    """O controle que mostra o texto de ajuda ("Clique para digitar"), e nao um valor."""
+    from docx.oxml.ns import qn
+    props = sdt.find(qn("w:sdtPr"))
+    return props is not None and props.find(qn("w:showingPlcHdr")) is not None
 
 
 def blocos_do_docx(doc):
@@ -53,6 +81,7 @@ def blocos_do_docx(doc):
             if e.tag == qn("w:p"):
                 yield Paragraph(e, doc)
             elif e.tag == qn("w:tbl"):
+                _soltar_controles(e)
                 yield Table(e, doc)
             elif e.tag in (qn("w:sdt"), qn("w:sdtContent"), qn("w:ins"), qn("w:customXml")):
                 yield from anda(e)
@@ -65,8 +94,9 @@ def texto_do_docx(no) -> str:
     O `text` do python-docx so le o que esta direto no paragrafo: "30 dias" inserido com o controle de alteracoes
     sumia da frase, sem aviso (30/12/2026)."""
     from docx.oxml.ns import qn
-    fora = {qn(x) for x in ("w:pPr", "w:rPr", "w:tblPr", "w:trPr", "w:tcPr", "w:del", "w:moveFrom", "w:txbxContent")}
-    sinais = {qn("w:tab"): "\t", qn("w:br"): "\n", qn("w:cr"): "\n", qn("w:noBreakHyphen"): "-"}
+    fora = {qn(x) for x in ("w:pPr", "w:rPr", "w:tblPr", "w:trPr", "w:tcPr", "w:del", "w:moveFrom", "w:txbxContent", "w:rt")}
+    fora.add("{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback")  # repete o Choice
+    sinais = {qn("w:tab"): "\t", qn("w:ptab"): "\t", qn("w:br"): "\n", qn("w:cr"): "\n", qn("w:noBreakHyphen"): "-"}
     saida: list[str] = []
 
     def anda(e) -> None:
@@ -75,7 +105,7 @@ def texto_do_docx(no) -> str:
                 saida.append(f.text or "")
             elif f.tag in sinais:
                 saida.append(sinais[f.tag])
-            elif f.tag not in fora:
+            elif f.tag not in fora and not (f.tag == qn("w:sdt") and _vazio(f)):
                 anda(f)
                 if f.tag == qn("w:p"):
                     saida.append("\n")
@@ -152,7 +182,7 @@ class MarkItDown:
                 lines.append("")
             else:
                 sem_texto.append(i)
-        from .extractor import aviso_de_paginas_sem_texto
+        from .paginas_sem_texto import aviso_de_paginas_sem_texto
         return "\n".join(lines) + aviso_de_paginas_sem_texto(sem_texto)
 
     def _convert_docx(self, path: Path) -> str:

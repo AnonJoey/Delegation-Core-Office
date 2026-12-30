@@ -192,7 +192,7 @@ def existing_targets(content: str) -> set:
 
 
 # O item leva as linhas recuadas logo abaixo dele: o link novo entrava entre o item e o comentario dele.
-_RELATED_LIST_RE = re.compile(r"(?:[ \t]*[-*+][ \t][^\n]*(?:\n|\Z)(?:[ \t]+[^\s\n][^\n]*(?:\n|\Z))*|[ \t]*\n)*")
+_RELATED_LIST_RE = re.compile(r"(?:[ \t]*[-*+][ \t][^\n]*(?:\n|\Z)(?:[ \t]+(?!#{1,6}[ \t])[^\s\n][^\n]*(?:\n|\Z))*|[ \t]*\n)*")
 
 
 def add_related_links(content: str, new_links: list) -> str:
@@ -292,7 +292,7 @@ def relink_folder(
         rel = f.relative_to(cfg.vault).as_posix()
         # `_inbox`, `_processed` e `_dump` guardam originais, nao notas; `.lixeira` guarda o que foi esquecido, que
         # voltava para a busca.
-        if any(p.startswith((".", "_")) for p in rel.split("/")):
+        if rel.startswith("_") or any(p.startswith(".") for p in rel.split("/")):
             continue
         if VaultManager.classify_path(rel)[0] == "generated":
             continue

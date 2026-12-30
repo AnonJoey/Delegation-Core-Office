@@ -188,6 +188,12 @@ def upsert_records(vault, scope, records, source=None) -> dict:
     for r in records or []:
         if not isinstance(r, dict) or not str(r.get("text") or "").strip():
             raise ErroDeEscopo("every record needs text")
+        if not isinstance(r.get("metadata") or {}, dict):
+            raise ErroDeEscopo("metadata must be an object")
+        try:
+            json.dumps(r.get("metadata") or {})
+        except (TypeError, ValueError) as e:
+            raise ErroDeEscopo(f"metadata cannot be saved: {e}") from None
         if (r.get("metadata") or {}).get("providerRecordId"):
             _resolver(vault.cfg, r["metadata"]["providerRecordId"], escopo)
     saida = []
