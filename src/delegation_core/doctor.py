@@ -159,7 +159,7 @@ def check_config_keys(config_file: Path | None = None) -> dict:
     import difflib
     import json
 
-    from .config import CONFIG_FILE, Config
+    from .config import CONFIG_FILE, Config, conferir_tipos
 
     caminho = Path(config_file) if config_file is not None else CONFIG_FILE
     if not caminho.exists():
@@ -174,6 +174,10 @@ def check_config_keys(config_file: Path | None = None) -> dict:
                 "fix": f"corrigir o JSON de {caminho}"}
     campos = list(Config.__dataclass_fields__)
     soltas = sorted(k for k in dados if k not in Config.__dataclass_fields__)
+    _, trocas = conferir_tipos(dados)
+    if not soltas and trocas:
+        return {"check": "config_keys", "status": "warn", "detail": "valor de tipo errado: " + "; ".join(trocas),
+                "fix": f"corrigir o valor em {caminho} (true/false e numeros sem aspas)"}
     if not soltas:
         return {"check": "config_keys", "status": "ok", "detail": f"{len(dados)} chaves, todas conhecidas"}
     partes = []
@@ -181,7 +185,8 @@ def check_config_keys(config_file: Path | None = None) -> dict:
         perto = difflib.get_close_matches(k, campos, n=1, cutoff=0.8)
         partes.append(f"{k} (quis dizer {perto[0]}?)" if perto else k)
     return {"check": "config_keys", "status": "warn",
-            "detail": "chaves ignoradas pelo Config: " + ", ".join(partes),
+            "detail": "chaves ignoradas pelo Config: " + ", ".join(partes)
+            + ("; valor de tipo errado: " + "; ".join(trocas) if trocas else ""),
             "fix": f"remover ou corrigir em {caminho}; chave desconhecida nao vale e nao da erro"}
 
 

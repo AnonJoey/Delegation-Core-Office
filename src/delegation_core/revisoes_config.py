@@ -128,11 +128,15 @@ def reverter(revisao: int) -> dict:
                          f"Fix the file and run this again, or move it aside first: the revision then comes "
                          f"back without credentials and a new token is created on the next start")
     campos = config.Config.__dataclass_fields__
-    novo = {k: v for k, v in dados.items() if k in campos and not chave_secreta(k)}
+    certos, _ = config.conferir_tipos(dados)
+    novo = {k: v for k, v in certos.items() if not chave_secreta(k)}
     novo.update({k: v for k, v in antes.items() if k in campos and chave_secreta(k)})
     mantidas = sorted(k for k in set(dados) | set(antes)
                       if k in campos and chave_secreta(k) and dados.get(k) != antes.get(k))
-    config.Config(**novo).save()
+    cfg = config.Config(**novo)
+    cfg._no_arquivo = set(novo)
+    cfg._desconhecidas = {k: v for k, v in antes.items() if k not in campos}
+    cfg.save()
     antes_sem = {k: v for k, v in antes.items() if not chave_secreta(k)}
     dados_sem = {k: v for k, v in dados.items() if not chave_secreta(k)}
     return {"reverted_to": revisao, "changes": diferencas(antes_sem, dados_sem),

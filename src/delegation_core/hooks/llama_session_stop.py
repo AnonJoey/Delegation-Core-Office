@@ -83,9 +83,10 @@ def log_sem_repetir(msg: str) -> None:
 
 def load_config() -> dict:
     try:
-        return json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError):
+        dados = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
         return {}
+    return dados if isinstance(dados, dict) else {}
 
 
 def http_json(url: str, timeout: float = 3.0):
@@ -207,7 +208,10 @@ def main(raw: str | None = None) -> int:
         return 0
 
     cfg = load_config()
-    port = int(cfg.get("llama_port", 8181))
+    try:
+        port = int(cfg.get("llama_port", 8181))
+    except (TypeError, ValueError):
+        port = 8181
     binary = cfg.get("llama_binary", "llama-server")
 
     if http_json(f"http://127.0.0.1:{port}/health") is None:

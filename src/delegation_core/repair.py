@@ -104,7 +104,7 @@ def _ja_tratada(nota: Path) -> bool:
     reescrito.
     """
     try:
-        cabeca = nota.read_text(encoding="utf-8")[:800]
+        cabeca = nota.read_text(encoding="utf-8-sig")[:800]
     except OSError as e:
         logger.warning("nao consegui ler %s (%s) - tratando como ja tratada para "
                        "nao reescrever no escuro", nota, e)
@@ -150,7 +150,7 @@ def encontrar(cfg) -> dict:
 
 def _troca_o_corpo(nota: Path, toco: str) -> None:
     """Substitui o corpo pelo toco, preservando o frontmatter que existir."""
-    texto = nota.read_text(encoding="utf-8")
+    texto = nota.read_text(encoding="utf-8-sig")
     fim_fm = -1
     if texto.startswith("---\n"):
         fim_fm = texto.find("\n---\n", 4)

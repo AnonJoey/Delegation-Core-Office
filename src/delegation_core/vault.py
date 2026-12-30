@@ -1065,7 +1065,7 @@ class VaultManager:
                     skipped += 1
                     continue
                 try:
-                    content = f.read_text(encoding="utf-8")
+                    content = f.read_text(encoding="utf-8-sig")
                     if not force and self._indexada_igual(rel, content):
                         # So a data mudou. Carimba a data nova e nao reembute.
                         state[rel] = mtime
@@ -1223,7 +1223,7 @@ class VaultManager:
         except OSError:
             size = 0
         try:
-            for line in f.read_text(encoding="utf-8").splitlines()[:8]:
+            for line in f.read_text(encoding="utf-8-sig").splitlines()[:8]:
                 if line.startswith("title:"):
                     title = yaml_unquote_scalar(line.split(":", 1)[1])
                 elif line.startswith("date:"):
@@ -1339,7 +1339,7 @@ class VaultManager:
 
         by_stem = self.resolvable_link_targets()
         own_stem = target.stem.lower()
-        own_text = target.read_text(encoding="utf-8", errors="ignore")
+        own_text = target.read_text(encoding="utf-8-sig", errors="ignore")
         outbound = []
         for link in _countable_wikilinks(own_text):
             hit = by_stem.get(link.strip().lower())
@@ -1360,7 +1360,7 @@ class VaultManager:
             if f == target:
                 continue
             try:
-                content = f.read_text(encoding="utf-8", errors="ignore")
+                content = f.read_text(encoding="utf-8-sig", errors="ignore")
             except OSError:
                 continue
             if any(t.strip().lower() in own_names for t in _countable_wikilinks(content)):
@@ -1428,7 +1428,7 @@ class VaultManager:
         if erro:
             return [erro]
         try:
-            source_content = f.read_text(encoding="utf-8")
+            source_content = f.read_text(encoding="utf-8-sig")
         except Exception as e:
             return [{"error": f"Could not read note: {note_name} — {e}"}]
         source_path = f.relative_to(self.cfg.vault).as_posix()
@@ -1450,7 +1450,7 @@ class VaultManager:
             return erro
         folder = f.parent.name
         try:
-            existing = f.read_text(encoding="utf-8")
+            existing = f.read_text(encoding="utf-8-sig")
             stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
             append_content = append_content.replace("\x00", " ")  # o .md nao leva NUL, como o indice
             # O texto anexado passa pela mesma cobertura de segredo que write_note e save_note: este

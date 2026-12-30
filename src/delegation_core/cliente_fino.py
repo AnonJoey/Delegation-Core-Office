@@ -55,7 +55,14 @@ def _destino() -> tuple[int, str] | None:
             dados = json.load(f)
     except (OSError, ValueError):
         return None
+    if not isinstance(dados, dict):
+        return None
     porta = dados.get("dashboard_port", 8788)
+    if isinstance(porta, (str, float)):  # o Config tambem aceita "8788" e 8788.0
+        try:
+            porta = int(float(porta))
+        except (ValueError, OverflowError):
+            porta = 8788
     token = dados.get("server_token") or ""
     if not isinstance(porta, int) or not porta or not token:
         return None

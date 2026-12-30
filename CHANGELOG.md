@@ -17,6 +17,12 @@ This changelog is derived directly from the canonical versioning recorded across
 ### Fixed
 
 - **A setting changed in the dashboard no longer overwrites a `config.json` that is being edited by hand.** With the file unreadable, the save used the copy loaded when the daemon started and the edit was lost from the file. The dashboard now answers 409 with the reason and keeps the previous value, and `config_history` also keeps a copy of a file that is not text.
+- **`config.json` keeps only what was chosen.** Every save wrote all the settings, so the defaults of that day stayed frozen in the file and a later version could not change them; a key this version does not know was erased. A save now writes the keys already in the file, the ones that differ from the default and a short list other programs read directly, and gives unknown keys back as they were. A default frozen by an earlier version stays: with `"brief_processos_max_dias": 0.0` in the file, set it to 30 by hand if you want the new default.
+- **A value of the wrong type in `config.json` is read or refused, not taken as is.** `"processos_enabled": "false"` kept the feature on, because a non-empty text counts as true. Text that reads as true, false or a number is converted; anything else falls back to the default. `doctor` lists each one, without the value.
+- **Two programs saving `config.json` at the same time no longer lose a change or leave the file empty.** Both used the same temporary file, with no lock. The command line also saves only the settings it changed.
+- **The hooks read a hand-edited `config.json` as the daemon does.** `"session_transcripts": "off"`, `false` or `{"mode": "Off"}` turns capture off (it was read as `automatic`), and a file that is not a JSON object no longer raises an error in the hooks or passes the uninstall check.
+- **On Windows, the daemon shuts down cleanly when the app that started it is gone.** The signal it sent to itself ends the process at once on Windows, so the index checkpoint and the session cleanup did not run.
+- **A note saved as "UTF-8 with BOM" keeps its frontmatter.** Its title was the file name, the `client` filter did not find it and its aliases were not link targets. When delegation-core rewrites such a note, the mark is left out. Notes already indexed are read again after `delegation-core reindex --force` or their next edit.
 
 ---
 

@@ -91,7 +91,7 @@ def ler_nota(caminho: Path, tirar_related: bool = True) -> tuple[str, str]:
     o topo denso de uma pergunta sobre contencao de GPU foi uma nota cujo trecho
     casado era so o Related apontando para a nota certa.
     """
-    t = caminho.read_text(encoding="utf-8", errors="ignore")
+    t = caminho.read_text(encoding="utf-8-sig", errors="ignore")
     fm = _FM.match(t)
     titulo = caminho.stem
     if fm:

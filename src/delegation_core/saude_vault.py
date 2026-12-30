@@ -125,7 +125,7 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
                 resolvable.update(link_names_for_stem(note_stem))
                 continue
             try:
-                content = f.read_text(encoding="utf-8")
+                content = f.read_text(encoding="utf-8-sig")
             except Exception:
                 if is_dataless(f):
                     dataless_notes.append({"stem": note_stem, "folder": folder, "rel": rel})
@@ -433,7 +433,7 @@ def get_notes_needing_repair(vault, threshold: float | None = None) -> list[dict
         # down never surfaces for healing even when its quality_score is low.
         for f in fp.rglob("*.md"):
             try:
-                content = f.read_text(encoding="utf-8")
+                content = f.read_text(encoding="utf-8-sig")
                 fm = vault._parse_frontmatter(content)
                 nr = fm.get("needs_review", "").lower() == "true"
                 q_str = fm.get("quality_score")

@@ -66,7 +66,7 @@ def cmd_policy(args) -> int:
         if not regras:
             politicas.pop(args.client, None)
     cfg.tool_policies = politicas
-    cfg.save()
+    cfg.save_changed(["tool_policies"])
     print(f"saved. {args.client}: {json.dumps(politicas.get(args.client, {}))}")
     return 0
 

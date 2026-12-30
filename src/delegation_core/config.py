@@ -41,9 +41,12 @@ import json
 import logging
 import os
 import secrets
-from dataclasses import asdict, dataclass, field
+import tempfile
+from dataclasses import MISSING, asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
+from types import UnionType
+from typing import get_args, get_origin
 from .arquivos_json import substituir
 
 logger = logging.getLogger("config")
@@ -170,6 +173,86 @@ def guardar_revisao_anterior(arquivo: Path, novo_texto: str) -> Path | None:
     for velho in sorted(d.glob("*.json"), reverse=True)[REVISOES_MANTER:]:
         velho.unlink(missing_ok=True)
     return destino
+
+
+#: Chaves que hooks, instalador e cliente leem direto do arquivo, ou cujo padrao depende de outra chave
+#: (`search_threshold`, do modelo): vao para o arquivo mesmo com o valor padrao.
+SEMPRE_GRAVADAS = frozenset({
+    "vault_path", "vault_folders", "engine_mode", "llama_binary", "llama_port", "search_threshold",
+    "server_port", "server_token", "client_tokens", "tool_policies", "dashboard_port", "session_transcripts",
+})
+
+_TEXTO_LIGA = {"true": True, "yes": True, "on": True, "1": True,
+               "false": False, "no": False, "off": False, "0": False, "": False}
+
+
+def _converter(valor, tipo):
+    """`valor` no tipo do campo. Levanta ValueError quando nao ha leitura unica."""
+    aceita_nulo = False
+    if isinstance(tipo, UnionType):
+        aceita_nulo = type(None) in get_args(tipo)
+        tipo = next(t for t in get_args(tipo) if t is not type(None))
+    tipo = get_origin(tipo) or tipo
+    if valor is None:
+        if aceita_nulo:
+            return None
+        if tipo is bool:
+            return False  # null desliga, como nos hooks
+        raise ValueError
+    if tipo is bool:
+        if isinstance(valor, bool):
+            return valor
+        if isinstance(valor, str) and valor.strip().lower() in _TEXTO_LIGA:
+            return _TEXTO_LIGA[valor.strip().lower()]
+        if isinstance(valor, (int, float)):
+            return bool(valor)
+        raise ValueError
+    if tipo in (int, float):
+        if isinstance(valor, bool):
+            if valor:
+                raise ValueError
+            return tipo(0)  # false num limite sempre valeu 0
+        if not isinstance(valor, (int, float, str)):
+            raise ValueError
+        try:
+            numero = float(valor)
+            if numero != numero or numero in (float("inf"), float("-inf")) or (tipo is int and numero != int(numero)):
+                raise ValueError
+        except OverflowError:
+            raise ValueError from None
+        if isinstance(valor, tipo):
+            return valor
+        return int(numero) if tipo is int else (valor if isinstance(valor, int) else numero)
+    if not isinstance(valor, tipo):
+        raise ValueError
+    return valor
+
+
+def conferir_tipos(dados: dict) -> tuple[dict, list[str]]:
+    """(as chaves conhecidas com o valor no tipo do campo, o que foi trocado, em texto).
+
+    `"processos_enabled": "false"` e texto, e texto nao vazio vale como verdadeiro: o recurso que a pessoa
+    desligou ficava ligado. O que nao da para ler no tipo do campo sai do resultado e vale o padrao. O
+    texto da troca nao traz o valor do arquivo, que pode ser credencial.
+    """
+    certos, trocas = {}, []
+    for k, v in dados.items():
+        campo = Config.__dataclass_fields__.get(k)
+        if campo is None:
+            continue
+        try:
+            novo = _converter(v, campo.type)
+        except (ValueError, TypeError):
+            trocas.append(f"{k}: {type(v).__name__} is not valid here, using the default")
+            continue
+        if type(novo) is not type(v) and not (v is None and campo.type is bool):
+            trocas.append(f"{k}: {type(v).__name__} read as {json.dumps(novo)}")
+        certos[k] = novo
+    return certos, trocas
+
+
+def _padrao(campo):
+    return campo.default if campo.default is not MISSING else campo.default_factory()
 
 
 class ConfigIlegivel(RuntimeError):
@@ -902,9 +985,14 @@ class Config:
                 except OSError:
                     pass
                 data = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
-                known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+                known, trocas = conferir_tipos(data)
+                for troca in trocas:
+                    logger.warning("%s: %s", CONFIG_FILE.name, troca)
                 cfg = cls(**known)
-                if "search_threshold" not in data:
+                # Fora dos campos, como `_ilegivel`: o que o save() precisa saber do arquivo lido.
+                cfg._no_arquivo = set(known)
+                cfg._desconhecidas = {k: v for k, v in data.items() if k not in cls.__dataclass_fields__}
+                if "search_threshold" not in known:
                     from .embeddings import profile_for
                     cfg.search_threshold = profile_for(cfg.bge_model).get("search_threshold", 0.50)
                 return cfg
@@ -939,11 +1027,15 @@ class Config:
             disco._recusar_se_ilegivel()
             for nome in nomes:
                 setattr(disco, nome, getattr(self, nome))
-            disco.save()
+            # Pedido por nome: fica escrito mesmo quando o valor e igual ao padrao de hoje.
+            disco._no_arquivo = set(getattr(disco, "_no_arquivo", ())) | set(nomes)
+            disco._gravar()
             if disco is not self:
                 for nome in self.__dataclass_fields__:
                     if nome not in nomes:
                         setattr(self, nome, getattr(disco, nome))
+                self._no_arquivo = set(disco._no_arquivo)
+                self._desconhecidas = dict(getattr(disco, "_desconhecidas", {}))
 
     def _recusar_se_ilegivel(self) -> None:
         motivo = getattr(self, "_ilegivel", "")
@@ -953,7 +1045,28 @@ class Config:
                 f"with defaults. Fix the file, or move it aside and run setup again. "
                 f"Earlier versions: {CONFIG_DIR / 'config_history'}")
 
+    def _para_gravar(self) -> dict:
+        """O que vai para o arquivo: a chave que ja estava nele, a que difere do padrao e SEMPRE_GRAVADAS.
+
+        Gravar todos os campos congelava os padroes do dia: uma instalacao que rodou `token create` na
+        v0.18.0 ficou com `brief_processos_max_dias: 0.0` escrito e nao recebeu o padrao 30 da versao
+        seguinte. Chave que esta versao nao conhece volta como estava: pode ser de uma versao mais nova.
+        """
+        no_arquivo = getattr(self, "_no_arquivo", set())
+        dados = {k: v for k, v in asdict(self).items()
+                 if k in no_arquivo or k in SEMPRE_GRAVADAS or v != _padrao(self.__dataclass_fields__[k])}
+        return {**getattr(self, "_desconhecidas", {}), **dados}
+
     def save(self):
+        """Persist the config under the config file lock. See `_gravar` for how it is written."""
+        from .locking import arquivo_travado
+
+        self._recusar_se_ilegivel()
+        criar_pasta_de_config()
+        with arquivo_travado(CONFIG_FILE):
+            self._gravar()
+
+    def _gravar(self) -> None:
         """Persist the config, atomically, never leaving a half-written one.
 
         `write_text` truncates the destination before writing, so a process that
@@ -977,14 +1090,17 @@ class Config:
         """
         self._recusar_se_ilegivel()
         criar_pasta_de_config()
-        dados = json.dumps(asdict(self), indent=2)
+        dados = json.dumps(self._para_gravar(), indent=2)
         try:
             guardar_revisao_anterior(CONFIG_FILE, dados)
         except Exception as e:  # noqa: BLE001 - historico e acessorio, gravar nao
             logger.warning("config history not saved: %s", e)
-        tmp = CONFIG_FILE.with_suffix(".json.tmp")
+        # Nome unico: com o nome fixo, dois processos gravando juntos usavam o mesmo temporario e um
+        # deles publicava o arquivo vazio que o outro tinha acabado de abrir.
+        fd, nome_tmp = tempfile.mkstemp(prefix=CONFIG_FILE.name + ".", suffix=".tmp", dir=CONFIG_FILE.parent)
+        tmp = Path(nome_tmp)
         try:
-            with tmp.open("w", encoding="utf-8") as fh:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 try:
                     os.chmod(tmp, 0o600)
                 except (OSError, AttributeError):
