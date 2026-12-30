@@ -794,3 +794,10 @@ def test_o_resumo_do_update_mostra_o_passo_que_falhou_e_nao_diz_updated(cenario,
     assert "FALHOU register_service" in " ".join(saida.split())
     assert "Updated." not in saida
     assert "service_not_registered" in saida and "Failed to enable unit: nao deu" in " ".join(saida.split())
+
+
+def test_lixo_de_editor_na_fonte_nao_conta_como_diferenca(tmp_path):
+    fonte, instalado = tmp_path / "r" / "src" / "delegation_core", tmp_path / "i"
+    _arvore(fonte, {"a.py": b"1", "._a.py": b"x", "Thumbs.db": b"x", "a.py.orig": b"x", "a.py~": b"x", "b.orig.py": b"2"})
+    _arvore(instalado, {"a.py": b"1"})
+    assert installer.instalado_difere_da_fonte(tmp_path / "r", instalado) == ["b.orig.py"]

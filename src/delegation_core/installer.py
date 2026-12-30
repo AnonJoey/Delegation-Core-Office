@@ -188,6 +188,12 @@ def _hash_arquivo(caminho: Path) -> str:
     return hashlib.sha256(caminho.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def _e_lixo_de_editor(nome: str) -> bool:
+    """Arquivo que o sistema ou o editor deixa ao lado do codigo e que o pip copia ou nao: nao e codigo."""
+    return (nome in (".DS_Store", "Thumbs.db", "desktop.ini") or nome.startswith("._")
+            or nome.endswith(("~", ".orig", ".rej", ".swp")))
+
+
 def instalado_difere_da_fonte(raiz: Path, instalado: Path | None = None) -> list[str] | None:
     """Arquivos do pacote instalado que diferem do codigo-fonte, ou None se nao da para comparar.
 
@@ -209,7 +215,7 @@ def instalado_difere_da_fonte(raiz: Path, instalado: Path | None = None) -> list
         return {str(f.relative_to(base)).replace("\\", "/"): _hash_arquivo(f)
                 for f in base.rglob("*")
                 if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"
-                and f.name != ".DS_Store"}  # o Finder cria um em cada pasta que mostra
+                and not _e_lixo_de_editor(f.name)}
 
     a, b = _mapa(fonte), _mapa(instalado)
     a.update({f"painel_web/{nome}": h for nome, h in _mapa(raiz / "dashboard" / "src").items()})

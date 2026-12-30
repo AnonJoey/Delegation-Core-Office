@@ -73,3 +73,30 @@ def test_trocar_o_modo_no_painel_troca_as_instrucoes(monkeypatch):
         assert "ask_vault" not in server.mcp.instructions
     finally:
         server.mcp.instructions = antes
+
+
+def _grava_no_meio(monkeypatch, chamada):
+    """`chamada(objeto velho)` depois de a CLI ter criado um token no arquivo."""
+    Config(engine_mode="hybrid").save()
+    velho = Config.load()
+    cli = Config.load()
+    cli.client_tokens = {"ana": {"token": "t" * 32, "scope": "read"}}
+    cli.save_changed(["client_tokens"])
+    chamada(velho)
+    return json.loads(config_mod.CONFIG_FILE.read_text())
+
+
+def test_primeira_abertura_nao_apaga_o_que_a_cli_gravou(monkeypatch, tmp_path):
+    from delegation_core import primeira_abertura
+    disco = _grava_no_meio(monkeypatch, lambda c: primeira_abertura.configurar(c, str(tmp_path / "Vault")))
+    assert disco["vault_path"] == str((tmp_path / "Vault").resolve()) and "ana" in disco["client_tokens"]
+
+
+def test_quarentena_nao_apaga_o_que_a_cli_gravou(monkeypatch, tmp_path):
+    from delegation_core import recuperacao
+
+    def chamada(c):
+        c.vault_path = str(tmp_path / "v")
+        recuperacao.pos_em_quarentena(c, motivo="teste", novo_caminho=str(tmp_path / "indice_novo"))
+    disco = _grava_no_meio(monkeypatch, chamada)
+    assert disco["index_path"] == str(tmp_path / "indice_novo") and "ana" in disco["client_tokens"]

@@ -221,7 +221,7 @@ def pos_em_quarentena(cfg, motivo: str, novo_caminho: str | None = None) -> dict
     if relocado is not None and relocado != antigo:
         cfg.index_path = str(relocado)
         try:
-            cfg.save()
+            cfg.save_changed(["index_path"])
         except Exception as e:
             logger.warning("Nao consegui gravar index_path na config (%s); o indice "
                            "novo fica em %s so ate o daemon reiniciar", e, relocado)

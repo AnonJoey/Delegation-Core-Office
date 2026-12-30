@@ -7,11 +7,11 @@ import json
 import unicodedata
 
 import pytest
-from test_indice_sqlite_vault import _vault
 
 from delegation_core import memoria, notewriter, session
 from delegation_core.linker import inject_backlinks
 from delegation_core.secao_da_nota import secao, titulos
+from tests.test_indice_sqlite_vault import _vault
 
 SUB = "Reference/clientes/daily-longa.md"
 TEXTO = "---\ntitle: Daily longa\n---\nA daily da equipe comeca as quatorze horas."
