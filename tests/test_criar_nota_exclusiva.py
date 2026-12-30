@@ -78,7 +78,10 @@ def _notas(vault, pasta):
 def test_criar_nota_devolve_o_destino_quando_esta_livre(tmp_path):
     dest = tmp_path / "2026-12-29-nota.md"
     assert notes.criar_nota(dest, "um\n") == dest
-    assert dest.read_bytes() == b"um\n"
+    # O fim de linha e o de `Path.write_text`: no Windows o arquivo sai com CRLF.
+    igual = tmp_path / "igual.md"
+    igual.write_text("um\n", encoding="utf-8")
+    assert dest.read_bytes() == igual.read_bytes()
 
 
 def test_criar_nota_nao_grava_por_cima_mesmo_com_a_pergunta_cega(tmp_path, pergunta_cega):
