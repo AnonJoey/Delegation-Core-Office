@@ -89,7 +89,7 @@ def test_unidade_e_plist_com_caminho_que_o_formato_interpreta(monkeypatch):
     caminho = "/home/a b/50% R&D/$x/delegation-core"
     monkeypatch.setattr(service, "_executable", lambda: caminho)
     linha = next(l for l in service.systemd_unit_text().splitlines() if l.startswith("ExecStart="))
-    assert linha == 'ExecStart="/home/a b/50%% R&D/$$x/delegation-core" run'
+    assert linha == 'ExecStart="/home/a b/50%% R&D/$x/delegation-core" run'
     assert len(shlex.split(linha.split("=", 1)[1])) == 2
     assert plistlib.loads(service.launchd_plist_text().encode())["ProgramArguments"] == [caminho, "run"]
     monkeypatch.setattr(service, "_executable", lambda: "/opt/x/delegation-core")
@@ -122,3 +122,63 @@ def test_tarefa_do_windows_sem_o_prazo_de_72_horas(monkeypatch, tmp_path, codigo
     r = service.install()
     assert r["status"] == "installed" and ("72 hours" in r["hint"]) is bool(codigo)
     assert "'delegation-core'" in pedidos[1][-1] and "ExecutionTimeLimit ([TimeSpan]::Zero)" in pedidos[1][-1]
+
+
+@pytest.mark.parametrize("abre, dentro", [("```text", FM), ("```yml", FM), ("````markdown", FM), ("Here is the note:\n```markdown", "")])
+def test_embrulhos_que_o_modelo_usa_saem(abre, dentro):
+    corpo = dentro + "## A\ntexto\n\n```bash\nls\n```\nfim\n"
+    limpa = synthesizer.sanitize_note(f"{abre}\n{corpo}{'`' * abre.count('`')}")
+    assert limpa.count("```") == 2 and "```bash\nls\n```\nfim" in limpa
+    assert limpa.startswith("---\n") or not dentro
+
+
+def test_codigo_da_nota_antes_de_uma_regua_fica_inteiro():
+    nota = FM + "## A\n\n```bash\nls\n```\n---\n\n## B\ntexto\n\n```\nx\n```\nfim"
+    assert synthesizer.sanitize_note(nota) == nota
+
+
+def test_nota_embrulhada_e_cortada_no_segundo_bloco():
+    limpa = synthesizer.sanitize_note("```markdown\n" + FM + "## A\n```bash\nls\n```\n## B\n```python\nx = 1")
+    assert limpa.endswith("## A\n```bash\nls\n```\n## B\n```python\nx = 1")
+
+
+def test_so_o_frontmatter_cercado_com_bloco_depois():
+    limpa = synthesizer.sanitize_note("```yaml\n---\ntitle: x\n---\n\n```\n\n## A\n```\nls\n```\nfim")
+    assert limpa.startswith("---\ntitle:") and limpa.endswith("## A\n```\nls\n```\nfim")
+
+
+def test_titulo_dentro_de_codigo_nao_e_secao_vazia():
+    nota = "## A\n\n```\n## passo 1\n## passo 2\n```\nfim"
+    assert synthesizer.sanitize_note(nota) == nota
+
+
+def test_texto_repetido_nao_custa_o_quadrado():
+    import time
+    t0 = time.perf_counter()
+    for trecho in ("\n\nThis is mais uma frase.", "\n[Page 3]\ntexto"):
+        assert synthesizer.sanitize_note("## A\n" + trecho * 4000 + "\n## Z\nfim").endswith("## Z\nfim")
+    assert time.perf_counter() - t0 < 2
+
+
+@pytest.mark.parametrize("bloco", ["- ```bash\n  # instala\n  ```", "```npm install```", "1. passo\n\n    ```\n    # x\n    ```"])
+def test_cerca_em_lista_e_codigo_na_linha_nao_engolem_as_secoes(bloco):
+    texto = f"# A\num\n\n{bloco}\n\n# B\ndois\n\n# C\ntres\n"
+    assert [t for t, _ in splitter._split_by_headings(texto)] == ["A", "B", "C"]
+
+
+def test_pasta_de_outra_instalacao_e_recusada_e_a_nota_do_usuario_fica(tmp_path, monkeypatch):
+    from delegation_core import config
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "real")
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "real" / "config.json")
+    base = tmp_path / "meu"
+    nota = base / "vault" / next(iter(test_drive.AMOSTRAS))
+    nota.parent.mkdir(parents=True)
+    nota.write_text("minha")
+    test_drive.preparar(base)
+    test_drive.preparar(base)  # a dele mesmo pode ser refeita
+    assert nota.read_text() == "minha"
+    arq = base / ".delegation_core" / "config.json"
+    arq.write_text('{"vault_path": "/outro"}')
+    with pytest.raises(ValueError, match="another install"):
+        test_drive.preparar(base)
+    assert arq.read_text() == '{"vault_path": "/outro"}'

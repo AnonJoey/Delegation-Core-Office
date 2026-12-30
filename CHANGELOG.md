@@ -29,6 +29,9 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **`test-drive --dir` refuses a folder that belongs to another install**, keeps notes that were already there, and a failed `--from` copy leaves nothing half done.
+- **A reindex in which no note could be written is a failure.** With the embedding server down or the disk full, the schedule and the job said "ok", `reindex` printed "0 notes indexed" with a check mark, and a pending rebuild of the index was marked as done. It counts when nothing was indexed and either every note failed or ten or more did; the notes stay for the next run.
+- **`delegation-core policy set` refuses a tool that does not exist**, and suggests the closest names. A rule for `vault_forget` was saved and blocked nothing. `policy show` points out rules like that already in the file.
 - **Save in Settings writes only what was changed, and stays off until the settings load.** When the load failed, Save wrote the defaults of the page over the whole configuration and said "Settings saved". A save with nothing changed turned `llama_ngl: 0` into 999 and rounded `search_threshold` to steps of 0.05.
 - **`/api/config/update` checks every field before it applies any**, and answers 400 with the reason. A bad value in the middle left the earlier ones in the memory of the daemon and out of the file, and values such as `NaN` or a context below zero were written. A write that fails (disk full) also puts the memory back.
 - **The dashboard opened from another machine, or on a changed port, talks to the address it was opened from.** It called port 8788 of the machine of the reader, and every tab was empty.
@@ -36,7 +39,7 @@ This changelog is derived directly from the canonical versioning recorded across
 - **Saving a note with `content` that is not text answers 400.** `null` was written as the word "None" over the note.
 - **A finished step keeps the time it was finished**, its box cannot be unticked, and a step number outside the process answers 400.
 - **`[[R&D]]` opens from the note view.** The target was escaped twice, so any title with `&` or quotes was not found.
-- **Start llama.cpp says when the binary does not exist**, and the Observatory link carries the token of the page.
+- **Start llama.cpp says when the binary or the model file does not exist**, and the Observatory link carries the token of the page.
 - **`test-drive --dir` no longer removes a folder that already existed.** It deleted the whole folder on exit, with whatever was in it. Only a folder the command created is removed.
 - **A synthesised note is no longer cut at a paragraph that starts with "This is", "Note that", "File:" or "Rules:".** Everything after it was dropped. Code blocks in the note keep their fences, and a heading that only has subsections stays.
 - **A comment inside a code block does not split a file from `_inbox`.** `# install` in a script became the title of a note, and the block was broken in two.

@@ -80,7 +80,6 @@ import json
 import logging
 import re
 import sys
-import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -467,7 +466,9 @@ def _ajustes_validos(data: dict) -> tuple[dict, str]:
             novos[campo] = tipo(valor)
     for campo in ("synthesis_enabled", "web_search_enabled"):
         if campo in data:
-            novos[campo] = _booleano(data[campo], getattr(_cfg, campo))
+            novos[campo] = _booleano(data[campo], False)
+            if novos[campo] != _booleano(data[campo], True):
+                return {}, f"{campo} must be true or false"
     return novos, ""
 
 
@@ -1313,12 +1314,12 @@ class _Handler(BaseHTTPRequestHandler):
         # engine.py) — run it in a background thread so this request returns
         # immediately; the frontend already polls /api/status every 5s and
         # will see llama_state flip to "online" once it's actually up.
-        binario = str(_cfg.llama_binary or "")
-        if not binario or not (Path(binario).expanduser().is_file() or shutil.which(binario)):
-            # A subida acontece em segundo plano, e a falha dela so ia para o log.
-            self._send_json({"error": f"llama_binary not found: {binario or '(not set)'}"}, status=400)
-            return
         engine = _get_engine()
+        if not engine.pode_subir():
+            # A subida acontece em segundo plano, e a falha dela so ia para o log.
+            self._send_json({"error": f"nothing to start: check llama_binary ({_cfg.llama_binary or 'not set'}) "
+                                      f"and llama_model ({_cfg.llama_model or 'not set'})"}, status=400)
+            return
         threading.Thread(target=engine._start_locked, daemon=True).start()
         self._send_json({"status": "starting"})
 

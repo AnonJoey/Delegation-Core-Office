@@ -121,9 +121,10 @@ def _windows_launcher_text(visible: bool = False) -> str:
 
 
 def _exec_do_systemd(caminho: str) -> str:
-    """O caminho como a unit le: `%` abre um especificador, `$` uma variavel, e o espaco separa argumentos."""
-    literal = caminho.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
-    return f'"{literal}"' if literal != caminho or " " in caminho or "'" in caminho else caminho
+    """O caminho como a unit le: `%` abre um especificador e o espaco separa argumentos. O `$`
+    fica: o systemd nao troca variavel no caminho do executavel, e `$$` ali vira um arquivo que nao existe."""
+    literal = caminho.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    return f'"{literal}"' if literal != caminho or " " in caminho or "$" in caminho or "'" in caminho else caminho
 
 
 def systemd_unit_text() -> str:

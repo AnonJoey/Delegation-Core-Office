@@ -35,6 +35,7 @@ def painel(tmp_path, monkeypatch):
 @pytest.mark.parametrize("ruim", [
     {"max_tokens": 1e999}, {"max_tokens": -5}, {"max_tokens": 1.5}, {"max_tokens": True}, {"search_threshold": float("nan")},
     {"search_threshold": 3}, {"llama_ctx": -1}, {"llama_model": None}, {"engine_mode": "zzz"}, {"llama_ngl": "x"},
+    {"synthesis_enabled": "talvez"},
 ])
 def test_um_campo_ruim_nao_aplica_nenhum(painel, ruim):
     antes = painel.disco()

@@ -2254,12 +2254,16 @@ function setupSettingsModal() {
   });
 }
 
+let pedidoDeAjustes = 0;
+
 async function loadSettings() {
   const saveBtn = document.getElementById("settings-save-btn");
+  const meu = ++pedidoDeAjustes;   // aberta duas vezes seguidas, a carga atrasada apagava o que ja se digitou
   ajustesCarregados = null;
   saveBtn.disabled = true;
   try {
     const data = await apiGet("/api/config");
+    if (meu !== pedidoDeAjustes) return;
     currentSettingsData = data;
     const cfg = data.config || {};
 
@@ -2306,6 +2310,7 @@ async function loadSettings() {
     ajustesCarregados = lerAjustes();
     saveBtn.disabled = false;
   } catch (e) {
+    if (meu !== pedidoDeAjustes) return;
     console.error("Could not load settings:", e);
     alert(`Could not load the settings: ${e.message}. Save stays off until they load.`);
   }

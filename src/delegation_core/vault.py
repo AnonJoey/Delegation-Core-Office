@@ -120,6 +120,10 @@ def _mtime(f: Path) -> float:
         return 0.0
 
 
+class ReindexFalhou(RuntimeError):
+    """O reindex terminou sem conseguir gravar nota nenhuma."""
+
+
 class VaultManager:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -1075,6 +1079,7 @@ class VaultManager:
         count = 0
         skipped = 0
         igual = 0
+        falhou = 0
         on_disk: set[str] = set()
 
         for folder in self.cfg.vault_folders:
@@ -1121,9 +1126,13 @@ class VaultManager:
                         # deleted but not rewritten hides it from every later
                         # incremental run — the note would stay missing from search
                         # until someone thought to force a full reindex.
+                        falhou += 1
                         logger.warning("Index write failed for %s — left unstamped for retry", rel)
                 except Exception as e:
+                    falhou += 1
                     logger.warning("Could not index %s: %s", f.name, e)
+        if falhou:
+            logger.warning("Reindex: %d note(s) could not be read or indexed; left for the next run", falhou)
 
         try:
             with _chroma_write_lock:
@@ -1216,6 +1225,10 @@ class VaultManager:
             logger.info("Reindex: %d indexed, %d unchanged (skipped), "
                         "%d with new mtime but same text (stamped only)",
                         count, skipped, igual)
+        # Nada entrou: o servidor de embedding caiu, o disco encheu. Devolver 0 dizia "feito" a agenda, ao job e a
+        # reconstrucao, que apagava o pedido. Nota avulsa que nunca entra nao repete o alerta em toda rodada.
+        if falhou and not count and (falhou >= 10 or not (skipped or igual)):
+            raise ReindexFalhou(f"no note could be indexed: {falhou} failed, the reason for each is in the log")
         return count
 
     # ── maintenance helpers ───────────────────────────────────────────────────

@@ -51,17 +51,16 @@ def _post(port, path):
 
 @pytest.fixture(autouse=True)
 def motor_instalado(monkeypatch):
-    """A rota confere o binario antes de responder "starting"."""
-    import sys
-    monkeypatch.setattr(dashboard_api, "_cfg", Config(llama_binary=sys.executable))
+    monkeypatch.setattr(dashboard_api, "_cfg", Config())
 
 
-def test_start_sem_o_binario_diz_o_motivo(server, monkeypatch):
-    monkeypatch.setattr(dashboard_api, "_get_engine", lambda: pytest.fail("nao devia subir"))
-    for binario in ("", "/nao/existe/llama-server"):
-        monkeypatch.setattr(dashboard_api._cfg, "llama_binary", binario)
-        status, body = _post(server, "/api/llama/start")
-        assert status == 400 and "llama_binary" in body["error"]
+def test_start_sem_o_que_subir_diz_o_motivo(server, monkeypatch):
+    engine = FakeEngine()
+    engine.pode_subir = lambda: False
+    monkeypatch.setattr(dashboard_api, "_get_engine", lambda: engine)
+    monkeypatch.setattr(dashboard_api._cfg, "llama_model", "/nao/existe.gguf")
+    status, body = _post(server, "/api/llama/start")
+    assert status == 400 and "/nao/existe.gguf" in body["error"] and not engine.started.is_set()
 
 
 class FakeEngine:
@@ -71,6 +70,9 @@ class FakeEngine:
     def __init__(self):
         self.started = threading.Event()   # set as soon as _start_locked runs
         self.release = threading.Event()   # gate: _start_locked blocks until set
+
+    def pode_subir(self):
+        return True
 
     def _start_locked(self):
         self.started.set()

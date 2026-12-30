@@ -1429,11 +1429,11 @@
   {
    "arquivos": 145,
    "caminho": "",
-   "linhas": 38869,
+   "linhas": 38939,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 38869
+    "autoral": 38939
    }
   },
   {
@@ -1539,6 +1539,16 @@
    }
   },
   {
+   "arquivos": 6,
+   "caminho": "governanca/",
+   "linhas": 445,
+   "nome": "governanca",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 445
+   }
+  },
+  {
    "arquivos": 3,
    "caminho": "agenda/",
    "linhas": 442,
@@ -1556,16 +1566,6 @@
    "origem": "ai-memory",
    "por_origem": {
     "ai-memory": 432
-   }
-  },
-  {
-   "arquivos": 6,
-   "caminho": "governanca/",
-   "linhas": 429,
-   "nome": "governanca",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 429
    }
   },
   {
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 94248,
-  "linhas_autorais": 47475,
+  "linhas": 94334,
+  "linhas_autorais": 47561,
   "modulos": 26,
   "testes": {
    "arquivos": 480,
-   "funcoes": 4766
+   "funcoes": 4776
   }
  },
  "versao": "0.18.1"

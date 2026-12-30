@@ -12,7 +12,7 @@ import pytest
 from delegation_core.config import Config
 from delegation_core.embeddings import effective_chunk_chars
 from delegation_core.extractor import is_dataless
-from delegation_core.vault import VaultManager
+from delegation_core.vault import ReindexFalhou, VaultManager
 
 
 # ── HIGH: legacy collection adoption must check the vectors, not just the name ──
@@ -149,7 +149,8 @@ def test_a_note_whose_write_failed_is_left_unstamped(tmp_path):
     (tmp_path / "Notes").mkdir()
     (tmp_path / "Notes" / "a.md").write_text("# a", encoding="utf-8")
     vm = _vault_with(tmp_path, _Coll(fail_upsert=True))
-    vm.reindex_vault()
+    with pytest.raises(ReindexFalhou):
+        vm.reindex_vault()
 
     state = vm._load_index_state()
     assert "Notes/a.md" not in state, "a failed write must stay retryable"

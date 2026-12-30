@@ -934,9 +934,13 @@ def cmd_reindex(args):
         console.print(f"[green]✓[/green]  {job.get('result')} notes indexed (by the daemon).")
         return
 
-    from .vault import VaultManager
+    from .vault import ReindexFalhou, VaultManager
     vault = VaultManager(cfg)
-    count = vault.reindex_vault(force=force, **({"aceitar_sumico": True} if aceitar else {}))
+    try:
+        count = vault.reindex_vault(force=force, **({"aceitar_sumico": True} if aceitar else {}))
+    except ReindexFalhou as e:
+        console.print(f"[red]Reindex failed:[/red] {e}", highlight=False)
+        sys.exit(1)
     console.print(f"[green]✓[/green]  {count} notes indexed.")
 
 
@@ -1782,11 +1786,15 @@ def _reindex_everything(console, cfg):
     import json
     from .config import CONFIG_DIR
     from .ingest import IngestManager
-    from .vault import VaultManager
+    from .vault import ReindexFalhou, VaultManager
 
     vault = VaultManager(cfg)
     console.print(f"  reindexando {cfg.vault_path} ...")
-    count = vault.reindex_vault(force=True)
+    try:
+        count = vault.reindex_vault(force=True)
+    except ReindexFalhou as e:
+        console.print(f"  [red]Reindex failed:[/red] {e}", highlight=False)
+        sys.exit(1)
     console.print(f"  [green]✓[/green]  {count} notas indexadas")
 
     registry_path = CONFIG_DIR / "ingested_sources.json"

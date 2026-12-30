@@ -71,16 +71,33 @@ def preparar(base: Path | None = None, origem: Path | None = None, porta: int = 
             raise ValueError(f"test-drive directory {home} overlaps the real install at {proibido.resolve()}")
 
     vault = home / "vault"
+    arq = home / ".delegation_core" / "config.json"
+    if arq.exists():
+        # So a de um test-drive anterior nesta pasta pode ser regravada.
+        try:
+            dela = json.loads(arq.read_text(encoding="utf-8")).get("vault_path")
+        except (OSError, ValueError, AttributeError):
+            dela = None
+        if dela != str(vault):
+            raise ValueError(f"{arq} belongs to another install")
     if origem is not None:
         origem = Path(origem).expanduser()
         if not origem.is_dir():
             raise ValueError(f"--from {origem} is not a directory")
-        shutil.copytree(origem, vault, symlinks=False, ignore_dangling_symlinks=True, ignore=shutil.ignore_patterns(".chroma*", ".historico", ".lixeira"))
+        nova = not vault.exists()
+        try:
+            shutil.copytree(origem, vault, symlinks=False, ignore_dangling_symlinks=True,
+                            ignore=shutil.ignore_patterns(".chroma*", ".historico", ".lixeira"))
+        except (OSError, shutil.Error):
+            if nova:
+                shutil.rmtree(vault, ignore_errors=True)  # a copia pela metade
+            raise
     else:
         for rel, texto in AMOSTRAS.items():
             p = vault / rel
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(texto, encoding="utf-8")
+            if not p.exists():
+                p.write_text(texto, encoding="utf-8")
     for pasta in PASTAS:
         (vault / pasta).mkdir(parents=True, exist_ok=True)
     if real_vault is not None and _dentro(vault, real_vault):
@@ -97,7 +114,6 @@ def preparar(base: Path | None = None, origem: Path | None = None, porta: int = 
         # CPU: o daemon real ja ocupa a GPU com o BGE e o llama-server.
         "embed_device": "cpu",
     }
-    arq = cfg_dir / "config.json"
     arq.write_text(json.dumps(dados, indent=2), encoding="utf-8")
     arq.chmod(0o600)
 

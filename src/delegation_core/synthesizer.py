@@ -235,9 +235,11 @@ _PROMPTS: dict[str, dict[str, str]] = {
 _TRAILING_CHATTER_RE = re.compile(
     r"\n\n+(?:Este[ ]é|Esta[ ]é|Aqui[ ]está|Note[ ]que|Observe[ ]que|"
     # O comentario do modelo sobre a propria nota vem no fim: com um titulo depois dele, e paragrafo da nota.
-    r"This[ ]is|Here[ ]is|Note[ ]that)[^\n](?:(?!\n#{1,6} ).)*$",
+    r"This[ ]is|Here[ ]is|Note[ ]that)[^\n].*$",
     re.IGNORECASE | re.DOTALL,
 )
+
+_PAGINA_RE = re.compile(r"\n+\[Page\s+\d+\].*$", re.DOTALL | re.IGNORECASE)
 
 _PROMPT_LEAK_PATTERNS = [
     # So em maiusculas, como no gabarito: `Rules:` e `Regras:` sao texto comum, e a nota acabava ali.
@@ -246,7 +248,6 @@ _PROMPT_LEAK_PATTERNS = [
     re.compile(r"\n+(?:Arquivo|File|Formato|Format|Data de ingestão|Ingestion date)\s*:[^\n]*"
                r"\n(?:Formato|Format|Data de ingestão|Ingestion date)\s*:.*$", re.DOTALL | re.IGNORECASE),
     re.compile(r"\n+(?:Texto[- ]fonte|Source text)\s*:\s*\n.*$", re.DOTALL | re.IGNORECASE),
-    re.compile(r"\n+\[Page\s+\d+\](?:(?!\n#{1,6} ).)*$", re.DOTALL | re.IGNORECASE),
     re.compile(r"\n+##+ +Metadados.*?(?=\n#{1,2} |\Z)", re.DOTALL | re.IGNORECASE),
 ]
 
@@ -317,9 +318,16 @@ _PLACEHOLDER_RE = re.compile(
 
 
 def _drop_placeholder_sections(content: str) -> str:
-    parts = re.split(r"(^##+ [^\n]+$)", content, flags=re.MULTILINE)
-    if len(parts) <= 1:
+    from .splitter import trechos_cercados
+    codigo = trechos_cercados(content)
+    parts, fim = [], 0
+    for m in re.finditer(r"^##+ [^\n]+$", content, flags=re.MULTILINE):
+        if not any(a <= m.start() < b for a, b in codigo):
+            parts += [content[fim:m.start()], m.group()]
+            fim = m.end()
+    if not parts:
         return content
+    parts.append(content[fim:])
     out: list[str] = []
     abaixo = 0  # nivel do titulo que ficou logo depois
     for i in range(len(parts) - 2, 0, -2):
@@ -333,8 +341,8 @@ def _drop_placeholder_sections(content: str) -> str:
     return parts[0] + "".join(out)
 
 
-_ABRE_CERCA_RE = re.compile(r"\s*```(?:markdown|md|yaml)?\s*$", re.IGNORECASE)
-_CERCA_NUA_RE = re.compile(r"\s*```\s*$")
+_CERCA_RE = re.compile(r"\s*(`{3,})\s*([^`]*)$")
+_ROTULOS_DA_NOTA = ("", "markdown", "md", "yaml", "yml", "text", "txt")
 
 
 def _sem_cerca_da_nota(raw: str) -> str:
@@ -343,19 +351,45 @@ def _sem_cerca_da_nota(raw: str) -> str:
     Toda linha de cerca saia, e o codigo da nota virava texto corrido, com os `# comentarios` como titulos."""
     linhas = raw.split("\n")
     cheias = [i for i, l in enumerate(linhas) if l.strip()]
+    abre, crases = -1, 0
     for n, i in enumerate(cheias[:-1]):
-        if _ABRE_CERCA_RE.match(linhas[i]) and (n == 0 or linhas[cheias[n + 1]].strip() == "---"):
+        # So antes do primeiro conteudo: depois dele a cerca e de um bloco da nota.
+        if linhas[i].strip() == "---" or linhas[i].startswith("#"):
+            return raw
+        if m := _CERCA_RE.match(linhas[i]):
+            rotulo = m.group(2).strip().lower()
+            if not (linhas[cheias[n + 1]].strip() == "---" or rotulo in ("markdown", "md")
+                    or (n == 0 and rotulo in _ROTULOS_DA_NOTA)):
+                return raw
+            abre, crases = i, len(m.group(1))
             break
-    else:
+    if abre < 0:
         return raw
-    cercas = [j for j in range(i + 1, len(linhas)) if linhas[j].lstrip().startswith("```")]
-    nuas = [j for j in cercas if _CERCA_NUA_RE.match(linhas[j])]
-    fora = {i}
-    if nuas and linhas[nuas[0] - 1].strip() == "---" and cercas[0] == nuas[0]:
-        fora.add(nuas[0])                      # so o frontmatter estava cercado
-    elif len(cercas) % 2 and nuas:
-        fora.add(nuas[-1])                     # impar: a ultima fecha a da nota
-    return "\n".join(l for j, l in enumerate(linhas) if j not in fora)
+    fecha, dentro, titulo, antes = -1, False, False, ""
+    cercas = [j for j in range(abre + 1, len(linhas)) if _CERCA_RE.match(linhas[j])]
+    for j in range(abre + 1, len(linhas)):
+        m = _CERCA_RE.match(linhas[j])
+        if not m:
+            titulo = titulo or (not dentro and linhas[j].startswith("#"))
+            antes = linhas[j].strip() or antes
+            continue
+        nua = not m.group(2).strip()
+        if dentro:
+            dentro = not nua
+        elif nua and len(m.group(1)) >= crases and (j == cercas[-1] or crases > 3 or (
+                not titulo and (antes == "---" or rotulo in ("yaml", "yml")))):
+            fecha = j      # a da nota inteira, ou a do frontmatter, que vem antes de qualquer titulo
+            break
+        else:
+            dentro = True
+        antes = ""
+    return "\n".join(l for j, l in enumerate(linhas) if j not in (abre, fecha))
+
+
+def _sem_cauda(texto: str, padrao: re.Pattern) -> str:
+    """Corta o que `padrao` acha depois do ultimo titulo: com um titulo depois, a frase e paragrafo da nota."""
+    ultimo = max((m.start() for m in re.finditer(r"\n#{1,6} ", texto)), default=0)
+    return (texto[:ultimo] + padrao.sub("", texto[ultimo:])).strip()
 
 
 def sanitize_note(raw: str) -> str:
@@ -364,7 +398,7 @@ def sanitize_note(raw: str) -> str:
     cleaned = _sem_cerca_da_nota(raw).strip()
     for pattern in _PROMPT_LEAK_PATTERNS:
         cleaned = pattern.sub("", cleaned).strip()
-    cleaned = _TRAILING_CHATTER_RE.sub("", cleaned).strip()
+    cleaned = _sem_cauda(_sem_cauda(cleaned, _PAGINA_RE), _TRAILING_CHATTER_RE)
     cleaned = _drop_placeholder_sections(cleaned).strip()
     cleaned = re.sub(
         r"(^---\n.*?^---\n)\s*---\n.*?^---\n", r"\1",

@@ -210,3 +210,19 @@ def test_toda_ferramenta_que_executa_um_workflow_e_destrutiva():
                 and any(isinstance(x, ast.Attribute) and x.attr == "execute_workflow" for x in ast.walk(no))}
     assert executam == {"dag_run"}, executam
     assert executam <= DESTRUTIVAS
+
+
+def test_policy_set_recusa_ferramenta_que_nao_existe(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from delegation_core import config
+    from delegation_core.governanca.cli import cmd_policy
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "config.json")
+
+    def rodar(chave):
+        return cmd_policy(SimpleNamespace(acao="set", client="*", key=chave, action="block"))
+    assert rodar("vault_forget") == 1 and "vault_forget_note" in capsys.readouterr().out
+    assert not (tmp_path / "config.json").exists()
+    assert rodar("vault_forget_note") == 0 and rodar("destructive") == 0
+    assert set(config.Config.load().tool_policies["*"]) == {"vault_forget_note", "destructive"}

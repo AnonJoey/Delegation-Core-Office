@@ -33,17 +33,19 @@ from .notes import gravar_nota
 logger = logging.getLogger("splitter")
 
 _HEADING_RE = re.compile(r"^(#{1,2})\s+(.+)$", re.MULTILINE)
-_CERCA_RE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+#: Abre tambem dentro de item de lista; crase no rotulo e codigo na linha (```npm install```), e nao uma cerca.
+_ABRE_CERCA_RE = re.compile(r"[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}(?!.*`)|~{3,})")
+_FECHA_CERCA_RE = re.compile(r"[ \t]*(`{3,}|~{3,})\s*$")
 
 
-def _trechos_cercados(text: str) -> list[tuple[int, int]]:
+def trechos_cercados(text: str) -> list[tuple[int, int]]:
     """Onde estao os blocos de codigo. O `# comentario` de um script virava titulo e partia o bloco em duas notas."""
     trechos, abre, inicio, pos = [], "", 0, 0
     for linha in text.splitlines(keepends=True):
-        m = _CERCA_RE.match(linha)
+        m = (_FECHA_CERCA_RE if abre else _ABRE_CERCA_RE).match(linha)
         if m and not abre:
             abre, inicio = m.group(1), pos
-        elif m and m.group(1)[0] == abre[0] and len(m.group(1)) >= len(abre) and not m.group(2).strip():
+        elif m and m.group(1)[0] == abre[0] and len(m.group(1)) >= len(abre):
             trechos.append((inicio, pos))
             abre = ""
         pos += len(linha)
@@ -54,7 +56,7 @@ def _trechos_cercados(text: str) -> list[tuple[int, int]]:
 
 def _split_by_headings(text: str) -> list[tuple[str, str]]:
     """Split markdown/plain text by H1/H2 headings. Returns [] if < 2 found."""
-    cercados = _trechos_cercados(text)
+    cercados = trechos_cercados(text)
     matches = [m for m in _HEADING_RE.finditer(text) if not any(a <= m.start() < b for a, b in cercados)]
     if len(matches) < 2:
         return []

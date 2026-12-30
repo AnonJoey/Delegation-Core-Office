@@ -74,3 +74,11 @@ def test_notas_que_voltam_desfazem_o_aviso(vm, tmp_path):
         p.write_text(texto, encoding="utf-8")
     vm.reindex_vault()
     assert sumico.ler() is None
+
+
+def test_reindex_em_que_nada_entrou_e_falha_e_uma_nota_avulsa_nao(vm, monkeypatch):
+    monkeypatch.setattr(vm, "index_note", lambda *a, **k: False)
+    with pytest.raises(vault_mod.ReindexFalhou, match="20 failed"):
+        vm.reindex_vault(force=True)
+    (vm.cfg.vault / "Decisions" / "nova.md").write_text("texto novo")
+    assert vm.reindex_vault() == 0
