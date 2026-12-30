@@ -284,6 +284,13 @@ def test_sobe_de_volta_depois_de_registrar(cenario):
     assert cenario["estado"]["no_ar"] is True
 
 
+def test_daemon_que_ainda_carregava_volta_depois_do_update(cenario):
+    """A porta muda nao quer dizer parado: o processo vivo era derrubado e nada o religava."""
+    cenario["estado"]["no_ar"] = False
+    installer.update()
+    assert cenario["estado"]["no_ar"] is True
+
+
 def test_pip_que_falha_ainda_sobe_o_daemon(cenario):
     """Um update quebrado nao pode deixar a maquina sem servico."""
     cenario["estado"]["pip_ok"] = False
@@ -309,6 +316,7 @@ def test_stop_que_falha_aborta_antes_do_pip(cenario):
 def test_daemon_que_ja_estava_parado_nao_e_ligado(cenario):
     """Update nao e o comando para iniciar um servico que o usuario desligou."""
     cenario["estado"]["no_ar"] = False
+    cenario["estado"]["processo"] = False
     r = installer.update()
     assert "start" not in cenario["diario"]
     assert cenario["estado"]["no_ar"] is False, "o registro do servico ligou o daemon"

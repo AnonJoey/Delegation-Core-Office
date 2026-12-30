@@ -67,9 +67,9 @@ def _ancora(estado: dict) -> datetime | None:
     tarefa rodava, nem as outras (medido em 29/12/2026). Com fuso, a comparacao com `agora` levantaria."""
     try:
         d = datetime.fromisoformat(str(estado.get("ancora") or ""))
-    except ValueError:
+        return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+    except (ValueError, OverflowError):  # OverflowError: com fuso, no ano 1 ou 9999
         return None
-    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
 
 
 @dataclass
@@ -128,6 +128,10 @@ def tarefas_de_config(lista: list[dict]) -> tuple[list[Tarefa], list[str]]:
     return ok, erros
 
 
+class EmSegundoPlano(dict):
+    """Resultado de uma acao que so disparou o trabalho; o desfecho chega depois, por `Agenda.concluir`."""
+
+
 class Agenda:
     def __init__(self, caminho_estado: str | Path, tarefas: list[Tarefa],
                  substituir: Callable[[Path, Path], object] | None = None):
@@ -145,7 +149,7 @@ class Agenda:
     def _ler(self) -> dict:
         try:
             d = json.loads(self.caminho.read_text(encoding="utf-8"))
-            return d if isinstance(d, dict) else {}
+            return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
         except (OSError, ValueError):
             return {}
 
@@ -229,6 +233,27 @@ class Agenda:
 
     # ── executar ───────────────────────────────────────────────────────────
 
+    def concluir(self, nome: str, rodada: str, erro: str | None) -> None:
+        """O desfecho de um trabalho que a tarefa entregou a outra thread (`EmSegundoPlano`).
+
+        `rodada` e a ancora de quando ela foi disparada. Sem isto a agenda dizia ok e zerava
+        `falhas_seguidas` na entrega, e um reindex que falhava toda noite nao virava alerta (30/12/2026).
+        """
+        with self._trava:
+            e = self._estado.setdefault(nome, {})
+            e["concluida_da"] = rodada
+            if erro is None:
+                e["ultimo_status"] = "ok"
+                e["falhas_seguidas"] = 0
+                e.pop("ultimo_erro", None)
+                e.pop("ultimo_detalhe", None)
+            else:
+                e["ultimo_status"] = "erro"
+                e["falhas_seguidas"] = int(e.get("falhas_seguidas", 0)) + 1
+                e["ultimo_erro"] = erro
+                e.pop("ultimo_detalhe", None)
+            self._gravar()
+
     def executar(self, tarefa: Tarefa, executor: Callable[[dict], object],
                  agora: datetime | None = None) -> dict:
         """Roda uma vez, registra resultado e duracao, e move a ancora para agora.
@@ -279,7 +304,12 @@ class Agenda:
             e["ultima_execucao"] = agora.isoformat(timespec="seconds")
             e["ultima_duracao_s"] = dur
             e["execucoes"] = int(e.get("execucoes", 0)) + 1
-            if erro is None:
+            if erro is None and isinstance(resultado, EmSegundoPlano):
+                # So foi entregue a outra thread: quem diz ok ou erro e `concluir`, que pode ter vindo antes.
+                e["ultimo_resultado"] = _resumo(dict(resultado))
+                if e.get("concluida_da") != e["ancora"]:
+                    e["ultimo_status"] = "em_segundo_plano"
+            elif erro is None:
                 e["ultimo_status"] = "ok"
                 e["falhas_seguidas"] = 0
                 e.pop("ultimo_erro", None)

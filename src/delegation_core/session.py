@@ -7,6 +7,7 @@ Called by the export_session MCP tool when the user signals end-of-session.
 import logging
 from datetime import datetime
 
+from .erros import entrada_invalida
 from .listas import separar
 
 logger = logging.getLogger("session")
@@ -25,7 +26,7 @@ def export(vault, title: str, summary: str, key_decisions: str = "") -> dict:
     from .notewriter import _proteger, _sem_a_data_de_hoje, sem_nul
     title = " ".join((title or "").split())
     if not title:
-        return {"error": "title is required"}
+        return entrada_invalida("title is required")
     title = _sem_a_data_de_hoje(title, datetime.now().strftime("%Y-%m-%d"))
     # Case-insensitive: a vault with a "Sessions" folder must not fall through to
     # vault_folders[0], which silently filed every session digest under Projects/.
@@ -78,7 +79,10 @@ def export(vault, title: str, summary: str, key_decisions: str = "") -> dict:
     full = sem_nul(compose_note(title, "---\ntype: session\n---\n\n" + "\n".join(lines), date_str))
     full, cobertos = _proteger(cfg, full)
     # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
-    dest = criar_nota(dest, full)
+    try:
+        dest = criar_nota(dest, full)
+    except UnicodeError as e:  # substituto solto, que UTF-8 nao grava: a mesma resposta do write_note
+        return entrada_invalida(f"Write failed: {e}")
     rel = dest.relative_to(cfg.vault).as_posix()
     # Carimba so em sucesso: ver a nota em notewriter.create_note. Sem isto, o
     # digest de sessao que acabou de ser escrito e reembutido inteiro no

@@ -4,6 +4,7 @@ with the CLI came back into force. Now it saves only the fields the request chan
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from delegation_core import config as config_mod
 from delegation_core.config import Config
@@ -92,11 +93,21 @@ def test_primeira_abertura_nao_apaga_o_que_a_cli_gravou(monkeypatch, tmp_path):
     assert disco["vault_path"] == str((tmp_path / "Vault").resolve()) and "ana" in disco["client_tokens"]
 
 
-def test_quarentena_nao_apaga_o_que_a_cli_gravou(monkeypatch, tmp_path):
-    from delegation_core import recuperacao
-
-    def chamada(c):
-        c.vault_path = str(tmp_path / "v")
-        recuperacao.pos_em_quarentena(c, motivo="teste", novo_caminho=str(tmp_path / "indice_novo"))
-    disco = _grava_no_meio(monkeypatch, chamada)
+def test_quarentena_nao_apaga_o_que_a_cli_gravou_nem_troca_de_vault(tmp_path):
+    from delegation_core import notes, recuperacao
+    for nome in ("A", "B"):
+        (tmp_path / nome).mkdir()
+    Config(engine_mode="hybrid", vault_path=str(tmp_path / "A")).save()
+    vivo = Config.load()
+    notes.atualizar_estado(notes.caminho_do_estado(vivo.vault), lambda _e: {"N/x.md": 1.0})
+    cli = Config.load()
+    cli.client_tokens = {"ana": {"token": "t" * 32, "scope": "read"}}
+    cli.vault_path = str(tmp_path / "B")  # editado a mao com o daemon no ar
+    cli.save_changed(["client_tokens", "vault_path"])
+    recuperacao.pos_em_quarentena(vivo, motivo="teste", novo_caminho=str(tmp_path / "indice_novo"))
+    disco = json.loads(config_mod.CONFIG_FILE.read_text())
     assert disco["index_path"] == str(tmp_path / "indice_novo") and "ana" in disco["client_tokens"]
+    assert disco["vault_path"] == str(tmp_path / "B")
+    assert Path(vivo.vault) == tmp_path / "A" and vivo.index_path == str(tmp_path / "indice_novo")
+    assert json.loads(notes.caminho_do_estado(tmp_path / "A").read_text()) == {}
+    assert not notes.caminho_do_estado(tmp_path / "B").exists()

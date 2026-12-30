@@ -24,6 +24,7 @@ from .notes import (
     frontmatter_aliases,
     ingested_link_stems,
     link_names_for_stem,
+    nome_de_link,
     problemas_declarados,
     yaml_unquote_scalar,
 )
@@ -135,7 +136,7 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
             # .strip() trailing whitespace so resolution matches _countable_wikilinks,
             # which strips link targets (a few ingested files have trailing-space names).
             resolvable.update(link_names_for_stem(note_stem))
-            resolvable.update(a.lower() for a in frontmatter_aliases(content))
+            resolvable.update(nome_de_link(a) for a in frontmatter_aliases(content))
             notes.append({"stem": note_stem, "folder": folder, "content": content,
                           "rel": rel})
 
@@ -148,7 +149,7 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
                     resolvable.update(link_names_for_stem(str(meta["title"]).strip()))
             for doc in (got.get("documents") or []):
                 if isinstance(doc, str):
-                    resolvable.update(a.lower() for a in frontmatter_aliases(doc))
+                    resolvable.update(nome_de_link(a) for a in frontmatter_aliases(doc))
         except Exception:
             pass
 
@@ -270,7 +271,7 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
                 continue
 
             for link in _countable_wikilinks(content):
-                key = link.lower()
+                key = nome_de_link(link)
                 if key in resolvable:
                     linked_to.add(key)
                 elif key in folder_markers:
@@ -299,7 +300,7 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
             continue
         if n["folder"].lower() in skip_orphan:
             continue
-        if n["stem"].lower() not in linked_to:
+        if nome_de_link(n["stem"]) not in linked_to:
             orphans += 1
             orphan_notes.append({"stem": n["stem"], "folder": n["folder"]})
 

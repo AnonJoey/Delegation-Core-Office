@@ -104,6 +104,24 @@ def _countable_wikilinks(content: str) -> list[str]:
 _DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[-_ ]")
 
 
+def nome_de_link(nome: str) -> str:
+    """O nome de um link ou de uma nota para comparar: sem caixa e com o acento numa forma so.
+
+    Um arquivo vindo de Mac guarda o acento separado da letra, e o `[[link]]` digitado noutra maquina nao:
+    comparados crus, o link contava como quebrado e a renomeacao nao o reescrevia (30/12/2026).
+    """
+    return unicodedata.normalize("NFC", (nome or "").strip()).lower()
+
+
+def pasta_da_nota(rel: str, pastas) -> str:
+    """A pasta configurada que contem a nota (a mais funda), ou a primeira parte do caminho sem nenhuma.
+
+    `vault_folders` aceita `Reference/sub`, e o filtro `folder` da busca e igualdade exata.
+    """
+    donas = [p.strip("/") for p in pastas or [] if rel.startswith(p.strip("/") + "/")]
+    return max(donas, key=len) if donas else rel.split("/", 1)[0]
+
+
 def link_names_for_stem(stem: str) -> set[str]:
     """Every name a note with this filename stem can be linked by, lowercased.
 
@@ -116,7 +134,7 @@ def link_names_for_stem(stem: str) -> set[str]:
     backlinks panel called nine live targets missing while the health count did
     not, which is the exact class of drift this centralises away.
     """
-    s = (stem or "").strip().lower()
+    s = nome_de_link(stem)
     if not s:
         return set()
     names = {s}
@@ -917,7 +935,7 @@ def alias_link_targets(vault_root, folders) -> dict[str, "Path"]:
             except OSError:
                 continue
             for alias in frontmatter_aliases(conteudo):
-                alvos.setdefault(alias.lower(), f)
+                alvos.setdefault(nome_de_link(alias), f)
     return alvos
 
 

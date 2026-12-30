@@ -417,6 +417,10 @@ def update(check_only: bool = False, restart: bool = True,
     estado = git_state(raiz)
     _passo("locate_source", True, root=str(raiz), editable=is_editable(), **estado)
 
+    if estado.get("git") and estado.get("git_error"):
+        return {"status": "git_failed", "steps": passos,
+                "detail": f"git could not read the checkout in {raiz}: {estado['git_error'][:500]}"}
+
     if check_only:
         atras = estado.get("behind")
         status = (("behind" if atras else "up_to_date") if estado.get("git")
@@ -435,10 +439,6 @@ def update(check_only: bool = False, restart: bool = True,
             "installed_differs": diferem,
             "steps": passos,
         }
-
-    if estado.get("git") and estado.get("git_error"):
-        return {"status": "git_failed", "steps": passos,
-                "detail": f"git could not read the checkout in {raiz}: {estado['git_error'][:500]}"}
 
     if estado.get("git") and estado.get("dirty"):
         return {
@@ -467,9 +467,11 @@ def update(check_only: bool = False, restart: bool = True,
             ),
         }
 
-    estava_no_ar = service.is_up()
+    # O processo conta, e nao so a porta: o daemon que ainda carregava o modelo, ou travado, era parado e nada o
+    # religava, porque o registro nao liga mais o servico (30/12/2026).
+    estava_no_ar = service.is_up() or service.daemon_rodando()
     parada = service.stop()
-    if parada["status"] == "failed" and not estava_no_ar and not service.daemon_rodando():
+    if parada["status"] == "failed" and not estava_no_ar:
         # O gerenciador recusou (sem systemctl, agente nao carregado) e nao ha daemon: nada a parar.
         parada = {**parada, "status": "not_running"}
     if parada["status"] == "failed":

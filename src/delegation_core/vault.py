@@ -81,6 +81,8 @@ from .notes import (  # noqa: F401
     compose_note,
     ingested_link_stems,
     link_names_for_stem,
+    nome_de_link,
+    pasta_da_nota,
     resolve_in_vault,
     resolve_vault_folder,
     safe_filename,
@@ -549,7 +551,7 @@ class VaultManager:
             ids = guardado.get("ids") or []
             # Linha com a pasta ou o titulo de uma escrita antiga: nao e igual, mesmo com o texto igual.
             # Reindexar custa pouco, porque o vetor de texto igual e reaproveitado.
-            pasta, titulo = rel.split("/", 1)[0], self._parse_frontmatter(content).get("title")
+            pasta, titulo = pasta_da_nota(rel, self.cfg.vault_folders), self._parse_frontmatter(content).get("title")
             for m in guardado.get("metadatas") or []:
                 if "/" in rel and (m or {}).get("folder") != pasta:
                     return False
@@ -724,7 +726,7 @@ class VaultManager:
             # titulo), e o filtro `folder` da busca e igualdade exata. Um vault_update_note numa nota de
             # subpasta a tirava do filtro, e as vizinhas que ganhavam o link de volta tambem (29/12/2026).
             if "/" in raw_path:
-                metadata = {**metadata, "folder": raw_path.split("/", 1)[0]}
+                metadata = {**metadata, "folder": pasta_da_nota(raw_path, self.cfg.vault_folders)}
             if fm.get("title"):
                 metadata = {**metadata, "title": fm["title"]}
             if "client" not in metadata and "client" in fm:
@@ -1348,7 +1350,8 @@ class VaultManager:
         Broken outbound links are returned rather than dropped — 63 of them exist
         and a panel that silently omitted them would misreport the note.
         """
-        target = resolve_in_vault(self.cfg.vault, rel_path)
+        from .nome_de_nota import grafia_do_disco
+        target = resolve_in_vault(self.cfg.vault, grafia_do_disco(self.cfg.vault, rel_path) or rel_path)
         if target is None:
             return {"error": f"Path outside the vault: {rel_path}"}
         if not target.is_file():
@@ -1359,7 +1362,7 @@ class VaultManager:
         own_text = target.read_text(encoding="utf-8-sig", errors="ignore")
         outbound = []
         for link in _countable_wikilinks(own_text):
-            hit = by_stem.get(link.strip().lower())
+            hit = by_stem.get(nome_de_link(link))
             outbound.append({"target": link.strip(),
                              "path": hit.relative_to(self.cfg.vault).as_posix() if hit else None,
                              "broken": hit is None})
@@ -1368,7 +1371,7 @@ class VaultManager:
         # every one of its names, which listed it once per alias.
         # A link may address this note by stem or by any alias it declares.
         own_names = link_names_for_stem(own_stem) | {
-            a.lower() for a in frontmatter_aliases(own_text)}
+            nome_de_link(a) for a in frontmatter_aliases(own_text)}
 
         # Iterate distinct files, not by_stem keys: an aliased note appears under
         # every one of its names, which listed it once per alias.
@@ -1380,7 +1383,7 @@ class VaultManager:
                 content = f.read_text(encoding="utf-8-sig", errors="ignore")
             except OSError:
                 continue
-            if any(t.strip().lower() in own_names for t in _countable_wikilinks(content)):
+            if any(nome_de_link(t) in own_names for t in _countable_wikilinks(content)):
                 inbound.append(self._note_row(f))
 
         inbound.sort(key=lambda n: n["title"].lower())

@@ -29,7 +29,7 @@ from .vault import (
     safe_filename,
     yaml_quote_scalar,
 )
-from .notes import criar_nota, gravar_nota
+from .notes import criar_nota, gravar_nota, nome_de_link
 
 logger = logging.getLogger("notewriter")
 
@@ -266,8 +266,8 @@ def _retarget(content: str, old_stem: str, new_stem: str, old_rel: str = "") -> 
     ones. A folder-prefixed link to the same stem in another folder names
     another file and is left alone.
     """
-    target = old_stem.strip().lower()
-    caminho = old_rel.strip().lower()
+    target = nome_de_link(old_stem)
+    caminho = nome_de_link(old_rel)
     if caminho.endswith(".md"):
         caminho = caminho[:-3]
 
@@ -277,7 +277,7 @@ def _retarget(content: str, old_stem: str, new_stem: str, old_rel: str = "") -> 
         # and 85 links spell the target with that space. Comparing a stripped
         # link target against an unstripped stem matched none of them.
         alvo = m.group(1).strip()
-        baixo = alvo.lower()
+        baixo = nome_de_link(alvo)
         if baixo == target:
             return f"[[{new_stem}{m.group(2)}]]"
         if caminho and "/" in alvo:

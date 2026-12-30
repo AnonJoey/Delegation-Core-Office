@@ -8,6 +8,7 @@ Thread-safe via a threading.Lock; writes are atomic (write-then-rename).
 
 import json
 import logging
+import shutil
 import threading
 import uuid
 from contextlib import contextmanager
@@ -89,10 +90,19 @@ def _completo(p: dict) -> dict:
         if not isinstance(p.get(campo), str):
             p[campo] = "" if p.get(campo) is None else str(p[campo])
     for campo, texto in (("steps", "description"), ("notes", "text")):
-        itens = p.get(campo) if isinstance(p.get(campo), list) else []
+        itens = p.get(campo)
+        if not isinstance(itens, list):  # um texto no lugar da lista vale como item unico, nao some
+            itens = [itens] if itens else []
         p[campo] = [i if isinstance(i, dict) else {texto: str(i)} for i in itens]
         for i in p[campo]:
             i.setdefault(texto, "")
+    for campo in ("blocked_by", "evidence"):  # opcionais: ausente segue ausente
+        if campo in p and not isinstance(p[campo], list):
+            p[campo] = [p[campo]] if p[campo] else []
+    if "blocked_by" in p:
+        p["blocked_by"] = [str(b) for b in p["blocked_by"] if b]
+    if "evidence" in p:
+        p["evidence"] = [e if isinstance(e, dict) else {"text": str(e)} for e in p["evidence"]]
     for i, s in enumerate(p["steps"]):
         s.setdefault("index", i)
         s["done"] = bool(s.get("done"))
@@ -450,8 +460,23 @@ class ProcessTracker:
                 "processes store at %s holds %s, not a list - ignoring it. The "
                 "file was not deleted; move it aside if the content matters.",
                 self.store_path, type(dados).__name__)
+            if para_gravar and dados:
+                self._guardar_original()
             return []
-        return [_completo(p) for p in dados if _e_processo(p)]
+        processos = [p for p in dados if _e_processo(p)]
+        if para_gravar and len(processos) < len(dados):
+            self._guardar_original()
+        return [_completo(p) for p in processos]
+
+    def _guardar_original(self) -> None:
+        """Copia do arquivo antes de uma gravacao que deixaria de fora o que nao e processo."""
+        copia = self.store_path.with_name(f"{self.store_path.name}.malformed-{datetime.now():%Y%m%d-%H%M%S}")
+        try:
+            shutil.copy2(self.store_path, copia)
+        except OSError as e:
+            raise ArmazemIlegivel(f"processes store at {self.store_path} holds entries that are not processes and "
+                                  f"a copy could not be kept ({e}); nothing was written. Try again.", True) from e
+        logger.warning("processes store: the file as it was is kept in %s", copia)
 
     def _write(self, processes: list):
         """Grava a lista inteira, ou levanta: quem chamou nao pode responder sucesso sem o disco.

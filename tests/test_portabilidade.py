@@ -154,7 +154,20 @@ def test_export_com_vault_sem_vault_path_nao_empacota_a_pasta_atual(cfg, tmp_pat
 def test_barra_no_fim_do_map_nao_muda_o_resultado(instalacao, tmp_path):
     for antigo, novo in (("/home/a/vault/", "/home/b/vault/"), ("/home/a/vault/", "/home/b/vault"),
                          ("/home/a/vault", "/home/b/vault/")):
-        m = [portabilidade._par_sem_barra_no_fim(antigo, novo)]
+        m = [(antigo, novo)]
         assert portabilidade._trocar(["/home/a/vault", "/home/a/vault/x", "/home/a/vault2"], m) == [
             "/home/b/vault", "/home/b/vault/x", "/home/a/vault2"], (antigo, novo)
-    assert portabilidade._trocar("/x", [portabilidade._par_sem_barra_no_fim("/", "/mnt")]) == "/mnt/x"
+    assert portabilidade._trocar("/x", [("/", "/mnt")]) == "/mnt/x"
+
+
+@pytest.mark.parametrize("antigo, novo, valor, esperado", [
+    ("C:\\Users\\me\\", "/home/me/", "C:\\Users\\me\\Vault", "/home/me/Vault"),
+    ("C:\\Users\\me", "/home/me", "C:\\Users\\me\\a\\b", "/home/me/a/b"),
+    ("/a", "C:\\", "/a", "C:\\"),
+    ("/a/", "C:\\", "/a/x/y", "C:\\x\\y"),
+    ("/a/", "/", "/a/x", "/x"),
+    ("/a/", "/", "/a", "/"),
+    ("/", "/mnt", "", ""),
+])
+def test_map_entre_sistemas_e_raizes(antigo, novo, valor, esperado):
+    assert portabilidade._trocar(valor, [(antigo, novo)]) == esperado

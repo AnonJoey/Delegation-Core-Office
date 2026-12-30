@@ -37,6 +37,7 @@ num indice assim, o novo ja nasce fora da pasta sincronizada, em `index_path`.
 
 from __future__ import annotations
 
+import copy
 import contextlib
 import json
 import logging
@@ -221,7 +222,9 @@ def pos_em_quarentena(cfg, motivo: str, novo_caminho: str | None = None) -> dict
     if relocado is not None and relocado != antigo:
         cfg.index_path = str(relocado)
         try:
-            cfg.save_changed(["index_path"])
+            # Por uma copia: `save_changed` traz do disco os outros campos, e um `vault_path` editado a mao
+            # trocava o vault deste daemon no meio da quarentena (os carimbos abaixo iam para o vault errado).
+            copy.copy(cfg).save_changed(["index_path"])
         except Exception as e:
             logger.warning("Nao consegui gravar index_path na config (%s); o indice "
                            "novo fica em %s so ate o daemon reiniciar", e, relocado)

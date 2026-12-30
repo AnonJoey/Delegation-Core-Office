@@ -18,7 +18,8 @@ import unicodedata
 _TITULO = re.compile(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")  # `## C#` e o titulo "C#"
 _FRONTMATTER = re.compile(r"\A---[ \t]*\n.*?^---[ \t]*$", re.MULTILINE | re.DOTALL)
 _ORDINAL = re.compile(r"^(.*\S)\s*#(\d+)$")
-_CERCA = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+_CERCA = re.compile(r"^[ \t]{0,3}(`{3,}(?=[^`]*$)|~{3,})")  # "```npm run a```" e codigo na linha, nao cerca
+_CHAVE_YAML = re.compile(r"[\w\"'][^:\n]*:(?:\s|$)")
 
 
 def _normal(s: str) -> str:
@@ -26,11 +27,20 @@ def _normal(s: str) -> str:
     return " ".join("".join(c for c in s if not unicodedata.combining(c)).split())
 
 
+def _linhas_do_frontmatter(texto: str) -> int:
+    """Quantas linhas o frontmatter ocupa. Uma regua `---` no comeco e outra adiante nao sao um."""
+    fm = _FRONTMATTER.match(texto)
+    if fm is None:
+        return 0
+    linhas = fm.group(0).splitlines()
+    primeira = next((ln for ln in linhas[1:-1] if ln.strip() and not ln.lstrip().startswith("#")), "")
+    return len(linhas) if _CHAVE_YAML.match(primeira) else 0
+
+
 def titulos(texto: str) -> list[tuple[int, int, str]]:
     """(número da linha, nível, título) de cada título fora de bloco de código."""
     achados, cerca = [], None
-    fm = _FRONTMATTER.match(texto)
-    inicio = len(fm.group(0).splitlines()) if fm else 0  # `# comentario` no frontmatter nao e titulo
+    inicio = _linhas_do_frontmatter(texto)  # `# comentario` no frontmatter nao e titulo
     for i, linha in enumerate(texto.splitlines()):
         if i < inicio:
             continue

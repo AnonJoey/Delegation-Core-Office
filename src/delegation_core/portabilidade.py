@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import zipfile
 from datetime import datetime
@@ -123,18 +124,36 @@ def exportar(destino: Path, com_vault: bool = False) -> dict:
             "scrubbed_keys": tiradas, "bytes": destino.stat().st_size}
 
 
-def _par_sem_barra_no_fim(antigo: str, novo: str) -> tuple[str, str]:
-    """O par do `--map` sem a barra final: `/a/=/b/` nao casava o valor `/a`, e `/a/=/b` colava os nomes."""
-    if not antigo.rstrip("/\\"):
-        return antigo, novo.rstrip("/\\") + antigo[-1:]
-    return antigo.rstrip("/\\"), novo.rstrip("/\\") or novo
+def _sem_barra_no_fim(caminho: str) -> str:
+    return caminho.rstrip("/\\")
+
+
+def _trocar_caminho(valor: str, antigo: str, novo: str) -> str | None:
+    """`valor` com o comeco `antigo` trocado por `novo`, ou None se ele nao comeca por esse caminho.
+
+    A barra no fim de um dos lados nao muda o resultado, e o resto leva o separador do destino: com
+    `C:\\Users\\me=/home/me`, `C:\\Users\\me\\a\\b` vira `/home/me/a/b`.
+    """
+    base = _sem_barra_no_fim(antigo)
+    if valor == antigo or (base and valor == base):
+        return _sem_barra_no_fim(novo) if _sem_barra_no_fim(novo) and not re.fullmatch(r"[A-Za-z]:[/\\]", novo) else novo
+    if not valor.startswith((base + "/", base + "\\")):
+        return None
+    resto = valor[len(base):]
+    de_windows, para_windows = (bool(re.match(r"[A-Za-z]:|\\\\", c)) for c in (antigo, novo))
+    if de_windows and novo.startswith("/"):
+        resto = resto.replace("\\", "/")
+    elif para_windows and antigo.startswith("/"):
+        resto = resto.replace("/", "\\")
+    return _sem_barra_no_fim(novo) + resto
 
 
 def _trocar(valor, mapa: list[tuple[str, str]]):
     if isinstance(valor, str):
         for antigo, novo in mapa:
-            if valor == antigo or valor.startswith(antigo.rstrip("/\\") + "/") or valor.startswith(antigo.rstrip("/\\") + "\\"):
-                return novo + valor[len(antigo):]
+            trocado = _trocar_caminho(valor, antigo, novo)
+            if trocado is not None:
+                return trocado
         return valor
     if isinstance(valor, dict):
         return {_trocar(k, mapa): _trocar(v, mapa) for k, v in valor.items()}
@@ -164,7 +183,7 @@ def importar(origem: Path, mapa: list[tuple[str, str]] | None = None, aplicar: b
              vault_destino: Path | None = None) -> dict:
     from . import config
     manifesto, arquivos = ler_pacote(Path(origem))
-    mapa = [_par_sem_barra_no_fim(a, b) for a, b in mapa or []]
+    mapa = list(mapa or [])
     base = _cfg_dir()
     plano = []
     conteudo: dict[Path, bytes] = {}
