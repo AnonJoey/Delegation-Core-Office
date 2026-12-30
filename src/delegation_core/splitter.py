@@ -179,7 +179,7 @@ def inject_sibling_links(vault_manager, note_paths: list[str], cfg) -> int:
     updated = 0
     for stem, rel, abs_path in siblings:
         try:
-            content = abs_path.read_text(encoding="utf-8")
+            content = abs_path.read_text(encoding="utf-8-sig")
             already = existing_targets(content)
             new_links = [
                 f"- {format_link(s)}"

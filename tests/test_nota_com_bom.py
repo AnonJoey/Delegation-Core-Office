@@ -72,3 +72,11 @@ def test_o_alias_da_nota_com_bom_e_alvo_de_link(vm):
     # sem-bom vem depois na ordem do disco ou antes: o que importa e a nota com BOM tambem declarar
     (vm.cfg.vault / "Decisions" / "sem-bom.md").unlink()
     assert notes.alias_link_targets(vm.cfg.vault, ["Decisions"])["painel central"].name == "com-bom.md"
+
+
+def test_corrigir_a_nota_tira_o_bom_e_mantem_o_frontmatter(vm):
+    from delegation_core import memoria
+    r = memoria.corrigir(vm, "Decisions/com-bom.md", "corpo sobre faturamento", "corpo sobre cobranca")
+    assert "error" not in r, r
+    gravado = (vm.cfg.vault / "Decisions" / "com-bom.md").read_bytes()
+    assert gravado.startswith(b"---") and b"Nota do Bloco de Notas" in gravado

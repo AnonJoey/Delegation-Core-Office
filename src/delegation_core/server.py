@@ -692,7 +692,7 @@ def read_note(note_name: str, section: str = "", outline: bool = False) -> str:
     if erro:
         return json.dumps(erro, ensure_ascii=False)
     try:
-        texto = alvo.read_text(encoding="utf-8")
+        texto = alvo.read_text(encoding="utf-8-sig")
     except OSError as e:
         return json.dumps(erros.falha(f"Could not read note: {e}"))
     if outline:
@@ -2582,7 +2582,7 @@ def dream_apply(old: str, new: str) -> str:
         return json.dumps(erros.nao_encontrado(f"No open finding for {old} updated by {new}. dream_findings lists them."))
     arq = _vault.cfg.vault / old
     try:
-        texto = arq.read_text(encoding="utf-8")
+        texto = arq.read_text(encoding="utf-8-sig")
     except OSError as e:
         return json.dumps(erros.nao_encontrado(f"Note not readable: {old} ({e})"))
     marca = f"<!-- sonho:aplicado {new} -->"
