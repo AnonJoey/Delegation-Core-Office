@@ -1427,13 +1427,13 @@
  ],
  "modulos": [
   {
-   "arquivos": 142,
+   "arquivos": 143,
    "caminho": "",
-   "linhas": 37813,
+   "linhas": 38035,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 37813
+    "autoral": 38035
    }
   },
   {
@@ -1449,21 +1449,21 @@
   {
    "arquivos": 37,
    "caminho": "compressao/",
-   "linhas": 10875,
+   "linhas": 10906,
    "nome": "compressao",
    "origem": "headroom",
    "por_origem": {
-    "headroom": 10875
+    "headroom": 10906
    }
   },
   {
    "arquivos": 24,
    "caminho": "filtros_saida/",
-   "linhas": 4148,
+   "linhas": 4150,
    "nome": "filtros_saida",
    "origem": "rtk",
    "por_origem": {
-    "rtk": 4148
+    "rtk": 4150
    }
   },
   {
@@ -1490,11 +1490,11 @@
   {
    "arquivos": 7,
    "caminho": "proxy/",
-   "linhas": 1010,
+   "linhas": 1011,
    "nome": "proxy",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1010
+    "autoral": 1011
    }
   },
   {
@@ -1510,22 +1510,22 @@
   {
    "arquivos": 3,
    "caminho": "historico/",
-   "linhas": 497,
+   "linhas": 499,
    "nome": "historico",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 497
+    "autoral": 499
    }
   },
   {
    "arquivos": 6,
    "caminho": "ranqueamento/",
-   "linhas": 493,
+   "linhas": 498,
    "nome": "ranqueamento",
    "origem": "autoral",
    "por_origem": {
     "ai-memory": 122,
-    "autoral": 371
+    "autoral": 376
    }
   },
   {
@@ -1551,11 +1551,11 @@
   {
    "arquivos": 4,
    "caminho": "passagem/",
-   "linhas": 425,
+   "linhas": 429,
    "nome": "passagem",
    "origem": "ai-memory",
    "por_origem": {
-    "ai-memory": 425
+    "ai-memory": 429
    }
   },
   {
@@ -1571,11 +1571,11 @@
   {
    "arquivos": 4,
    "caminho": "sonho/",
-   "linhas": 383,
+   "linhas": 386,
    "nome": "sonho",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 383
+    "autoral": 386
    }
   },
   {
@@ -1631,11 +1631,11 @@
   {
    "arquivos": 2,
    "caminho": "imagens/",
-   "linhas": 161,
+   "linhas": 163,
    "nome": "imagens",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 161
+    "autoral": 163
    }
   },
   {
@@ -1681,11 +1681,11 @@
   {
    "arquivos": 2,
    "caminho": "resposta/",
-   "linhas": 108,
+   "linhas": 121,
    "nome": "resposta",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 108
+    "autoral": 121
    }
   }
  ],
@@ -1718,7 +1718,7 @@
    "licencas": [
     "Apache-2.0"
    ],
-   "linhas": 4148,
+   "linhas": 4150,
    "modo": [
     "copiado",
     "portado"
@@ -1738,7 +1738,7 @@
    "licencas": [
     "Apache-2.0"
    ],
-   "linhas": 10875,
+   "linhas": 10906,
    "modo": [
     "copiado",
     "portado"
@@ -1761,7 +1761,7 @@
    "licencas": [
     "MIT"
    ],
-   "linhas": 1234,
+   "linhas": 1238,
    "modo": [
     "portado"
    ],
@@ -1796,19 +1796,19 @@
   }
  ],
  "totais": {
-  "arquivos": 373,
+  "arquivos": 374,
   "ferramentas": 128,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 92875,
-  "linhas_autorais": 46250,
+  "linhas": 93160,
+  "linhas_autorais": 46498,
   "modulos": 26,
   "testes": {
-   "arquivos": 463,
-   "funcoes": 4471
+   "arquivos": 466,
+   "funcoes": 4525
   }
  },
  "versao": "0.18.1"
