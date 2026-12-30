@@ -88,7 +88,8 @@ def _notas_da_origem(vault: Path, origem: Path) -> list[Path]:
     o stem original como alias, entao o stem e o elo. Comparado normalizado,
     porque o separador varia entre os caminhos que ja escreveram aqui, e inteiro:
     por "contem", a origem `plano.html` alcancava a nota escrita a mao
-    `Plano de migracao do servidor` e trocava o corpo dela (30/12/2026).
+    `Plano de migracao do servidor` e trocava o corpo dela (30/12/2026). A nota sem a data no nome nao saiu do
+    organizer, que sempre a poe.
     """
     alvo = _normalizar(safe_filename(origem.stem))
     if not alvo:
@@ -98,7 +99,8 @@ def _notas_da_origem(vault: Path, origem: Path) -> list[Path]:
         partes = nota.relative_to(vault).parts
         if partes and partes[0].startswith("_"):
             continue                      # _inbox, _processed, _dump, _failed
-        if _sem_data(_normalizar(nota.stem)) == alvo:
+        nome = _normalizar(nota.stem)
+        if _sem_data(nome) == alvo and _sem_data(nome) != nome:
             achadas.append(nota)
     return sorted(achadas)
 

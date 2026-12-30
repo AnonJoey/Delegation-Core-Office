@@ -688,7 +688,7 @@ class IngestManager:
         return None
 
     def ingest(self, source_path: str, recursive: bool = True, force: bool = False,
-               exclude: list[str] | None = None) -> dict:
+               exclude: list[str] | None = None, _refazer: bool = True) -> dict:
         """Index all supported files under source_path.
 
         source_path: absolute path to a file or directory.
@@ -887,6 +887,7 @@ class IngestManager:
                         continue
 
             removidas = 0
+            perdeu_agora = False
             try:
                 content = extract(f)
                 if not content or not content.strip():
@@ -909,8 +910,9 @@ class IngestManager:
                         except Exception as e:  # o arquivo pulado nao e o que esta sendo indexado
                             logger.warning("Dedup: could not read %s: %s", anterior.name, e)
                     a_semear.clear()
-                    if f_str in cached_files and not perdeu_linhas:
-                        perdeu_linhas = _perdeu_linhas(self._texto_no_indice(f_str), content)
+                    if _refazer and f_str in cached_files and not perdeu_linhas:
+                        # O indice guarda o texto com os segredos cobertos: comparado cru, todo segredo era linha perdida.
+                        perdeu_agora = _perdeu_linhas(self._texto_no_indice(f_str), proteger(self._cfg, content)[0])
                     content, removidas = dedup.filtrar(content)
                     linhas_repetidas += removidas
                     if not content.strip():
@@ -919,6 +921,7 @@ class IngestManager:
                         skipped_duplicate.append(f_str)
                         new_cached_files[f_str] = [f_mtime, f_size, "duplicate"]
                         trechos_velhos += self._apagar_trechos_que_sobraram(f_str, set())
+                        perdeu_linhas = perdeu_linhas or perdeu_agora
                         continue
 
                 content, cobertos = proteger(self._cfg, content)
@@ -965,6 +968,9 @@ class IngestManager:
                 # trechos acima do novo total no indice para sempre. Medido em 20/11:
                 # um arquivo de 13 trechos reescrito com 1 ficou com 14 linhas.
                 trechos_velhos += self._apagar_trechos_que_sobraram(f_str, ids_gravados)
+                # So depois de gravado: o arquivo que o indice recusou continua com as linhas la, e contado antes
+                # ele mandava reler os dependentes a cada passada, sem fim (30/12/2026).
+                perdeu_linhas = perdeu_linhas or perdeu_agora
                 indexed.append(f_str)
                 new_cached_files[f_str] = [f_mtime, f_size, "partial"] if removidas else [f_mtime, f_size]
             except DatalessFileError as e:
@@ -1013,7 +1019,7 @@ class IngestManager:
         _update_source_entry(source_key, source_entry)
         if dependentes:
             # Sem o carimbo, estes voltam a ser lidos agora, contra o que o indice tem depois da mudanca.
-            segunda = self.ingest(source_path, recursive=recursive, exclude=exclude)
+            segunda = self.ingest(source_path, recursive=recursive, exclude=exclude, _refazer=False)
             indexed.extend([k for k in dependentes if k not in indexed][:segunda.get("indexed", 0)])
             errors.extend(segunda.get("errors", []))
 

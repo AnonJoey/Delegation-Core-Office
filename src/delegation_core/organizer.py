@@ -336,8 +336,13 @@ async def run(engine, vault_manager) -> dict:
 
     today_str = datetime.now().strftime("%Y-%m-%d")
 
+    presos = ler_json(_arquivo_dos_presos())
     for f in inbox_files:
         try:
+            if presos.get(f.name) == _carimbo(f):
+                # A nota dele ja existe desde a rodada em que o arquivo nao saiu do lugar.
+                _arquivar(f, processed, results)
+                continue
             raw_text = extract(f)
             # .strip(), not just falsiness: extract() returns the file's bytes
             # verbatim for text formats, so a file of nothing but blank lines is
@@ -391,7 +396,7 @@ async def run(engine, vault_manager) -> dict:
                 results.setdefault("stubs", []).append(
                     f"{f.name} → {rel_toco} (no text layer, no synthesis)"
                 )
-                _archive_sidecar(f, mover_sem_sobrescrever(f, processed), results)
+                _arquivar(f, processed, results)
                 logger.info("No-text stub for %s → %s", f.name, caminho)
                 continue
 
@@ -431,7 +436,7 @@ async def run(engine, vault_manager) -> dict:
                         results.setdefault("linked_recursive", []).append(
                             f"{f.name}: {n} notes cross-linked"
                         )
-                _archive_sidecar(f, mover_sem_sobrescrever(f, processed), results)
+                _arquivar(f, processed, results)
                 continue
             # ── end recursive split path ───────────────────────────────────
 
@@ -482,7 +487,7 @@ async def run(engine, vault_manager) -> dict:
                                     if h.get("similarity", 0) >= cfg.merge_threshold]
                     inject_backlinks(vault_manager, dest.stem, linked_paths)
 
-            _archive_sidecar(f, mover_sem_sobrescrever(f, processed), results)
+            _arquivar(f, processed, results)
 
         except Exception as e:
             logger.error("Failed %s: %s", f.name, e)
@@ -492,9 +497,40 @@ async def run(engine, vault_manager) -> dict:
             except Exception:
                 pass
 
-    _archive_sidecars(sidecar_files, processed, results)
+    presos = ler_json(_arquivo_dos_presos())
+    _archive_sidecars([s for s in sidecar_files if s.name.split(".meta.")[0] not in {Path(n).stem for n in presos}],
+                      processed, results)
     await _write_summary(engine, cfg, results)
     return results
+
+
+def _arquivo_dos_presos() -> Path:
+    from .config import CONFIG_DIR
+    return CONFIG_DIR / "inbox_presos.json"
+
+
+def _carimbo(f: Path) -> list:
+    st = f.stat()
+    return [st.st_size, st.st_mtime_ns]
+
+
+def _arquivar(f: Path, processed: Path, results: dict) -> None:
+    """Tira do `_inbox` o arquivo que ja virou nota, com o sidecar dele.
+
+    Um arquivo que nao sai do lugar (aberto noutro programa, no Windows) virava outra nota a cada rodada. O nome,
+    o tamanho e a data dele ficam guardados, e a rodada seguinte so tenta mover.
+    """
+    presos = ler_json(_arquivo_dos_presos())
+    carimbo = _carimbo(f)
+    try:
+        arquivado = mover_sem_sobrescrever(f, processed)
+    except OSError as e:
+        results["errors"].append(f"{f.name}: the note was written, but the file could not leave _inbox ({e})")
+        gravar_json(_arquivo_dos_presos(), {**presos, f.name: carimbo})
+        return
+    if presos.pop(f.name, None) is not None:
+        gravar_json(_arquivo_dos_presos(), presos)
+    _archive_sidecar(f, arquivado, results)
 
 
 def _archive_sidecar(src: Path, arquivado: Path, results: dict):

@@ -85,6 +85,30 @@ def test_original_de_mesmo_nome_fica_ao_lado_com_o_sidecar_dele(v):
     assert "um" in (p / "r.meta.yaml").read_text() and "dois" in (p / "r-2.meta.yaml").read_text()
 
 
+def test_arquivo_que_nao_sai_do_inbox_vira_uma_nota_so(v, monkeypatch):
+    from delegation_core import notes
+    f = _inbox(v, "doc.txt", T * 2)
+    _inbox(v, "doc.meta.yaml", "type: ata\n")
+    mover = notes.shutil.move
+
+    def em_uso(a, b):
+        if str(a).endswith("doc.txt"):
+            raise PermissionError("em uso")
+        return mover(a, b)
+
+    monkeypatch.setattr(notes.shutil, "move", em_uso)
+    assert any("could not leave _inbox" in e for e in _manter(v)["errors"])
+    _manter(v)
+    assert len(_notas(v)) == 1 and f.exists()
+    monkeypatch.setattr(notes.shutil, "move", mover)
+    _manter(v)
+    p = v.cfg.vault / "_processed"
+    assert len(_notas(v)) == 1 and not f.exists() and (p / "doc.txt").exists() and (p / "doc.meta.yaml").exists()
+    _inbox(v, "doc.txt", U * 2)
+    _manter(v)
+    assert len(_notas(v)) == 2
+
+
 def test_arquivo_que_falha_nao_troca_o_anterior_em_failed(v):
     for texto in ("\n\n", "\n\n\n"):
         _inbox(v, "vazio.txt", texto)
@@ -260,6 +284,35 @@ def test_copia_entra_no_indice_quando_o_original_e_esquecido(v, fonte):
     assert any("clausula numero 77" in d for d in _docs(v))
 
 
+def test_arquivo_recusado_pelo_indice_nao_rele_os_outros_sem_fim(v, fonte, monkeypatch):
+    a, b, d = fonte / "a.md", fonte / "b.md", fonte / "d.md"
+    m = ingest.IngestManager(v)
+    _gravar(a, U * 3, 1000)
+    _gravar(b, _X, 2000)
+    _gravar(d, _X, 3000)
+    m.ingest(str(fonte))
+    gravar = v.index_note
+    monkeypatch.setattr(v, "index_note", lambda c, meta, doc_id=None: False if meta["path"] == str(a)
+                        else gravar(c, meta, doc_id=doc_id))
+    chamadas = []
+    ingerir = m.ingest
+    monkeypatch.setattr(m, "ingest", lambda *x, **k: (chamadas.append(1), ingerir(*x, **k))[1])
+    _gravar(a, "outro texto, sem nada do anterior. " * 5, 4000)
+    r = m.ingest(str(fonte))
+    assert len(chamadas) == 1 and len(r["errors"]) == 1 and "a.md" in r["errors"][0]
+
+
+def test_segredo_coberto_nao_conta_como_linha_perdida(v, fonte):
+    a, b = fonte / "a.md", fonte / "b.md"
+    m = ingest.IngestManager(v)
+    segredo = "token do robo: ghp_" + "a1B2" * 9 + "\n"
+    _gravar(a, _X + segredo, 1000)
+    _gravar(b, _X + "\nparte propria de b\n", 2000)
+    m.ingest(str(fonte))
+    _gravar(a, _X + segredo + "\nadendo\n", 3000)
+    assert m.ingest(str(fonte))["indexed"] == 1
+
+
 def test_arquivo_que_so_cresce_nao_reindexa_os_outros(v, fonte):
     a, b = fonte / "a.md", fonte / "b.md"
     m = ingest.IngestManager(v)
@@ -328,3 +381,42 @@ def test_planilha_com_barra_e_quebra_de_linha_continua_tabela(tmp_path):
     wb.active.append(["a|b", "um\ndois"])
     wb.save(tmp_path / "p.xlsx")
     assert "| a\\|b | um dois |" in markitdown.convert_document(str(tmp_path / "p.xlsx"))
+
+
+# ── regressoes achadas na revisao do lote ────────────────────────────────────
+
+def test_texto_entre_reguas_nao_e_frontmatter():
+    from delegation_core.notes import herdar_frontmatter, partir_frontmatter
+    t = "---\n\nCOFRE paragrafo\n\n---\n\n# A\n"
+    assert partir_frontmatter(t) == ("", t)
+    assert "COFRE" in herdar_frontmatter(t, "client: acme")
+    assert partir_frontmatter("---\n# nota\ntitle: x\n---\ncorpo") == ("# nota\ntitle: x", "corpo")
+
+
+def test_herdar_mantem_comentario_e_nao_duplica_chave_com_aspas():
+    from delegation_core.notes import herdar_frontmatter
+    r = herdar_frontmatter("---\ntitle: M\n---\ncorpo\n", '# topo\n"title": N\nquality_score: 1\n# depois\nx: 1',
+                           vence=True, fora={"quality_score"})
+    assert '"title": N' in r and "title: M" not in r
+    assert "# topo" in r and "# depois" in r and "quality_score" not in r
+
+
+@pytest.mark.parametrize("dados,esperado", [
+    ("Reuni\ufffdo de concilia\ufffdo".encode(), "Reuni\ufffdo de concilia\ufffdo"),
+    ("\u201cok\u201d ".encode() + b"\xff\xfe\xfd\xfc", "\u201cok\u201d "),
+    ("Reuni\u00e3o de concilia\u00e7\u00e3o".encode("cp1252"), "Reuni\u00e3o de concilia\u00e7\u00e3o"),
+], ids=["troca_ja_escrita", "bytes_seguidos", "cp1252"])
+def test_codificacao_do_arquivo_de_fora(tmp_path, dados, esperado):
+    from delegation_core.notes import ler_texto_de_fora
+    f = tmp_path / "a.txt"
+    f.write_bytes(dados)
+    assert ler_texto_de_fora(f).startswith(esperado)
+
+
+def test_reparo_nao_troca_nota_sem_a_data_do_organizer(tmp_path):
+    from delegation_core.repair import _notas_da_origem
+    (tmp_path / "Reference").mkdir()
+    (tmp_path / "Reference/Plano.md").write_text("a mao")
+    dele = tmp_path / "Reference/2026-12-01-plano.md"
+    dele.write_text("do organizer")
+    assert _notas_da_origem(tmp_path, tmp_path / "plano.html") == [dele]

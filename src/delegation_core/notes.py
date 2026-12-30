@@ -932,17 +932,19 @@ def ler_texto_de_fora(caminho) -> str:
 
     Lido so como UTF-8 com `errors="replace"`, um `.txt` em cp1252 virava "Reuni\ufffdo" na nota e no indice, e um
     em UTF-16 (o "Unicode" do Bloco de Notas) gravava um NUL entre as letras, os dois sem erro (30/12/2026).
-    Um arquivo quase todo UTF-8 com um byte estragado segue UTF-8: so vai para cp1252 quem tem mais bytes
-    invalidos do que caracteres acentuados validos.
+    Um arquivo quase todo UTF-8 com um pedaco estragado segue UTF-8: so vai para cp1252 quem tem mais sequencias
+    de bytes invalidos do que caracteres acentuados validos. O caractere de troca que ja estava escrito no arquivo
+    e texto valido, e nao conta.
     """
     dados = Path(caminho).read_bytes()
     if dados[:2] in (b"\xff\xfe", b"\xfe\xff"):
         texto = dados.decode("utf-16", errors="replace")
     else:
-        texto = dados.decode("utf-8-sig", errors="replace")
-        trocados = texto.count("\ufffd")
-        if trocados and trocados > sum(1 for c in texto if ord(c) > 127) - trocados:
-            texto = dados.decode("cp1252", errors="replace")
+        texto = dados.decode("utf-8-sig", errors="surrogateescape")
+        invalidas = len(re.findall("[\udc80-\udcff]+", texto))
+        if invalidas:
+            validos = sum(1 for c in texto if ord(c) > 127 and not 0xDC80 <= ord(c) <= 0xDCFF)
+            texto = dados.decode("cp1252" if invalidas > validos else "utf-8-sig", errors="replace")
     return texto.replace("\r\n", "\n").replace("\r", "\n")
 
 
@@ -975,25 +977,40 @@ def mover_sem_sobrescrever(origem: Path, pasta: Path) -> Path:
     return destino
 
 
+#: Uma chave de primeiro nivel do frontmatter, com ou sem aspas.
+_CHAVE_YAML = re.compile(r"([^\s:#-][^:]*):(?:\s|$)")
+
+
 def _blocos_do_frontmatter(fm: str) -> dict[str, str]:
-    """{chave: linhas dela como estao escritas}, com as listas e textos de varias linhas junto da chave."""
+    """{chave: linhas dela como estao escritas}, com as listas e textos de varias linhas junto da chave.
+
+    O comentario tem um bloco so dele, e a linha antes da primeira chave tambem: nada do que esta entre as cercas
+    some quando os blocos sao juntados de novo.
+    """
     blocos: dict[str, str] = {}
     chave = ""
     for linha in fm.splitlines():
-        m = re.match(r"([^\s:#-][^:]*):(?:\s|$)", linha)
-        if m:
-            chave = m.group(1).strip()
+        m = _CHAVE_YAML.match(linha)
+        nova = m.group(1).strip().strip("\"'") if m else linha if linha.startswith("#") else ""
+        if nova and nova not in blocos:
+            chave = nova
             blocos[chave] = linha
-        elif chave:
-            blocos[chave] += "\n" + linha
+        else:
+            blocos[chave] = f"{blocos[chave]}\n{linha}" if chave in blocos else linha
     return blocos
 
 
 def partir_frontmatter(texto: str) -> tuple[str, str]:
-    """(frontmatter sem as cercas, corpo); frontmatter vazio se a nota nao tem um."""
+    """(frontmatter sem as cercas, corpo); frontmatter vazio se a nota nao tem um.
+
+    Texto entre duas reguas `---` no comeco do arquivo nao e frontmatter: a primeira linha dele nao e uma chave.
+    Tomado por um, ele sumia da nota sem erro nenhum (30/12/2026).
+    """
     if texto.startswith("---\n"):
         fim = texto.find("\n---\n", 3)
-        if fim != -1:
+        linhas = [x for x in texto[4:max(fim, 3) + 1].splitlines() if x.strip()]
+        primeira = next((x for x in linhas if not x.startswith("#")), "")
+        if fim != -1 and (not linhas or _CHAVE_YAML.match(primeira)):
             return texto[4:fim + 1].rstrip("\n"), texto[fim + 5:]
     return "", texto
 
