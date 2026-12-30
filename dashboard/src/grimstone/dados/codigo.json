@@ -1490,11 +1490,11 @@
   {
    "arquivos": 7,
    "caminho": "proxy/",
-   "linhas": 1033,
+   "linhas": 1034,
    "nome": "proxy",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1033
+    "autoral": 1034
    }
   },
   {
@@ -1803,8 +1803,8 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 94468,
-  "linhas_autorais": 47695,
+  "linhas": 94469,
+  "linhas_autorais": 47696,
   "modulos": 26,
   "testes": {
    "arquivos": 481,

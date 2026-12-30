@@ -24,19 +24,20 @@ _OPENAI = ("/v1/chat/completions", "/v1/responses", "/v1/completions", "/v1/embe
 
 
 def _e_openai(caminho: str, cabecalhos) -> bool:
-    """`/v1/models` e `/v1/files` existem nos dois provedores: ali quem decide e a credencial. So pelo caminho, a chave
-    da OpenAI ia no cabecalho de um pedido a Anthropic (30/12/2026)."""
-    if caminho.startswith(_OPENAI):
-        return True
-    if not caminho.startswith(("/v1/models", "/v1/files")) or "x-api-key" in cabecalhos \
-            or any(str(k).lower().startswith("anthropic-") for k in cabecalhos):
-        return False
+    """Fora dos caminhos so de um provedor, quem decide e a credencial. So pelo caminho, a chave da OpenAI ia no
+    cabecalho de um pedido a Anthropic (30/12/2026). Chave com a forma da Anthropic nunca vai para a OpenAI."""
     esquema, _, credencial = (cabecalhos.get("authorization") or "").partition(" ")
     credencial = credencial.strip()
+    if credencial.startswith("sk-ant-") or str(cabecalhos.get("x-api-key") or "").startswith("sk-ant-"):
+        return False
+    if caminho.startswith(_OPENAI):
+        return True
+    if not caminho.startswith("/v1/") or caminho.startswith(("/v1/messages", "/v1/complete")) or "x-api-key" in cabecalhos \
+            or any(str(k).lower().startswith("anthropic-") for k in cabecalhos):
+        return False
     # So a credencial com forma de OpenAI (chave, sessao, ou o JWT da conta ChatGPT). Token de um gateway proprio fica com o
     # destino de sempre.
-    return (esquema.lower() == "bearer" and credencial.startswith(("sk-", "sess-", "eyJ"))
-            and not credencial.startswith("sk-ant-"))
+    return esquema.lower() == "bearer" and credencial.startswith(("sk-", "sess-", "eyJ"))
 
 
 def _upstream(cfg, caminho: str, cabecalhos=None) -> str:
