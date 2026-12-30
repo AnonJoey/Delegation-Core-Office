@@ -1429,11 +1429,11 @@
   {
    "arquivos": 143,
    "caminho": "",
-   "linhas": 38035,
+   "linhas": 38044,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 38035
+    "autoral": 38044
    }
   },
   {
@@ -1541,11 +1541,11 @@
   {
    "arquivos": 3,
    "caminho": "agenda/",
-   "linhas": 441,
+   "linhas": 442,
    "nome": "agenda",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 441
+    "autoral": 442
    }
   },
   {
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 93160,
-  "linhas_autorais": 46498,
+  "linhas": 93170,
+  "linhas_autorais": 46508,
   "modulos": 26,
   "testes": {
    "arquivos": 466,
-   "funcoes": 4525
+   "funcoes": 4531
   }
  },
  "versao": "0.18.1"
