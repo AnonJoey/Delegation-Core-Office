@@ -451,7 +451,7 @@ def _separar_parados(ativos: list[dict], config: dict, agora: datetime | None) -
 
 def _resumo_em_niveis(config: dict, vault, soltas) -> str:
     """O trecho de cada nota recente, em vez do caminho so, quando `resumo_niveis_enabled`. "" se desligado ou se falhar."""
-    if not config.get("resumo_niveis_enabled") or not soltas:
+    if not _ligado(config.get("resumo_niveis_enabled")) or not soltas:
         return ""
     try:
         from delegation_core.resumo_vault import ORCAMENTO_PADRAO, renderizar

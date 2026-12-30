@@ -616,7 +616,7 @@ REMOVE_FILES = (
 )
 
 #: Glob patterns removed from CONFIG_DIR.
-REMOVE_GLOBS = ("*.log", "backups_pre_upgrade_*")
+REMOVE_GLOBS = ("*.log", "backups_pre_upgrade_*", "config.json.*.tmp")
 
 #: Never removed, by anything, for any reason. The vault is the other one, and
 #: it is not listed here only because it does not live under CONFIG_DIR.

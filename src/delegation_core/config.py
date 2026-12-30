@@ -41,6 +41,7 @@ import json
 import logging
 import os
 import secrets
+import shlex
 import tempfile
 from dataclasses import MISSING, asdict, dataclass, field
 from datetime import datetime
@@ -178,12 +179,32 @@ def guardar_revisao_anterior(arquivo: Path, novo_texto: str) -> Path | None:
 #: Chaves que hooks, instalador e cliente leem direto do arquivo, ou cujo padrao depende de outra chave
 #: (`search_threshold`, do modelo): vao para o arquivo mesmo com o valor padrao.
 SEMPRE_GRAVADAS = frozenset({
-    "vault_path", "vault_folders", "engine_mode", "llama_binary", "llama_port", "search_threshold",
+    "vault_path", "vault_folders", "engine_mode", "bge_model", "llama_binary", "llama_port", "search_threshold",
     "server_port", "server_token", "client_tokens", "tool_policies", "dashboard_port", "session_transcripts",
 })
 
 _TEXTO_LIGA = {"true": True, "yes": True, "on": True, "1": True,
                "false": False, "no": False, "off": False, "0": False, "": False}
+
+
+#: Limites em que `null` sempre valeu como 0 (desligado): quem le testa `if cfg.campo`.
+_NULO_DESLIGA = frozenset({
+    "dashboard_port", "local_idle_shutdown_sec", "loop_watchdog_sec", "brief_processos_max_dias"})
+
+
+def _ler_campo(nome: str, valor, tipo):
+    """`_converter` com as leituras que so valem para um campo."""
+    if valor is None and nome in _NULO_DESLIGA:
+        return tipo(0)
+    if nome == "session_transcripts" and valor is False:
+        return {"mode": "off"}
+    if nome == "session_transcripts" and isinstance(valor, str):
+        return {"mode": valor.strip().lower()}
+    if nome == "comando_reinicio_servidor" and isinstance(valor, str):
+        return shlex.split(valor)
+    if nome == "agenda_tarefas" and valor is not None and not isinstance(valor, list):
+        return []  # nenhuma rotina, como antes; o padrao ligaria as dez
+    return _converter(valor, tipo)
 
 
 def _converter(valor, tipo):
@@ -216,13 +237,15 @@ def _converter(valor, tipo):
             raise ValueError
         try:
             numero = float(valor)
-            if numero != numero or numero in (float("inf"), float("-inf")) or (tipo is int and numero != int(numero)):
+            if numero != numero or numero in (float("inf"), float("-inf")):
                 raise ValueError
         except OverflowError:
             raise ValueError from None
         if isinstance(valor, tipo):
             return valor
         return int(numero) if tipo is int else (valor if isinstance(valor, int) else numero)
+    if tipo is list and isinstance(valor, str):
+        return [valor] if valor.strip() else []
     if not isinstance(valor, tipo):
         raise ValueError
     return valor
@@ -241,12 +264,13 @@ def conferir_tipos(dados: dict) -> tuple[dict, list[str]]:
         if campo is None:
             continue
         try:
-            novo = _converter(v, campo.type)
+            novo = _ler_campo(k, v, campo.type)
         except (ValueError, TypeError):
             trocas.append(f"{k}: {type(v).__name__} is not valid here, using the default")
             continue
-        if type(novo) is not type(v) and not (v is None and campo.type is bool):
-            trocas.append(f"{k}: {type(v).__name__} read as {json.dumps(novo)}")
+        if type(novo) is not type(v) and not (v is None and not novo):
+            lido = json.dumps(novo) if isinstance(novo, (bool, int, float)) else type(novo).__name__
+            trocas.append(f"{k}: {type(v).__name__} read as {lido}")
         certos[k] = novo
     return certos, trocas
 
@@ -992,6 +1016,7 @@ class Config:
                 # Fora dos campos, como `_ilegivel`: o que o save() precisa saber do arquivo lido.
                 cfg._no_arquivo = set(known)
                 cfg._desconhecidas = {k: v for k, v in data.items() if k not in cls.__dataclass_fields__}
+                cfg._recusadas = {k: v for k, v in data.items() if k in cls.__dataclass_fields__ and k not in known}
                 if "search_threshold" not in known:
                     from .embeddings import profile_for
                     cfg.search_threshold = profile_for(cfg.bge_model).get("search_threshold", 0.50)
@@ -1029,6 +1054,7 @@ class Config:
                 setattr(disco, nome, getattr(self, nome))
             # Pedido por nome: fica escrito mesmo quando o valor e igual ao padrao de hoje.
             disco._no_arquivo = set(getattr(disco, "_no_arquivo", ())) | set(nomes)
+            disco._recusadas = {k: v for k, v in getattr(disco, "_recusadas", {}).items() if k not in nomes}
             disco._gravar()
             if disco is not self:
                 for nome in self.__dataclass_fields__:
@@ -1036,6 +1062,7 @@ class Config:
                         setattr(self, nome, getattr(disco, nome))
                 self._no_arquivo = set(disco._no_arquivo)
                 self._desconhecidas = dict(getattr(disco, "_desconhecidas", {}))
+                self._recusadas = dict(disco._recusadas)
 
     def _recusar_se_ilegivel(self) -> None:
         motivo = getattr(self, "_ilegivel", "")
@@ -1055,6 +1082,11 @@ class Config:
         no_arquivo = getattr(self, "_no_arquivo", set())
         dados = {k: v for k, v in asdict(self).items()
                  if k in no_arquivo or k in SEMPRE_GRAVADAS or v != _padrao(self.__dataclass_fields__[k])}
+        # Valor que nao se leu no tipo do campo volta como estava, ate alguem mudar o campo: gravar o
+        # padrao no lugar de um `tool_policies` torto liberava as ferramentas que ele ainda segurava.
+        for k, bruto in getattr(self, "_recusadas", {}).items():
+            if getattr(self, k) == _padrao(self.__dataclass_fields__[k]):
+                dados[k] = bruto
         return {**getattr(self, "_desconhecidas", {}), **dados}
 
     def save(self):

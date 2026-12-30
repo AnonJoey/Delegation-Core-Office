@@ -79,8 +79,11 @@ def test_liga_e_desliga_em_texto(escrito, lido):
 
 @pytest.mark.parametrize("campo, escrito, lido", [
     ("llama_ctx", "8192", 8192), ("llama_ctx", 8192.0, 8192), ("llama_ctx", "abc", 4096), ("llama_ctx", None, 4096),
-    ("llama_ctx", "8192.5", 4096), ("dashboard_port", 0, 0), ("dashboard_port", False, 0),
-    ("vault_folders", None, Config().vault_folders), ("vault_folders", "Notas", Config().vault_folders),
+    ("llama_ctx", "8192.5", 8192), ("mcp_timeout_sec", 30.5, 30), ("dashboard_port", 0, 0), ("dashboard_port", False, 0),
+    ("vault_folders", None, Config().vault_folders), ("vault_folders", "Notas", ["Notas"]), ("dashboard_port", None, 0), ("loop_watchdog_sec", None, 0),
+    ("local_idle_shutdown_sec", None, 0), ("brief_processos_max_dias", None, 0.0),
+    ("comando_reinicio_servidor", "systemctl --user restart x", ["systemctl", "--user", "restart", "x"]),
+    ("agenda_tarefas", False, []), ("agenda_tarefas", {}, []), ("agenda_tarefas", "", []), ("agenda_tarefas", None, None),
     ("fatos_pastas", None, None), ("fatos_pastas", ["A"], ["A"]), ("client_tokens", [], {}),
     ("search_threshold", 1, 1), ("brief_processos_max_dias", "15", 15.0)])
 def test_valor_no_tipo_do_campo(campo, escrito, lido):
@@ -159,3 +162,59 @@ def test_quem_le_o_arquivo_direto_aguenta_um_config_torto(bruto, monkeypatch, tm
 
 def test_o_brief_le_false_em_texto_como_desligado():
     assert session_start_brief._processos_abertos({"processos_enabled": "false"}) == []
+
+
+@pytest.mark.parametrize("escrito", ["off", "Off", False, {"mode": "Off"}, {"enabled": False}])
+def test_gravar_outra_coisa_nao_religa_a_captura(escrito):
+    _escreve({"vault_path": "/v", "session_transcripts": escrito})
+    c = Config.load()
+    c.save_changed(["split_max_notes"])
+    c.save()
+    Config.load().save()
+    assert session_export.transcript_mode(_disco()) == "off"
+
+
+def test_o_valor_recusado_volta_ao_arquivo_ate_alguem_mudar_o_campo():
+    """Um tool_policies torto virava {} no disco na primeira gravacao, e {} libera tudo."""
+    _escreve({"vault_path": "/v", "tool_policies": ["torto"]})
+    c = Config.load()
+    c.save_changed(["split_max_notes"])
+    c.save()
+    assert _disco()["tool_policies"] == ["torto"]
+    c.tool_policies = {"*": {"dag_run": "block"}}
+    c.save()
+    assert _disco()["tool_policies"] == {"*": {"dag_run": "block"}}
+    _escreve({"vault_path": "/v", "tool_policies": ["torto"]})
+    c = Config.load()
+    c.save_changed(["tool_policies"])
+    assert _disco()["tool_policies"] == {}
+
+
+def test_o_save_inteiro_tambem_espera_a_trava(monkeypatch):
+    from delegation_core import locking
+    travados = []
+    real = locking.arquivo_travado
+    monkeypatch.setattr(locking, "arquivo_travado", lambda c, *a, **k: (travados.append(Path(c)), real(c, *a, **k))[1])
+    Config(vault_path="/v").save()
+    assert travados == [config_mod.CONFIG_FILE]
+
+
+def test_a_cli_nao_desfaz_o_que_mudou_no_arquivo_depois_que_ela_leu(monkeypatch):
+    from types import SimpleNamespace
+
+    from delegation_core.governanca import cli as gcli
+    _escreve({"vault_path": "/v"})
+    velho, outro = Config.load(), Config.load()
+    outro.split_max_notes = 3
+    outro.save_changed(["split_max_notes"])
+    real, entregues = Config.load.__func__, []
+
+    def _load(cls):  # a primeira leitura e a da CLI, feita antes da gravacao do outro processo
+        if entregues:
+            return real(cls)
+        entregues.append(1)
+        return velho
+
+    monkeypatch.setattr(Config, "load", classmethod(_load))
+    assert gcli.cmd_policy(SimpleNamespace(acao="set", client="*", key="dag_run", action="block")) == 0
+    assert (_disco()["split_max_notes"], _disco()["tool_policies"]) == (3, {"*": {"dag_run": "block"}})
