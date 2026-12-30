@@ -26,6 +26,7 @@ import logging
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+from .codificacao import decodificar
 from .arquivos_json import substituir
 
 logger = logging.getLogger("historico_vault")
@@ -251,7 +252,7 @@ def abrir(cfg):
                     trazer_da_pasta_antiga(antiga, pasta)
                 except Exception as e:  # noqa: BLE001 - trazer e protecao, nao pode impedir abrir
                     logger.warning("historico: nao trouxe as versoes de %s: %s", antiga, e)
-            _INSTANCIAS[chave] = Historico(pasta)
+            _INSTANCIAS[chave] = Historico(pasta, decodificar)
         return _INSTANCIAS[chave]
 
 

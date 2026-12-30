@@ -33,6 +33,7 @@ import threading
 import unicodedata
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from .codificacao import decodificar
 from . import locking
 from .arquivos_json import substituir
 
@@ -917,14 +918,10 @@ def ler_nota(caminho) -> str:
     Nota salva por editor antigo do Windows chega em cp1252. Lida so como UTF-8, ela nunca entrava no
     indice (o reindex avisava e tentava de novo a cada rodada), sumia da saude sem aviso e derrubava o
     `alias_link_targets`, e com ele os links de todas as notas. cp1252 decodifica as aspas (0x92) e os
-    acentos (0xe3) que estavam la; os 5 bytes que ele nao define viram o caractere de troca.
+    acentos (0xe3) que estavam la; os 5 bytes que ele nao define viram o caractere de troca. A nota em UTF-8 com
+    um byte estragado segue UTF-8 (ver `codificacao.decodificar`).
     """
-    dados = Path(caminho).read_bytes()
-    try:
-        texto = dados.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        texto = dados.decode("cp1252", errors="replace")
-    return texto.replace("\r\n", "\n").replace("\r", "\n")  # como no read_text
+    return decodificar(Path(caminho).read_bytes()).replace("\r\n", "\n").replace("\r", "\n")  # como no read_text
 
 
 def ler_texto_de_fora(caminho) -> str:
@@ -932,19 +929,12 @@ def ler_texto_de_fora(caminho) -> str:
 
     Lido so como UTF-8 com `errors="replace"`, um `.txt` em cp1252 virava "Reuni\ufffdo" na nota e no indice, e um
     em UTF-16 (o "Unicode" do Bloco de Notas) gravava um NUL entre as letras, os dois sem erro (30/12/2026).
-    Um arquivo quase todo UTF-8 com um pedaco estragado segue UTF-8: so vai para cp1252 quem tem mais sequencias
-    de bytes invalidos do que caracteres acentuados validos. O caractere de troca que ja estava escrito no arquivo
-    e texto valido, e nao conta.
     """
     dados = Path(caminho).read_bytes()
     if dados[:2] in (b"\xff\xfe", b"\xfe\xff"):
         texto = dados.decode("utf-16", errors="replace")
     else:
-        texto = dados.decode("utf-8-sig", errors="surrogateescape")
-        invalidas = len(re.findall("[\udc80-\udcff]+", texto))
-        if invalidas:
-            validos = sum(1 for c in texto if ord(c) > 127 and not 0xDC80 <= ord(c) <= 0xDCFF)
-            texto = dados.decode("cp1252" if invalidas > validos else "utf-8-sig", errors="replace")
+        texto = decodificar(dados)
     return texto.replace("\r\n", "\n").replace("\r", "\n")
 
 
@@ -973,7 +963,14 @@ def mover_sem_sobrescrever(origem: Path, pasta: Path) -> Path:
     while destino.exists() or destino.is_symlink():
         n += 1
         destino = Path(pasta) / f"{origem.stem}-{n}{origem.suffix}"
-    shutil.move(str(origem), str(destino))
+    try:
+        shutil.move(str(origem), str(destino))
+    except OSError:
+        # Sem poder renomear, o `move` copia e so depois apaga a origem. Se ela ficou, a copia sai: ficava mais uma
+        # em `_processed` a cada rodada.
+        if origem.exists():
+            destino.unlink(missing_ok=True)
+        raise
     return destino
 
 
@@ -989,9 +986,14 @@ def _blocos_do_frontmatter(fm: str) -> dict[str, str]:
     """
     blocos: dict[str, str] = {}
     chave = ""
-    for linha in fm.splitlines():
+    linhas = fm.splitlines()
+    for i, linha in enumerate(linhas):
         m = _CHAVE_YAML.match(linha)
-        nova = m.group(1).strip().strip("\"'") if m else linha if linha.startswith("#") else ""
+        nova = m.group(1).strip().strip("\"'") if m else ""
+        if linha.startswith("#"):
+            # Comentario no meio de uma lista e da chave da lista: separado, ele levava os itens embora.
+            depois = next((x for x in linhas[i + 1:] if x.strip() and not x.startswith("#")), "")
+            nova = linha if not depois or _CHAVE_YAML.match(depois) else ""
         if nova and nova not in blocos:
             chave = nova
             blocos[chave] = linha

@@ -66,11 +66,13 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .notes import ler_nota as _texto_da_nota
 from .notes import pasta_da_nota
 
 logger = logging.getLogger("busca_hibrida")
 
 _FM = re.compile(r"^---\n.*?\n---\n?", re.S)
+_CLIENTE = re.compile(r"^client:[ \t]*[\"']?(.*?)[\"']?[ \t]*$", re.M)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
 # So o titulo e as linhas de lista e em branco logo abaixo dele. Ate 29/12/2026 ia ate o proximo `## ` ou o
 # fim do arquivo, e o texto anexado depois do bloco (vault_update_note) saia do indice lexico e do texto do
@@ -93,7 +95,7 @@ def ler_nota(caminho: Path, tirar_related: bool = True) -> tuple[str, str]:
     o topo denso de uma pergunta sobre contencao de GPU foi uma nota cujo trecho
     casado era so o Related apontando para a nota certa.
     """
-    t = caminho.read_text(encoding="utf-8-sig", errors="ignore")
+    t = _texto_da_nota(caminho)
     fm = _FM.match(t)
     titulo = caminho.stem
     if fm:
@@ -104,6 +106,19 @@ def ler_nota(caminho: Path, tirar_related: bool = True) -> tuple[str, str]:
     if tirar_related:
         t = _RELATED.sub("\n", t)
     return titulo, t
+
+
+def _ficha(cfg, rel: str, raiz: Path) -> dict:
+    """`subkind` e `client` de um acerto so lexico, da nota: saia sempre "curated" e sem cliente."""
+    from .notes import classificar_subtipo, client_slug
+    try:
+        texto = _texto_da_nota(raiz / rel)
+    except OSError:
+        texto = ""
+    fm = _FM.match(texto)
+    m = _CLIENTE.search(fm.group(0)) if fm else None
+    return {"subkind": classificar_subtipo(rel, texto),
+            "client": client_slug(m.group(1), getattr(cfg, "client_aliases", None)) if m else ""}
 
 
 def ligado(cfg) -> bool:
@@ -695,7 +710,7 @@ def buscar_com_modo(vault, query: str, limit: int = 5, scope: str = "all", snipp
                 esquecer_caminho(cfg, rel)
                 continue
             h = {"title": titulo, "path": rel, "folder": pasta_da_nota(rel, cfg.vault_folders),
-                 "kind": "note", "subkind": "curated", "client": "",
+                 "kind": "note", **_ficha(cfg, rel, raiz),
                  "snippet": corpo.strip()[:max(snippet_chars, 0)],
                  # sem similaridade densa: nao inventar uma. 0,0 deixa a
                  # confianca do search_vault vir so de evidencia densa.

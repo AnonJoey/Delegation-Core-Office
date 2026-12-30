@@ -148,7 +148,12 @@ class IndiceLexico:
             vistos.add(caminho)
             if antes.get(caminho) == float(mtime):
                 continue
-            titulo, corpo = ler()
+            try:
+                titulo, corpo = ler()
+            except OSError:
+                # Uma nota sem permissao de leitura parava a sincronia, e as que vinham depois dela nunca entravam.
+                # Sem gravar a data, ela e tentada de novo na proxima.
+                continue
             self.gravar(caminho, mtime, titulo, corpo)
             gravados += 1
         removidos = 0

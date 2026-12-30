@@ -420,3 +420,42 @@ def test_reparo_nao_troca_nota_sem_a_data_do_organizer(tmp_path):
     dele = tmp_path / "Reference/2026-12-01-plano.md"
     dele.write_text("do organizer")
     assert _notas_da_origem(tmp_path, tmp_path / "plano.html") == [dele]
+
+
+def test_recusa_parcial_nao_deixa_o_texto_comum_fora_do_indice(v, fonte, monkeypatch):
+    v.cfg.ingest_chunk_size, v.cfg.ingest_chunk_overlap = 400, 0
+    a, b = fonte / "a.md", fonte / "b.md"
+    m = ingest.IngestManager(v)
+    _gravar(a, _X, 1000)
+    _gravar(b, _X + "\nparte propria de b, sobre obras no telhado\n", 2000)
+    m.ingest(str(fonte))
+    gravar = v.index_note
+    monkeypatch.setattr(v, "index_note", lambda c, meta, doc_id=None: False if meta["path"] == str(a)
+                        and meta["chunk"] == "2" else gravar(c, meta, doc_id=doc_id))
+    _gravar(a, "".join(f"outra coisa {i} bem diferente, sem repetir nada do que havia\n" for i in range(20)), 3000)
+    m.ingest(str(fonte))
+    texto = "".join(_docs(v))
+    assert all(f"clausula numero {k * 7} " in texto for k in range(12)), "b ainda tem o contrato no disco"
+
+
+def test_comentario_dentro_de_lista_mantem_o_yaml_valido():
+    import yaml
+    from delegation_core.notes import herdar_frontmatter
+    r = herdar_frontmatter("---\ntags: [z]\n---\ncorpo\n", "tags:\n# minhas\n- a\n- b\nx: 1")
+    assert yaml.safe_load(r.split("---")[1]) == {"tags": ["z"], "x": 1}
+
+
+def test_mover_sem_poder_apagar_a_origem_nao_acumula_copias(tmp_path, monkeypatch):
+    from delegation_core import notes
+    (tmp_path / "p").mkdir()
+    f = tmp_path / "doc.txt"
+    f.write_text("x")
+
+    def copia_e_falha(a, b):
+        notes.Path(b).write_text("x")
+        raise PermissionError("em uso")
+
+    monkeypatch.setattr(notes.shutil, "move", copia_e_falha)
+    with pytest.raises(PermissionError):
+        notes.mover_sem_sobrescrever(f, tmp_path / "p")
+    assert f.exists() and not list((tmp_path / "p").iterdir())

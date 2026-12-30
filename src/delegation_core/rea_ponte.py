@@ -107,12 +107,15 @@ def importar(vault, caminho: Path, titulo: str = "", pasta: str = "Reference", p
     from .notewriter import create_note
     pacote = ler_pacote(caminho)
     titulo, corpo = nota_do_pacote(pacote, titulo)
+    if perguntas_abertas:
+        # Antes da nota: com o registro ilegivel, ela era criada, a chamada falhava, e repetir criava outra.
+        from . import perguntas
+        perguntas.conferir_registro()
     r = create_note(vault, pasta, titulo, corpo)
     if "error" in r:
         return r
     saida = {"status": "ok", "path": r["path"], "records": len(pacote["records"]), "questions": []}
     if perguntas_abertas:
-        from . import perguntas
         for u in pacote.get("unknowns") or []:
             if not isinstance(u, dict) or u.get("status") not in _ABERTOS or not u.get("question"):
                 continue

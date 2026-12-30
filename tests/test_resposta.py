@@ -75,10 +75,11 @@ def test_ask_vault(tmp_path, monkeypatch):
     (raiz / "Fixes" / "porta.md").write_text(F[0].texto)
     cfg = SimpleNamespace(vault=raiz)
 
-    async def busca_falsa(**k):
+    async def busca_falsa(pergunta, **k):
+        assert k["so_fontes"]  # sem esperar a fila do modelo
         return json.dumps({"sources": [{"path": "Fixes/porta.md", "superseded_by": [{"by": "Fixes/nova.md"}]},
                                        {"path": "Fixes/sumiu.md"}], "facts": [{"subject": "daemon"}]})
-    monkeypatch.setattr(server, "search_vault", busca_falsa)
+    monkeypatch.setattr(server, "_buscar", busca_falsa)
     monkeypatch.setattr(server, "_vault", SimpleNamespace(cfg=cfg))
     monkeypatch.setattr(sonho_vault, "perguntar_local", lambda cfg, max_tokens, tarefa: modelo(
         {"found": True, "claims": [claim("Porta 8787.", 1, "escuta na porta 8787 desde a migracao")]}))

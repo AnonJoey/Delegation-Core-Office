@@ -72,8 +72,10 @@ def _linhas(texto: str) -> list[str]:
 
 
 class Historico:
-    def __init__(self, raiz: str | Path):
+    def __init__(self, raiz: str | Path, decodificar=_texto):
+        """`decodificar` (bytes -> str) e a regra de quem usa para um texto que nao e UTF-8."""
         self.raiz = Path(raiz)
+        self._decodificar = decodificar
         (self.raiz / "objetos").mkdir(parents=True, exist_ok=True)
         self._trava = threading.Lock()
         self._con = sqlite3.connect(str(self.raiz / "versoes.sqlite3"), check_same_thread=False)
@@ -228,7 +230,7 @@ class Historico:
         v = self._por_n(caminho, n)
         if v is None:
             return None
-        return _texto(self.conteudo(v["sha"])).replace("\r\n", "\n")
+        return self._decodificar(self.conteudo(v["sha"])).replace("\r\n", "\n")
 
     def diff(self, caminho: str, de: int = 2, para: int = 1, contexto: int = 3) -> dict:
         """Diff unificado entre duas versoes, pela posicao (1 = a mais nova)."""
@@ -236,8 +238,8 @@ class Historico:
         if va is None or vb is None:
             return {"ok": False, "motivo": "versao inexistente",
                     "versoes": len(self.versoes(caminho, limite=10_000))}
-        a = _linhas(_texto(self.conteudo(va["sha"])))
-        b = _linhas(_texto(self.conteudo(vb["sha"])))
+        a = _linhas(self._decodificar(self.conteudo(va["sha"])))
+        b = _linhas(self._decodificar(self.conteudo(vb["sha"])))
         linhas = list(difflib.unified_diff(a, b, fromfile=f"{caminho} (v{de})",
                                            tofile=f"{caminho} (v{para})", n=contexto))
         mais = sum(1 for x in linhas if x.startswith("+") and not x.startswith("+++"))

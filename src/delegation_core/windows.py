@@ -31,6 +31,7 @@ import functools
 import json
 import logging
 import os
+import secrets
 import shutil
 from pathlib import Path
 from .arquivos_json import ArquivoIlegivel, ler_json_para_gravar, substituir
@@ -103,13 +104,16 @@ def _atomic_write(path: Path, text: str) -> None:
     existing one keeps its mode (0600 became 0644 here). A symlink stays a symlink: the file it points
     at is the one replaced."""
     path = Path(os.path.realpath(path))
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.unlink(missing_ok=True)
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as fh:
-        fh.write(text)
-    if path.exists():
-        shutil.copymode(path, tmp)
-    substituir(tmp, path)
+    tmp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as fh:
+            fh.write(text)
+        if path.exists():
+            shutil.copymode(path, tmp)
+        substituir(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def read_client_config() -> dict:

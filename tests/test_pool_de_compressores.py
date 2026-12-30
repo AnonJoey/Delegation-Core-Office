@@ -74,9 +74,11 @@ def test_o_laco_de_eventos_nao_para_com_varias_chamadas_juntas(monkeypatch):
     async def com_thread():
         return await _maior_atraso_do_laco(lambda: pool.comprimir(LOG, "", "log", kompress=False), 6)
 
-    thread = asyncio.run(com_thread())
+    # A menor de tres: uma pausa da maquina de testes so aumenta o atraso (30/12/2026: thread 0,063 s contra pool
+    # 0,043 s numa suite carregada), e o atraso que o GIL causa aparece nas tres.
+    thread = min(asyncio.run(com_thread()) for _ in range(3))
     monkeypatch.delenv("DELEGATION_CORE_COMPRESS_WORKERS")
-    processo = asyncio.run(com_pool())
+    processo = min(asyncio.run(com_pool()) for _ in range(3))
     assert processo < 0.25, f"o laco parou {processo:.2f} s mesmo com o pool"
     assert thread > 2 * processo, f"thread {thread:.3f} s contra pool {processo:.3f} s"
 

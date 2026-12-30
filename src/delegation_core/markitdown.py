@@ -14,6 +14,22 @@ from typing import Optional
 from .notes import ler_texto_de_fora
 
 
+def textos_das_formas(formas) -> list[str]:
+    """O texto das formas de um slide, com o das tabelas (uma linha por linha) e o de dentro dos grupos."""
+    saida = []
+    for f in formas:
+        if hasattr(f, "shapes"):
+            saida += textos_das_formas(f.shapes)
+        elif getattr(f, "has_table", False):
+            linhas = [" | ".join(c.text.replace("\n", " ").strip() for c in linha.cells) for linha in f.table.rows]
+            texto = "\n".join(x for x in linhas if x.strip(" |"))
+            if texto:
+                saida.append(texto)
+        elif hasattr(f, "text") and f.text.strip():
+            saida.append(f.text.strip())
+    return saida
+
+
 class UnsupportedFormatError(ValueError):
     """Lançado quando a extensão do arquivo não é suportada."""
     pass
@@ -142,10 +158,8 @@ class MarkItDown:
 
         for i, slide in enumerate(prs.slides, start=1):
             lines.append(f"## Slide {i}\n")
-            for shape in slide.shapes:
-                if hasattr(shape, "text") and shape.text.strip():
-                    lines.append(shape.text.strip())
-                    lines.append("")
+            for texto in textos_das_formas(slide.shapes):
+                lines += [texto, ""]
         return "\n".join(lines)
 
     def _convert_xlsx(self, path: Path) -> str:
@@ -165,13 +179,12 @@ class MarkItDown:
                 if any(v is not None for v in row):
                     rows.append([self._celula(str(v)) if v is not None else "" for v in row])
             if rows:
-                headers = rows[0]
-                lines.append("| " + " | ".join(headers) + " |")
-                lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
-                for r in rows[1:]:
-                    while len(r) < len(headers):
-                        r.append("")
-                    lines.append("| " + " | ".join(r[:len(headers)]) + " |")
+                # A linha mais larga, como no CSV: sem a dimensao gravada na planilha, cada linha vem com o seu tamanho.
+                largura = max(len(r) for r in rows)
+                for i, r in enumerate(rows):
+                    lines.append("| " + " | ".join(r + [""] * (largura - len(r))) + " |")
+                    if i == 0:
+                        lines.append("| " + " | ".join(["---"] * largura) + " |")
                 lines.append("")
 
         wb.close()

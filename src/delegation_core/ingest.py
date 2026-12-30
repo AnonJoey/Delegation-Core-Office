@@ -939,6 +939,7 @@ class IngestManager:
                     getattr(self._cfg, "client_path_roots", None),
                     getattr(self._cfg, "client_aliases", None),
                 )
+                antes = self._texto_no_indice(f_str) if perdeu_agora else ""
                 gravou = True
                 ids_gravados: set[str] = set()
                 for i, chunk in enumerate(chunks):
@@ -963,6 +964,8 @@ class IngestManager:
                     # O erro de verdade esta no log do daemon (`index_note ... NOT indexed`).
                     # Sem isto a CLI dizia "indexado, 0 erros" para o arquivo que nao entrou.
                     errors.append(f"{f.name}: not indexed, the index refused the write (see the daemon log)")
+                    # Recusado so em parte, os trechos aceitos ja trocaram o texto que os outros arquivos tinham em comum.
+                    perdeu_linhas = perdeu_linhas or bool(antes) and _perdeu_linhas(antes, self._texto_no_indice(f_str))
                     continue
                 # O id e caminho::chunk_N, entao um arquivo que encolheu deixava os
                 # trechos acima do novo total no indice para sempre. Medido em 20/11:

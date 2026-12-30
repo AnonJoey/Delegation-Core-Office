@@ -29,7 +29,7 @@ from .vault import (
     safe_filename,
     yaml_quote_scalar,
 )
-from .notes import criar_nota, gravar_nota, nome_de_link
+from .notes import criar_nota, gravar_nota, link_names_for_stem, nome_de_link
 
 logger = logging.getLogger("notewriter")
 
@@ -253,7 +253,7 @@ def save_note(vault, rel_path: str, content: str) -> dict:
 _LINK_RE = re.compile(r"\[\[([^\]|#]+)((?:#[^\]|]+)?(?:\|[^\]]+)?)\]\]")
 
 
-def _retarget(content: str, old_stem: str, new_stem: str, old_rel: str = "") -> str:
+def _retarget(content: str, old_stem: str, new_stem: str, old_rel: str = "", curto: str = "") -> str:
     """Point every `[[old_stem…]]` at new_stem, keeping section and display parts.
 
     With `old_rel` (the note's vault-relative path, with or without `.md`), a link
@@ -265,6 +265,10 @@ def _retarget(content: str, old_stem: str, new_stem: str, old_rel: str = "") -> 
     file that no longer existed, with `links_rewritten` counting only the bare
     ones. A folder-prefixed link to the same stem in another folder names
     another file and is left alone.
+
+    `curto` is the stem without its date, when only this note answers to it: `[[Diag]]` reaches
+    `2026-08-22-Diag.md` everywhere else, and the rename left it broken. In a table the bar comes escaped,
+    `[[Diag\\|label]]`, and the backslash is not part of the name.
     """
     target = nome_de_link(old_stem)
     caminho = nome_de_link(old_rel)
@@ -276,15 +280,17 @@ def _retarget(content: str, old_stem: str, new_stem: str, old_rel: str = "") -> 
         # truncated stem, so five notes in this vault are named "…for the .md"
         # and 85 links spell the target with that space. Comparing a stripped
         # link target against an unstripped stem matched none of them.
-        alvo = m.group(1).strip()
+        alvo, resto = m.group(1).strip(), m.group(2)
+        if alvo.endswith("\\") and resto.startswith("|"):
+            alvo, resto = alvo[:-1].rstrip(), "\\" + resto
         baixo = nome_de_link(alvo)
-        if baixo == target:
-            return f"[[{new_stem}{m.group(2)}]]"
+        if baixo == target or (curto and baixo == curto):
+            return f"[[{new_stem}{resto}]]"
         if caminho and "/" in alvo:
             com_md = baixo.endswith(".md")
             if (baixo[:-3] if com_md else baixo) == caminho:
                 pasta = alvo.rsplit("/", 1)[0]
-                return f"[[{pasta}/{new_stem}{alvo[-3:] if com_md else ''}{m.group(2)}]]"
+                return f"[[{pasta}/{new_stem}{alvo[-3:] if com_md else ''}{resto}]]"
         return m.group(0)
     return _LINK_RE.sub(sub, content)
 
@@ -404,27 +410,33 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
 
     referrers = []
     skipped_unreadable: list[str] = []
-    for folder in cfg.vault_folders:
-        root = cfg.vault / folder
-        if not root.exists():
+    # Toda nota que `resolvable_link_targets` alcanca, e nao so as das pastas do config: o MEMORY.md da raiz ficava com o
+    # link quebrado. As pastas `_*` guardam originais, que nao se alteram.
+    todas = {f.relative_to(cfg.vault).as_posix(): f for f in cfg.vault.rglob("*.md")
+             if not any(p.startswith((".", "_")) for p in f.relative_to(cfg.vault).parts[:-1])}
+    for folder in cfg.vault_folders:  # a pasta do config pode ser um atalho, que o rglob da raiz nao segue
+        todas |= {f.relative_to(cfg.vault).as_posix(): f for f in (cfg.vault / folder).rglob("*.md")}
+    todas.pop(src_rel, None)
+    curto = next(iter(link_names_for_stem(old_stem) - {nome_de_link(old_stem)}), "")
+    if curto and any(curto in link_names_for_stem(f.name[:-3]) for f in todas.values()):
+        curto = ""  # outra nota tambem atende por esse nome
+    for rel, f in todas.items():
+        if f == src:
             continue
-        for f in root.rglob("*.md"):
-            if f == src:
-                continue
-            try:
-                text = f.read_text(encoding="utf-8-sig")
-            except OSError:
-                continue
-            except UnicodeDecodeError:
-                # Nota que nao e UTF-8 (rascunhos em Windows-1252, visto em 2026-11-04: dez no vault).
-                # Reescreve-la corromperia o arquivo, e deixar a excecao subir bloqueava toda renomeacao.
-                skipped_unreadable.append(f.relative_to(cfg.vault).as_posix())
-                logger.warning("rename_note: %s is not UTF-8; its links, if any, were not repointed", f)
-                continue
-            retargeted = _retarget(text, old_stem, new_stem, src_rel)
-            if retargeted != text:
-                staged.append((f, text, retargeted))
-                referrers.append(f.relative_to(cfg.vault).as_posix())
+        try:
+            text = f.read_text(encoding="utf-8-sig")
+        except OSError:
+            continue
+        except UnicodeDecodeError:
+            # Nota que nao e UTF-8 (rascunhos em Windows-1252, visto em 2026-11-04: dez no vault).
+            # Reescreve-la corromperia o arquivo, e deixar a excecao subir bloqueava toda renomeacao.
+            skipped_unreadable.append(rel)
+            logger.warning("rename_note: %s is not UTF-8; its links, if any, were not repointed", f)
+            continue
+        retargeted = _retarget(text, old_stem, new_stem, src_rel, curto)
+        if retargeted != text:
+            staged.append((f, text, retargeted))
+            referrers.append(rel)
 
     written: list[tuple[Path, str]] = []
     try:
@@ -466,6 +478,8 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     vault.delete_notes([src_rel])
     for path, _, after in staged[1:]:
         rel = path.relative_to(cfg.vault).as_posix()
+        if not any(rel.startswith(f"{p}/") for p in cfg.vault_folders):
+            continue  # a nota da raiz tem os links repostos, mas nao e do indice
         if vault.index_note(after, {"title": path.stem, "path": rel,
                                     "folder": rel.split("/")[0]}):
             carimbar.append(rel)

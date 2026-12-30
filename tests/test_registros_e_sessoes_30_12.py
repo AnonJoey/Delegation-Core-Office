@@ -144,6 +144,7 @@ def test_export_nao_leva_token_e_o_import_mantem_o_daqui(w, tmp_path):
     assert "mcp_workspaces.json:gh.env.GITHUB_TOKEN" in r["scrubbed_keys"]
     portabilidade.importar(tmp_path / "e.zip", aplicar=True)
     assert json.loads(w.REGISTRY.read_text())["servers"]["gh"]["env"]["GITHUB_TOKEN"] == TOKEN
+    assert json.loads(w.REGISTRY.read_text())["servers"]["gh"]["args"] == ["--token", TOKEN]
 
 
 def test_atalho_quebrado_nao_derruba_standup_nem_export(v, tmp_path, monkeypatch):
@@ -230,3 +231,30 @@ def test_cli_diz_que_o_registro_nao_se_le(v, monkeypatch, capsys):
     (config.CONFIG_DIR / "proposals.json").write_text("[{")
     monkeypatch.setattr("sys.argv", ["delegation-core", "proposals", "reject", "prop_1"])
     assert cli.main() == 1 and "nothing was written" in capsys.readouterr().err
+
+
+def test_um_byte_ruim_nao_estraga_a_nota_utf8_restaurada(v):
+    p = v.cfg.vault / "Reference/n.md"
+    p.write_bytes("A função é ótima. ".encode() + b"\xff\n")
+    memoria.esquecer(v, "Reference/n.md")
+    historico_vault.restaurar(v, "Reference/n.md", 1)
+    assert "A função é ótima." in p.read_text("utf-8")
+
+
+def test_import_do_rea_com_registro_ilegivel_nao_cria_nota(v, monkeypatch):
+    from delegation_core import rea_ponte
+    monkeypatch.setattr(rea_ponte, "ler_pacote", lambda c: {"records": [], "unknowns": []})
+    monkeypatch.setattr(rea_ponte, "nota_do_pacote", lambda p, t: ("Pac", "corpo\n"))
+    config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    (config.CONFIG_DIR / "open_questions.json").write_text("[{")
+    with pytest.raises(ArquivoIlegivel):
+        rea_ponte.importar(v, "x")
+    assert not list((v.cfg.vault / "Reference").glob("*Pac*"))
+
+
+def test_gravacoes_simultaneas_do_registro_nao_se_atropelam(w):
+    from concurrent.futures import ThreadPoolExecutor
+    w.REGISTRY.parent.mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(4) as ex:
+        list(ex.map(lambda i: w._atomic_write(w.REGISTRY, json.dumps({"i": i})), range(200)))
+    assert json.loads(w.REGISTRY.read_text()) and not list(w.REGISTRY.parent.glob("*.tmp"))

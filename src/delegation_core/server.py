@@ -397,6 +397,10 @@ def _default_scope() -> str:
         return "notes"
 
 
+#: Quantos resultados a busca com `since`/`until` le quando os primeiros nao enchem o pedido.
+_CANDIDATOS_POR_DATA = 2000
+
+
 async def _run_or_queue(task_name: str, make_result) -> str:
     """Run local-model work inline, or hand back a job_id when the queue is busy.
 
@@ -489,6 +493,16 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     snippet_chars caps snippet length (0 = default); lower it when you only need
     titles and paths, since in agent mode every snippet is spent from your context.
     """
+    return await _buscar(query, limit, use_local, scope, graph, snippet_chars, client, folder, since, until)
+
+
+async def _buscar(query: str, limit: int = 5, use_local: bool = False, scope: str = "", graph: str = "",
+                  snippet_chars: int = 0, client: str = "", folder: str = "", since: str = "", until: str = "",
+                  so_fontes: bool = False) -> str:
+    """O corpo do search_vault. Com `so_fontes`, sem resumo e sem esperar o modelo local: e o que o ask_vault le.
+
+    Pelo search_vault, com a fila do modelo ocupada vinha um `job_id` no lugar das fontes, e o ask_vault respondia
+    `found: false` com a nota no vault (30/12/2026)."""
     # Abaixo de 1 vira 1, como em vault_list_notes e vault_find_notes. Ate 29/12/2026 limit=0 e limit=-1
     # respondiam "No results" com notas que casavam, e com since/until o corte `[:limit]` devolvia todas
     # menos a ultima (limit=-1) ou nenhuma (limit=0).
@@ -532,7 +546,17 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     if ranqueamento_vault.ligado(_vault.cfg) and hits and "error" not in hits[0]:
         hits = ranqueamento_vault.reordenar(_vault.cfg, query, hits, pedir_final)
     if (desde or ate) and hits and "error" not in hits[0]:
+        lidos = len(hits)
         hits = facetas.filtrar_por_data(hits, _vault.cfg.vault, desde, ate)[:limit]
+        if len(hits) < limit and lidos >= pedir_final:
+            # A data e conferida depois da busca. Com muitas notas do assunto fora da faixa, a de dentro nao chegava
+            # aos candidatos, e a resposta era que nao havia nenhuma.
+            mais = await asyncio.to_thread(_vault.search, query, limit=_CANDIDATOS_POR_DATA, scope=scope, graph=graph,
+                                           snippet_chars=snippet_chars or 800, client=client, **extra)
+            if mais and "error" not in mais[0]:
+                ja = {h.get("path") for h in hits}
+                hits += [h for h in facetas.filtrar_por_data(mais, _vault.cfg.vault, desde, ate)
+                         if h.get("path") not in ja][:limit - len(hits)]
     # Stating the scope on every response, not only on a miss: a caller reading
     # three results has no way to tell a narrow search from an exhaustive one.
     scope_used = "generated" if graph else scope
@@ -581,7 +605,8 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
 
     # Route the summarization. agent/hybrid delegate to the calling Claude
     # (return raw ranked notes); local (or hybrid + use_local) runs llama.cpp.
-    route = _engine.cfg.route(task="search_summary", input_chars=len(combined), use_local=use_local)
+    route = "agent" if so_fontes else _engine.cfg.route(
+        task="search_summary", input_chars=len(combined), use_local=use_local)
     if route in ("agent", "offer"):
         payload = {
             "query": query, "summary": None, "sources": hits, "mode": route,
@@ -2255,6 +2280,18 @@ def digest_transcripts(maximum: int = 3) -> str:
                        "message": "Digest started. Call task_status(job_id) for the result."})
 
 
+def _texto_externo(h: dict) -> str:
+    """O texto inteiro de um arquivo ingerido, dos trechos do indice em ordem; o trecho do acerto se nao der."""
+    try:
+        r = _vault.collection.get(where={"path": h["path"]}, include=["documents", "metadatas"])
+        trechos = sorted((int((m or {}).get("chunk") or 0), d or "")
+                         for m, d in zip(r.get("metadatas") or [], r.get("documents") or []))
+        return "\n".join(d for _, d in trechos) or h.get("snippet") or ""
+    except Exception as e:  # noqa: BLE001 - o trecho que a busca devolveu ainda serve
+        logger.warning("ask_vault: could not read the indexed text of %s: %s", h.get("path"), e)
+        return h.get("snippet") or ""
+
+
 @mcp.tool()
 async def ask_vault(question: str, limit: int = 5, scope: str = "notes", folder: str = "") -> str:
     """Answer a question from the vault with the local model, returning ONLY claims whose quotes were verified.
@@ -2267,24 +2304,27 @@ async def ask_vault(question: str, limit: int = 5, scope: str = "notes", folder:
     superseded carry `source_superseded_by`. Costs the calling agent a few
     hundred tokens instead of reading 5 snippets; takes ~10 s of local model.
     """
+    from .notes import ler_nota
     from .ranqueamento.lexico import termos_da_consulta
     from .resposta import Fonte, janela, responder
 
     t0 = time.time()
-    busca = json.loads(await search_vault(query=question, limit=max(1, min(int(limit), 8)), scope=scope,
-                                          folder=folder))
+    busca = json.loads(await _buscar(question, limit=max(1, min(int(limit), 8)), scope=scope, folder=folder,
+                                     so_fontes=True))
     if "error" in busca or "error_type" in busca:
         return json.dumps(busca, ensure_ascii=False)
     hits = busca.get("sources") or []
     termos = termos_da_consulta(question)
     fontes, avisos = [], {}
     for h in hits:
-        p = Path(h.get("path") or "")
-        arq = p if p.is_absolute() else _vault.cfg.vault / p
-        try:
-            texto = arq.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
+        if h.get("kind") == "external":
+            # O texto que o indice tem: lido do disco, um .docx ia para o modelo como bytes.
+            texto = _texto_externo(h)
+        else:
+            try:
+                texto = ler_nota(_vault.cfg.vault / (h.get("path") or ""))
+            except OSError:
+                continue
         fontes.append(Fonte(str(h.get("path")), janela(texto, termos, 1500)))
         if h.get("superseded_by"):
             avisos[str(h.get("path"))] = [s.get("by") for s in h["superseded_by"]]

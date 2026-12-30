@@ -403,14 +403,11 @@ def _xlsx(path: Path) -> str:
 
 def _pptx(path: Path) -> str:
     from pptx import Presentation
+    from .markitdown import textos_das_formas
     prs = Presentation(str(path))
     slides = []
     for i, slide in enumerate(prs.slides, 1):
-        texts = [
-            shape.text.strip()
-            for shape in slide.shapes
-            if hasattr(shape, "text") and shape.text.strip()
-        ]
+        texts = textos_das_formas(slide.shapes)
         if texts:
             slides.append(f"[Slide {i}]\n" + "\n".join(texts))
     texto = "\n\n".join(slides)

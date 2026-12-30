@@ -301,7 +301,9 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
             continue
         if n["folder"].lower() in skip_orphan:
             continue
-        if nome_de_link(n["stem"]) not in linked_to:
+        # Pelos nomes que alcancam a nota (com e sem a data, e os aliases), como o `note_links`.
+        if not linked_to & (link_names_for_stem(n["stem"])
+                            | {nome_de_link(x) for x in frontmatter_aliases(n.get("content") or "")}):
             orphans += 1
             orphan_notes.append({"stem": n["stem"], "folder": n["folder"]})
 

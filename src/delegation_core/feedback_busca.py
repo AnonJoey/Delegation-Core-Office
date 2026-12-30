@@ -53,7 +53,7 @@ def ler(dias: int = 0) -> list[dict]:
             r = json.loads(linha)
         except ValueError:
             continue
-        if isinstance(r, dict) and r.get("when", "") >= corte:
+        if isinstance(r, dict) and isinstance(r.get("vote"), (int, float)) and str(r.get("when", "")) >= corte:
             saida.append(r)
     return saida
 

@@ -45,6 +45,11 @@ def _ler() -> list[dict]:
     return ler_json(_arquivo(), list)
 
 
+def conferir_registro() -> None:
+    """Levanta `ArquivoIlegivel` se o registro existe e nao da para gravar nele sem perder o que tem."""
+    ler_json_para_gravar(_arquivo(), list)
+
+
 @contextmanager
 def _travado():
     """Trava de thread e de processo: daemon e CLI gravam o mesmo arquivo.

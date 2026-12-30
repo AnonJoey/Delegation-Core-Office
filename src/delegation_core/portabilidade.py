@@ -97,7 +97,7 @@ def _limpar_janelas(dados: bytes) -> tuple[bytes | None, list[str]]:
 
 
 def _segredos_daqui(novo: bytes, atual: Path) -> bytes:
-    """O registro de janelas do pacote com os `env` e `headers` vazios preenchidos pelos desta maquina."""
+    """O registro de janelas do pacote com o que o export tirou ou cobriu preenchido pelo desta maquina."""
     try:
         reg, daqui = json.loads(novo), json.loads(atual.read_text(encoding="utf-8-sig"))
         for nome, spec in reg["servers"].items():
@@ -106,6 +106,9 @@ def _segredos_daqui(novo: bytes, atual: Path) -> bytes:
                 for k, v in (spec.get(parte) or {}).items():
                     if v == "":
                         spec[parte][k] = (meu.get(parte) or {}).get(k, "")
+            for parte in ("args", "url", "command"):
+                if parte in meu and "[REDIGIDO" in json.dumps(spec.get(parte), ensure_ascii=False):
+                    spec[parte] = meu[parte]
         return json.dumps(reg, indent=2, ensure_ascii=False).encode("utf-8")
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         return novo

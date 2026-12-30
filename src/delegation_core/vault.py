@@ -1465,7 +1465,7 @@ class VaultManager:
         if erro:
             return [erro]
         try:
-            source_content = f.read_text(encoding="utf-8-sig")
+            source_content = ler_nota(f)
         except Exception as e:
             return [{"error": f"Could not read note: {note_name} — {e}"}]
         source_path = f.relative_to(self.cfg.vault).as_posix()
@@ -1473,6 +1473,8 @@ class VaultManager:
         # caracteres era title, date, written_by e aliases, iguais em toda nota
         # gerada pelo mesmo agente, e as "parecidas" saiam parecidas no cabecalho.
         hits = self.search(sem_frontmatter(source_content)[:1000], limit=limit + 1, snippet_chars=snippet_chars)
+        if hits and "error" in hits[0]:
+            return hits  # o indice falhou: lista vazia diria que nao ha nota parecida
         return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold][:limit]
 
     def update_note(self, note_name: str, append_content: str, conferir=None) -> dict:

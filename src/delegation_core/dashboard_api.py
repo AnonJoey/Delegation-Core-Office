@@ -232,6 +232,8 @@ def _build_vault_graph(cfg, include_generated: bool = False,
                 continue
             title = _titulo_da_nota(content, f.stem)
             key = forma(f.stem)
+            if key in notes:  # dois README.md em pastas diferentes sao duas notas
+                key = forma(rel)
             notes[key] = {"id": key, "title": title, "folder": folder, "path": rel,
                           "mtime": f.stat().st_mtime}
             contents[key] = content
@@ -421,6 +423,15 @@ def pasta_das_telas(pacote: Path | None = None) -> Path:
     pacote = pacote or Path(__file__).resolve().parent
     copiadas = pacote / "painel_web"
     return copiadas if copiadas.is_dir() else pacote.parent.parent / "dashboard" / "src"
+
+
+def _booleano(valor, atual: bool) -> bool:
+    """O valor pedido, lido como no config.json (`"false"` desliga), ou o de agora se nao da para ler."""
+    from .config import _converter
+    try:
+        return _converter(valor, bool)
+    except ValueError:
+        return atual
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -1065,7 +1076,7 @@ class _Handler(BaseHTTPRequestHandler):
                 pass
 
         if "synthesis_enabled" in data:
-            _cfg.synthesis_enabled = bool(data["synthesis_enabled"])
+            _cfg.synthesis_enabled = _booleano(data["synthesis_enabled"], _cfg.synthesis_enabled)
 
         if "synthesis_lang" in data:
             lang = str(data["synthesis_lang"]).strip().lower()
@@ -1073,7 +1084,7 @@ class _Handler(BaseHTTPRequestHandler):
                 _cfg.synthesis_lang = lang
 
         if "web_search_enabled" in data:
-            _cfg.web_search_enabled = bool(data["web_search_enabled"])
+            _cfg.web_search_enabled = _booleano(data["web_search_enabled"], _cfg.web_search_enabled)
 
         if "llama_ctx" in data:
             try:
@@ -1220,8 +1231,12 @@ class _Handler(BaseHTTPRequestHandler):
         # o hash atual, em vez de passar por cima sem aviso. Sem o campo a rota grava como sempre
         # gravou: as telas antigas, embutidas no aplicativo de desktop, nao o mandam.
         esperado = str(data.get("expected_hash") or "").strip()
-        alvo = resolve_in_vault(_cfg.vault, rel) if esperado else None
-        if alvo is not None and alvo.is_file():
+        alvo = resolve_in_vault(_cfg.vault, rel)
+        if alvo is None:
+            # Antes do historico: `vault / "/caminho"` e o proprio arquivo de fora, e ele era guardado la.
+            self._send_json({"error": f"Path outside the vault: {rel}"}, status=400)
+            return
+        if esperado and alvo.is_file():
             conflito = memoria.conferir_hash(alvo, esperado)
             if conflito:
                 self._send_json(conflito, status=409)
@@ -1229,8 +1244,8 @@ class _Handler(BaseHTTPRequestHandler):
         painel_historico.antes_de_salvar(_cfg, rel)
         result = _notewriter.save_note(_vault, rel, str(data["content"]))
         if "error" not in result:
-            painel_historico.depois_de_salvar(_cfg, rel, str(data["content"]))
-            if alvo is not None:
+            painel_historico.depois_de_salvar(_cfg, rel)
+            if esperado:
                 # O hash do que ficou no disco (a redacao de segredo pode ter mudado o texto), para
                 # o editor seguir editando sem reabrir a nota.
                 try:
@@ -1405,10 +1420,10 @@ class _Handler(BaseHTTPRequestHandler):
             return
         # Uma leitura so, para o hash ser o do texto devolvido: e o que o editor manda de volta em
         # `expected_hash` ao salvar. O texto sai como o `read_text` o dava (quebras de linha universais).
-        import io
         from . import memoria
+        from .codificacao import decodificar
         dados = target.read_bytes()
-        content = io.TextIOWrapper(io.BytesIO(dados), encoding="utf-8").read()
+        content = decodificar(dados).replace("\r\n", "\n").replace("\r", "\n")
         self._send_json({"path": rel_path, "title": _titulo_da_nota(content, target.stem), "content": content,
                          "hash": memoria.hash_texto(dados)})
 
