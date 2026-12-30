@@ -282,10 +282,16 @@ def _parse_transcript(transcript_path: str) -> list[dict]:
                         and CODEX_AUTOMATIC_CONTEXT.search(text)):
                     continue
 
+                # Emoji cortado ao meio no JSONL: o UTF-8 nao o escreve, e a sessao inteira ficava sem nota.
+                text = text.encode("utf-8", "replace").decode("utf-8")
+                removidos = 0
+                if len(text) > MAX_TEXT_LENGTH:
+                    # Antes do corte: cortada, a credencial perde o fim que a faz ser reconhecida.
+                    text, removidos = _redigir(text)
                 if len(text) > MAX_TEXT_LENGTH:
                     text = text[:MAX_TEXT_LENGTH] + "\n\n*[truncated: full text in source transcript]*"
 
-                messages.append({"role": role, "text": text, "ts": ts})
+                messages.append({"role": role, "text": text, "ts": ts, "removidos": removidos})
 
     except Exception as e:
         # Leitura interrompida nao vira nota: ela substituiria a que ja esta salva por um pedaco.
@@ -353,8 +359,11 @@ _SEGREDOS = [
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[CHAVE AWS REMOVIDA]"),
     (re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b"),
      "[JWT REMOVIDO]"),
-    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
-                re.S), "[CHAVE PRIVADA REMOVIDA]"),
+    # A mesma expressao de `segredos/padroes.py` (`_PEM`), que diz o porque.
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+                r"(?:(?:Comment: [^\n]*\n|(?!-----BEGIN |Comment: |[ \t][^\W\d_]+[ \t]+[^\W\d_]+[ \t]+[^\W\d_]+)[\s\S])*?"
+                r"-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+                r"|(?:\s|\\[nr])*[A-Za-z0-9+/=]{40,}(?:(?:\s|\\[nr])+[A-Za-z0-9+/=]{40,})*)"), "[CHAVE PRIVADA REMOVIDA]"),
 ]
 
 
@@ -454,7 +463,7 @@ def _format_markdown(
         f"date: {date_str}",
         f"exported_at: {exportado.isoformat(timespec='seconds')}",
         f"session_id: {session_id}",
-        f"cwd: {cwd}",
+        f"cwd: {_yaml_quote_scalar(cwd)}",
         f"messages: {len(messages)}",
         "type: session-transcript",
     ]
@@ -570,7 +579,7 @@ def main(raw: str | None = None, client: str = "claude") -> int:
     redacted_messages = []
     for msg in messages:
         txt, n = _redigir(msg.get("text", ""))
-        total_removidos += n
+        total_removidos += n + msg.get("removidos", 0)
         m_copy = dict(msg)
         m_copy["text"] = txt
         redacted_messages.append(m_copy)
@@ -578,8 +587,8 @@ def main(raw: str | None = None, client: str = "claude") -> int:
     content = _format_markdown(
         redacted_messages, session_id, cwd, segredos_removidos=total_removidos, client=client,
     )
+    tmp = dest.with_suffix(".tmp")
     try:
-        tmp = dest.with_suffix(".tmp")
         # Redact BEFORE the first write: the .tmp file is on the same disk and
         # would hold the secret in cleartext for the moment it existed.
         content, extra = _redigir(content)
@@ -587,13 +596,17 @@ def main(raw: str | None = None, client: str = "claude") -> int:
             content = content.replace(
                 "type: session-transcript",
                 f"type: session-transcript\nsegredos_removidos: {total_removidos + extra}", 1)
-        tmp.write_text(content, encoding="utf-8")
+        tmp.write_text(content, encoding="utf-8", errors="replace")
         os.replace(tmp, dest)
         sys.stderr.write(
             f"session_export: saved {len(messages)} messages ({len(content)} chars) → {dest}\n"
         )
     except Exception as e:
         sys.stderr.write(f"session_export: write failed: {e}\n")
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
         return 0
 
     if _trigger_reindex():

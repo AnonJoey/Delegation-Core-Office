@@ -1429,11 +1429,11 @@
   {
    "arquivos": 145,
    "caminho": "",
-   "linhas": 38456,
+   "linhas": 38764,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 38456
+    "autoral": 38764
    }
   },
   {
@@ -1449,11 +1449,11 @@
   {
    "arquivos": 37,
    "caminho": "compressao/",
-   "linhas": 10952,
+   "linhas": 10968,
    "nome": "compressao",
    "origem": "headroom",
    "por_origem": {
-    "headroom": 10952
+    "headroom": 10968
    }
   },
   {
@@ -1480,21 +1480,21 @@
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1544,
+   "linhas": 1557,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1544
+    "autoral": 1557
    }
   },
   {
    "arquivos": 7,
    "caminho": "proxy/",
-   "linhas": 1011,
+   "linhas": 1028,
    "nome": "proxy",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1011
+    "autoral": 1028
    }
   },
   {
@@ -1549,6 +1549,16 @@
    }
   },
   {
+   "arquivos": 4,
+   "caminho": "passagem/",
+   "linhas": 432,
+   "nome": "passagem",
+   "origem": "ai-memory",
+   "por_origem": {
+    "ai-memory": 432
+   }
+  },
+  {
    "arquivos": 6,
    "caminho": "governanca/",
    "linhas": 429,
@@ -1560,22 +1570,12 @@
   },
   {
    "arquivos": 4,
-   "caminho": "passagem/",
-   "linhas": 429,
-   "nome": "passagem",
-   "origem": "ai-memory",
-   "por_origem": {
-    "ai-memory": 429
-   }
-  },
-  {
-   "arquivos": 4,
    "caminho": "sonho/",
-   "linhas": 386,
+   "linhas": 396,
    "nome": "sonho",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 386
+    "autoral": 396
    }
   },
   {
@@ -1601,11 +1601,11 @@
   {
    "arquivos": 4,
    "caminho": "ligacao_codigo/",
-   "linhas": 294,
+   "linhas": 305,
    "nome": "ligacao_codigo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 294
+    "autoral": 305
    }
   },
   {
@@ -1621,11 +1621,11 @@
   {
    "arquivos": 2,
    "caminho": "segredos/",
-   "linhas": 188,
+   "linhas": 203,
    "nome": "segredos",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 188
+    "autoral": 203
    }
   },
   {
@@ -1641,11 +1641,11 @@
   {
    "arquivos": 2,
    "caminho": "digestao/",
-   "linhas": 156,
+   "linhas": 161,
    "nome": "digestao",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 156
+    "autoral": 161
    }
   },
   {
@@ -1660,22 +1660,22 @@
   },
   {
    "arquivos": 2,
+   "caminho": "referencias/",
+   "linhas": 132,
+   "nome": "referencias",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 132
+   }
+  },
+  {
+   "arquivos": 2,
    "caminho": "livro/",
    "linhas": 131,
    "nome": "livro",
    "origem": "autoral",
    "por_origem": {
     "autoral": 131
-   }
-  },
-  {
-   "arquivos": 2,
-   "caminho": "referencias/",
-   "linhas": 122,
-   "nome": "referencias",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 122
    }
   },
   {
@@ -1738,7 +1738,7 @@
    "licencas": [
     "Apache-2.0"
    ],
-   "linhas": 10952,
+   "linhas": 10968,
    "modo": [
     "copiado",
     "portado"
@@ -1761,7 +1761,7 @@
    "licencas": [
     "MIT"
    ],
-   "linhas": 1238,
+   "linhas": 1241,
    "modo": [
     "portado"
    ],
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 93707,
-  "linhas_autorais": 46953,
+  "linhas": 94115,
+  "linhas_autorais": 47342,
   "modulos": 26,
   "testes": {
-   "arquivos": 473,
-   "funcoes": 4674
+   "arquivos": 476,
+   "funcoes": 4737
   }
  },
  "versao": "0.18.1"

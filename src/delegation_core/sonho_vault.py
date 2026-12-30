@@ -94,6 +94,17 @@ def achados(cfg):
     return _ACHADOS[caminho]
 
 
+def renomeada(cfg, de: str, para: str) -> None:
+    """Leva para o caminho novo o que o sonho e as buscas guardaram da nota. Nunca levanta."""
+    for abrir in (achados, registro):
+        try:
+            r = abrir(cfg)
+            if r is not None:
+                r.renomear(de, para)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("%s nao acompanhou o rename %s -> %s: %s", abrir.__name__, de, para, e)
+
+
 def marcar_superadas(cfg, hits: list[dict]) -> None:
     """Poe `superseded_by` nos acertos que um achado do sonho diz terem sido atualizados. Nunca levanta."""
     try:
@@ -164,7 +175,10 @@ def sonhar(vault, perguntar, dias: float = 2.0, vizinhos: int = 3, limite_notas:
     recentes = notas_recentes(cfg, dias, limite_notas)
     pares = julgados = invalidos = 0
     achados_lista, descartados = [], []
+    erro_da_busca = ""
     for rel in recentes:
+        if erro_da_busca:
+            break  # o indice esta quebrado: as outras notas dariam o mesmo erro
         try:
             ta, ca = ler_nota(raiz / rel)
         except OSError:
@@ -175,6 +189,7 @@ def sonhar(vault, perguntar, dias: float = 2.0, vizinhos: int = 3, limite_notas:
         antigos = []
         for h in candidatos:
             if "error" in h:
+                erro_da_busca = str(h["error"])
                 break
             b = h.get("path", "")
             if not b or b == rel:
@@ -191,8 +206,11 @@ def sonhar(vault, perguntar, dias: float = 2.0, vizinhos: int = 3, limite_notas:
             if len(antigos) >= vizinhos:
                 break
         for b, data_b in antigos:
+            try:
+                tb, cb = ler_nota(raiz / b)
+            except OSError:
+                continue  # apagada desde a busca
             pares += 1
-            tb, cb = ler_nota(raiz / b)
             try:
                 v = contradicao.julgar(perguntar, ta, data_a, f"{ta}\n{ca}", tb, data_b, f"{tb}\n{cb}")
             except Exception as e:  # noqa: BLE001
@@ -235,7 +253,8 @@ def sonhar(vault, perguntar, dias: float = 2.0, vizinhos: int = 3, limite_notas:
         lembr = reg.mais_lembradas(desde=semana, limite=10)
         lacunas = reg.lacunas(desde=semana)[:10]
         estat = reg.estatisticas()
-    return {"notas_recentes": len(recentes), "pares": pares, "julgados": julgados, "sem_resposta": invalidos,
+    return {**({"error": f"the search failed, and the dream stopped there: {erro_da_busca}"} if erro_da_busca else {}),
+            "notas_recentes": len(recentes), "pares": pares, "julgados": julgados, "sem_resposta": invalidos,
             "achados": achados_lista, "descartados": descartados, "mais_lembradas": lembr,
             "lacunas": lacunas, "recordacao": estat, "segundos": round(time.monotonic() - t0, 1)}
 

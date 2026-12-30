@@ -123,8 +123,9 @@ def ao_comecar(cfg, payload: dict, agente: str = "claude-code") -> str | None:
         if b is None or not sessao:
             return None
         projeto = projeto_de(cwd)
-        b.abrir_sessao(sessao, projeto, agente, cwd or None)
-        escolhida = b.escolher(projeto, cwd or None, serve=_do_mesmo_repositorio(cwd, projeto))
+        # Sessao retomada (`resume`) volta a receber passagem, menos a que ela mesma deixou ao terminar.
+        b.abrir_sessao(sessao, projeto, agente, cwd or None, reabrir=True)
+        escolhida = b.escolher(projeto, cwd or None, serve=_do_mesmo_repositorio(cwd, projeto), menos_da_sessao=sessao)
         if escolhida is None:
             return None
         if not b.aceitar(escolhida["id"], projeto=projeto, agente=agente, sessao=sessao, cwd_do_receptor=cwd or None):

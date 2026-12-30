@@ -561,6 +561,10 @@ async def _buscar(query: str, limit: int = 5, use_local: bool = False, scope: st
     # three results has no way to tell a narrow search from an exhaustive one.
     scope_used = "generated" if graph else scope
     if not hits:
+        if not (graph or client or folder or desde or ate):
+            # A pergunta que nao achou nada e a lacuna mais clara, e era a unica que nao ficava registrada. Vazio por
+            # causa de um filtro nao diz nada sobre o vault.
+            sonho_vault.lembrar(_vault.cfg, query, [], "none", None)
         empty = {"query": query, "summary": "No results above similarity threshold.",
                  "sources": [], "scope": scope_used}
         # Todo filtro que estreitou a busca entra na nota, nao so o escopo. 09/12/2026, daemon do
@@ -1340,7 +1344,8 @@ def vault_rename_note(path: str, new_title: str) -> str:
     with historico_vault.sob_historico(_vault.cfg, "vault_rename_note"):
         r = _notewriter.rename_note(_vault, path, new_title)
         if r.get("status") == "ok":
-            historico_vault.renomeada(_vault.cfg, r["previous_path"], r["path"])
+            for registro in (historico_vault, envelhecimento_vault, sonho_vault):
+                registro.renomeada(_vault.cfg, r["previous_path"], r["path"])
     return json.dumps(r)
 
 
@@ -3052,6 +3057,10 @@ def _buscar_cartao(card: dict) -> list[str]:
                             card.get("folder", ""))
 
 
+class BuscaFalhou(RuntimeError):
+    """O indice respondeu com erro, e nao com zero resultados."""
+
+
 def _buscar_caminhos(consulta: str, limite: int, escopo: str, pasta: str = "") -> list[str]:
     """O mesmo caminho do search_vault (hibrida quando cabe, senao densa), sem
     o resumo do modelo local. Medido no test-drive de 05/10: so com a densa,
@@ -3062,6 +3071,9 @@ def _buscar_caminhos(consulta: str, limite: int, escopo: str, pasta: str = "") -
     if hits is None:
         hits = _vault.search(consulta, limit=limite, scope=escopo, snippet_chars=1,
                              **({"folder": pasta} if pasta else {}))
+    if hits and "error" in hits[0]:
+        # Lista vazia dizia "nada encontrado": o cartao avisava que as notas tinham sumido e guardava esse vazio.
+        raise BuscaFalhou(str(hits[0]["error"]))
     return [h.get("path", "") for h in hits or [] if h.get("path")]
 
 
@@ -3135,7 +3147,7 @@ def _memoria_paperclip(funcao, *args, **kw) -> str:
         return json.dumps(funcao(_vault, *args, **kw), ensure_ascii=False)
     except ErroDeEscopo as e:
         return json.dumps(erros.entrada_invalida(str(e)))
-    except raiz_vault.VaultAusente as e:
+    except (raiz_vault.VaultAusente, BuscaFalhou) as e:
         return json.dumps(erros.indisponivel(str(e)))
 
 

@@ -102,7 +102,19 @@ def _parentesco(a: str, b: str) -> int:
     return n
 
 
-def verificar(refs: list[Referencia], existe: Callable[[str], bool] = os.path.exists,
+def existe_ou_negado(caminho: str) -> bool:
+    """Falso so para o que comprovadamente nao esta la. Sem permissao de olhar, `os.path.exists` tambem responde
+    falso, e um arquivo dentro de pasta fechada ao usuario do daemon saia como caminho morto."""
+    try:
+        os.stat(caminho)
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def verificar(refs: list[Referencia], existe: Callable[[str], bool] = existe_ou_negado,
               localizar: Callable[[str], list[str]] | None = None, sugestoes: int = 3,
               minimo: int = 3) -> list[Referencia]:
     """Marca `existe`; para as mortas, sugere onde um arquivo com o mesmo nome esta agora.

@@ -9,6 +9,9 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Security
 
+- **The API proxy sends a key only to the provider it belongs to.** `/v1/models`, `/v1/files`, audio, images and moderations with an OpenAI key went to the Anthropic address, key included. On the paths both providers have, the credential now decides.
+- **More credential formats are covered before text is saved**: GitLab, npm, SendGrid, DigitalOcean, Telegram, Google access tokens, Azure SAS signatures, `Authorization: Basic`, names ending in `token`, PGP private keys and a private key whose end is missing. A note that only quotes the `BEGIN` and `END` markers is no longer emptied between them.
+- **A credential at the point where a long message is cut no longer reaches the exported transcript.** The message was cut at 8,000 characters before the credentials were looked for.
 - **A credential in a local model task or in a memory record is covered before it is saved.** The prompt, the note and the answer went in clear to `local_tasks.json`; in `memory_capture` and `memory_upsert`, the start of the text became the file name and the summary became the title in the index, credential included. What was saved before this change is not rewritten.
 - **A credential in a search question, a process or a note proposal is covered before it is saved.** The question went in clear to `recordacao.sqlite3`, and from there to the alerts and `recall_stats`; names, steps, notes and evidence went in clear to `processes.json`, and the new text of a proposal to `proposals.json`. The passage a proposal replaces stays as it is in the note, because it has to match. Entries saved before this change are not rewritten.
 - **`extract_source_maps` writes only inside the output folder.** An absolute path in a map overwrote the source file it named. Two packages with the same relative path (`../src/index.ts`) no longer end up in one file, and a `null` source is skipped.
@@ -25,7 +28,24 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
-- **The client config that holds the server token is readable only by its owner.** `clients --antigravity`, `--cursor` and `--opencode` wrote it readable by every user of the machine; running the command again fixes the file. A config that is a symlink stays one, and a file with an unexpected shape is left as it is, with an error, instead of being replaced.
+- **Compacting old notes never removes the only copy of the text.** With the note history off or failing, the full text was replaced by its summary and existed nowhere else; such a note is now skipped, with the reason. A transcript waiting for its digest is compacted only after it.
+- **A session with half an emoji in it is exported.** One such character left the whole session without a note and an empty `.tmp` file behind. A `:` in the working folder no longer breaks the frontmatter of the transcript.
+- **A digest is not repeated for ever** when the transcript name ends in a quote or contains something shaped like a credential, and one very long line is split before it goes to the model.
+- **A resumed session receives the handoff another session left**; it was refused as a closed session.
+- **A note about a license is no longer discarded from the inbox as if it were the license.** The name of the license counts only when it is the title of the text.
+- **`vault_rename_note` takes along the readings, the findings of the dream and the search records of the note.**
+- **A question that found nothing counts as a gap**, a broken index is reported by `dream_run` and `status_cards` (it looked like a night without findings, and like notes that had disappeared), and a slow card no longer holds the others.
+- **`graph_changed_notes` is not misled by a removed line that starts with `--`** or by a space in a file name, and a path the daemon has no permission to look at is not reported as dead.
+- **One malformed entry in `client_tokens` no longer refuses the valid tokens after it.**
+- **The classifier recognizes folder names with an accent or a space**, a bracket left open no longer joins the rest of a list, and a long camelCase name no longer ranks above a better match in `graph_query`.
+- **The daemon starts when the model speed cannot be measured**, does not measure it in `agent` mode, and never records an invented speed. A model server that is slow to start is waited for, and not started twice.
+- **Requests from different event loops no longer share one HTTP connection to the model server**; one of them closing it broke the other. A cancelled request gives its place in the queue back.
+- **A model download that is not a model is refused.** A login page saved in its place was kept as the model; a damaged file already on disk is set aside as `.invalid` and downloaded again. Two downloads of the same model no longer write to one file, and Linux on ARM gets its own binary.
+- **An embedding model that was only partly downloaded no longer turns offline mode on**, and an embedding server with the wrong model is refused on every call, not only on the first.
+- **A search that runs while another program deletes notes from the index no longer fails.**
+- **`git log -p` and `format-patch` output keep the right counts** with `commit < sha`, a patch signature or a file without a `diff --git` line.
+- **A character outside UTF-8 in a client config or a command no longer stops the program**, and `clients --codex` prints the block with its `[mcp_servers...]` header.
+- **The client config that holds the server token is readable only by its owner.** `clients --antigravity`, `--cursor` and `--opencode` wrote it readable by every user of the machine; running the command again fixes the file. The backup copy and a `~/.claude.json` with a token get the same mode. A config that is a symlink stays one, and a file with an unexpected shape is left as it is, with an error, instead of being replaced.
 - **Install and uninstall**: the installer takes the newest local build of the panel (it took the first by name, an old version), replaces an AppImage that is open, and leaves no half-copied skill behind. A malformed Claude Desktop config no longer stops the upgrade. `uninstall` says "refused" when it refused (it printed "Uninstalled"), lists what stays in the folder, and removes the panel's menu entry.
 - **`window_*` and `workspace_*` answer with an error when `~/.claude.json` cannot be read**, instead of failing with a raw exception.
 - **`clients --codex` never leaves `config.toml` invalid.** It added a second table when ours was written in another form, did nothing when the name was only in a comment, and the setup showed a successful addition as a failure.

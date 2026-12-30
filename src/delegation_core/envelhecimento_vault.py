@@ -193,8 +193,17 @@ def texto_compactado(texto: str) -> str:
     return "---\n" + bruto + "\n---\n\n" + novo_corpo
 
 
+def _a_digerir(cfg) -> set[str]:
+    """Transcricoes que a digestao ainda vai resumir. Compactada antes, o modelo so recebia o esqueleto dela, e a
+    transcricao ficava dada como resumida."""
+    adiada = getattr(cfg, "is_agent_mode", False) and not getattr(cfg, "local_em_modo_agent", False)
+    if adiada or not getattr(cfg, "digestao_enabled", True):
+        return set()  # ninguem vai resumir: esperar seria nunca compactar
+    from .digestao_vault import pendentes
+    return {p.relative_to(cfg.vault).as_posix() for p in pendentes(cfg)}
+
+
 def _compactar_nota(vault, rel: str) -> dict:
-    from . import memoria
     from .historico_vault import abrir
     from .notes import ler_nota_para_gravar
     from .notewriter import save_note
@@ -210,13 +219,19 @@ def _compactar_nota(vault, rel: str) -> dict:
         return {"path": rel, "skipped": str(e)}
     if len(novo.encode("utf-8")) >= len(antigo):
         return {"path": rel, "skipped": "compaction would not make the note smaller"}
-    memoria._guardar_versao(cfg, rel, antigo, "antes de compactar (envelhecimento)")
+    # O texto inteiro so continua existindo no historico, e o rodape da nota compactada manda busca-lo la. Com o
+    # historico desligado ou ilegivel, compactar apagava a prosa sem copia nenhuma (30/12/2026).
+    h = abrir(cfg)
+    if h is None:
+        return {"path": rel, "skipped": "note history is off, and the full text would exist nowhere else"}
+    try:
+        h.registrar(rel, antigo, origem="antes de compactar (envelhecimento)")
+    except Exception as e:  # noqa: BLE001 - sem a copia garantida, a nota fica como esta
+        return {"path": rel, "skipped": f"the note history could not keep the full text ({e})"}
     r = save_note(vault, rel, novo)
     if "error" in r:
         return {"path": rel, "error": r["error"]}
-    h = abrir(cfg)
-    if h is not None:
-        h.registrar(rel, novo, origem="compactada (envelhecimento)")
+    h.registrar(rel, novo, origem="compactada (envelhecimento)")
     return {"path": rel, "status": "compacted", "bytes_before": len(antigo), "bytes_after": r.get("bytes")}
 
 
@@ -232,6 +247,16 @@ def _esquecer_nota(vault, rel: str, motivo: str) -> dict:
     return {"path": rel, "status": "forgotten", "trash": r.get("trash")}
 
 
+def renomeada(cfg, de: str, para: str) -> None:
+    """Leva as leituras da nota para o caminho novo. Nunca levanta."""
+    try:
+        a = acessos(cfg)
+        if a is not None:
+            a.renomear(de, para)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("envelhecimento nao acompanhou o rename %s -> %s: %s", de, para, e)
+
+
 def _linha(f) -> dict:
     return {"path": f.caminho, "retention": round(f.retencao, 4), "age_days": round(f.idade_dias, 1), "accesses": f.acessos}
 
@@ -244,6 +269,9 @@ def varrer(vault, *, aplicar: bool = False, limite: int = 200, agora_us: int | N
     agora = int(time.time() * 1_000_000) if agora_us is None else agora_us
     compactar_frias = bool(getattr(cfg, "envelhecimento_compactar", True))
     plano: Plano = planejar(notas_para_varrer(cfg), parametros(cfg), agora, compactar_frias=compactar_frias)
+    if plano.compactar:
+        esperam = _a_digerir(cfg)
+        plano.compactar[:] = [f for f in plano.compactar if f.caminho not in esperam]
     limite = max(1, int(limite))
     relatorio = {
         "dry_run": not aplicar, "evaluated": plano.avaliadas, "compact_cold": compactar_frias,

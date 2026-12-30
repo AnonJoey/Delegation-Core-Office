@@ -182,7 +182,7 @@ class Grafo:
                 p += 1000.0
             elif alvo in rotulo:
                 p += 10.0
-            p /= max(len(_termos(rotulo)), 1)
+            p /= max(len(_termos(n.get("label", ""))), 1)  # do rotulo cru: em minusculas, camelCase conta um termo so
             if not quer_teste and _e_teste(n.get("source_file", "")):
                 p *= 0.3
             saida.append((nid, p))
