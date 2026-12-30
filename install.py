@@ -41,6 +41,18 @@ def _bin(nome: str, venv: Path = VENV) -> Path:
     return venv / ("Scripts" if WINDOWS else "bin") / (nome + (".exe" if WINDOWS else ""))
 
 
+def criar_pasta_de_config() -> None:
+    """Cria a pasta so para o dono antes do venv, que a criaria com o umask.
+
+    A mesma regra de config.criar_pasta_de_config: este script nao pode importar o pacote. A pasta
+    que ja existe fica como esta; quem a aperta e a subida do daemon.
+    """
+    if WINDOWS:
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    else:
+        CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+
 class Executor:
     """Roda comandos, ou so os anota com `--dry-run`. Os testes leem `feitos`."""
 
@@ -200,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
         print("  " + deps_sistema(rodar) + "\n")
 
     print(f"Virtual environment at {VENV}...")
+    if not args.dry_run:
+        criar_pasta_de_config()
     rodar([sys.executable, "-m", "venv", VENV])
     bk = backup_da_anterior(dry_run=args.dry_run)
     if bk:

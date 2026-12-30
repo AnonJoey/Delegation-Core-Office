@@ -403,5 +403,9 @@ def preparar(cfg, baixar: bool = True, verificar: bool = True) -> dict:
         dim = None
     cfg.embed_backend = "llamacpp"
     # only what this step changed: a full save from a long-lived object writes back stale tokens
-    cfg.save_changed(["embed_llama_binary", "embed_gguf", "embed_backend"])
+    try:
+        cfg.save_changed(["embed_llama_binary", "embed_gguf", "embed_backend"])
+    except RuntimeError as e:  # ConfigIlegivel; importar config daqui fecharia um ciclo de import
+        cfg.embed_llama_binary, cfg.embed_gguf, cfg.embed_backend = antes
+        return {"status": "error", "step": "save", "detail": str(e)}
     return {"status": "ok", "binary": binario, "gguf": gguf, "dim": dim}

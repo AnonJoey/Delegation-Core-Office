@@ -34,7 +34,6 @@ import math
 import sqlite3
 import threading
 import time
-from pathlib import Path
 
 from .motor import Filtro, _linhas, _truncar, _ANSI
 
@@ -63,6 +62,8 @@ _COLETOR: list | None = None
 def marcar_escritor() -> None:
     """Chamado uma vez pelo daemon ao subir: este processo passa a ser o escritor de `saidas.sqlite3`."""
     global _ESCRITOR
+    from .. import config
+    config.apertar_pasta_de_config()
     _ESCRITOR = True
 
 
@@ -150,7 +151,7 @@ def _con() -> sqlite3.Connection:
     from .. import config
     caminho = str(config.CONFIG_DIR / "saidas.sqlite3")
     if caminho not in _CON:
-        Path(caminho).parent.mkdir(parents=True, exist_ok=True)
+        config.criar_pasta_de_config()
         c = sqlite3.connect(caminho, check_same_thread=False, timeout=BUSY_TIMEOUT_MS / 1000)
         c.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
         # WAL: quem le nao trava quem escreve, e o commit deixa de fazer fsync do arquivo inteiro. Medido

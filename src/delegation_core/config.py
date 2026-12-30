@@ -101,6 +101,44 @@ def resolve_folder(name: str, folders: list) -> str | None:
     return None
 
 
+#: O Windows nao tem modo de pasta POSIX: la quem restringe e o perfil do usuario.
+_PASTA_TEM_MODO = os.name == "posix"
+
+
+def criar_pasta_de_config(pasta: Path | None = None) -> None:
+    """Cria a pasta de configuracao so para o dono; a que ja existe fica como esta.
+
+    Com o umask comum ela nascia 0o755, e o que mora nela sem modo proprio (logs, saidas de
+    comando guardadas) podia ser lido por outra conta da mesma maquina. No Windows o modo nao vai:
+    do Python 3.12.4 em diante, 0o700 la troca a ACL herdada por uma restrita.
+    """
+    pasta = CONFIG_DIR if pasta is None else pasta
+    if _PASTA_TEM_MODO:
+        pasta.mkdir(mode=0o700, parents=True, exist_ok=True)
+    else:
+        pasta.mkdir(parents=True, exist_ok=True)
+
+
+def apertar_pasta_de_config() -> bool:
+    """Tira o acesso de grupo e de outros da pasta criada por uma versao anterior. True se mudou.
+
+    So a pasta: o modo de cada arquivo dentro dela fica como estava. Falha de permissao so
+    vai para o log, porque nao impede o daemon de subir.
+    """
+    if not _PASTA_TEM_MODO:
+        return False
+    try:
+        if not CONFIG_DIR.stat().st_mode & 0o077:
+            return False
+        os.chmod(CONFIG_DIR, 0o700)
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        logger.warning("could not restrict %s to its owner: %s", CONFIG_DIR, e)
+        return False
+    return True
+
+
 #: Quantas versoes anteriores do config.json o historico guarda.
 REVISOES_MANTER = 30
 
@@ -110,19 +148,24 @@ def guardar_revisao_anterior(arquivo: Path, novo_texto: str) -> Path | None:
 
     A pasta sai do proprio arquivo, e nao de CONFIG_DIR, para esta funcao nao
     depender de nada alem do caminho que recebe. revisoes_config.py lista e
-    reverte o que ela grava.
+    reverte o que ela grava. A copia e dos bytes: um arquivo que nao e texto
+    tambem fica guardado, em vez de se perder na gravacao seguinte.
     """
     try:
-        atual = arquivo.read_text(encoding="utf-8-sig")
+        atual = arquivo.read_bytes()
     except OSError:
         return None
-    if atual == novo_texto:
+    try:
+        texto = atual.decode("utf-8-sig").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        texto = None
+    if texto == novo_texto:
         return None
     d = arquivo.parent / "config_history"
     d.mkdir(parents=True, exist_ok=True)
     destino = d / f"{datetime.now().strftime('%Y%m%dT%H%M%S%f')}.json"
     fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    with os.fdopen(fd, "wb") as fh:
         fh.write(atual)
     for velho in sorted(d.glob("*.json"), reverse=True)[REVISOES_MANTER:]:
         velho.unlink(missing_ok=True)
@@ -888,11 +931,12 @@ class Config:
         from .locking import arquivo_travado
 
         nomes = [f for f in fields if f in self.__dataclass_fields__]
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        criar_pasta_de_config()
         with arquivo_travado(CONFIG_FILE):
             disco = type(self).load() if CONFIG_FILE.exists() else self
-            if getattr(disco, "_ilegivel", ""):
-                disco = self  # save() refuses on an unreadable file and says why
+            # `self` was loaded while the file was still good, so its save() would not refuse:
+            # it would write the old object over the edit the person is in the middle of.
+            disco._recusar_se_ilegivel()
             for nome in nomes:
                 setattr(disco, nome, getattr(self, nome))
             disco.save()
@@ -900,6 +944,14 @@ class Config:
                 for nome in self.__dataclass_fields__:
                     if nome not in nomes:
                         setattr(self, nome, getattr(disco, nome))
+
+    def _recusar_se_ilegivel(self) -> None:
+        motivo = getattr(self, "_ilegivel", "")
+        if motivo and CONFIG_FILE.exists():
+            raise ConfigIlegivel(
+                f"{CONFIG_FILE} could not be read ({motivo}); saving now would replace it "
+                f"with defaults. Fix the file, or move it aside and run setup again. "
+                f"Earlier versions: {CONFIG_DIR / 'config_history'}")
 
     def save(self):
         """Persist the config, atomically, never leaving a half-written one.
@@ -923,13 +975,8 @@ class Config:
         default. chmod is a no-op for this purpose on Windows, where the user
         profile directory is what actually restricts access.
         """
-        motivo = getattr(self, "_ilegivel", "")
-        if motivo and CONFIG_FILE.exists():
-            raise ConfigIlegivel(
-                f"{CONFIG_FILE} could not be read ({motivo}); saving now would replace it "
-                f"with defaults. Fix the file, or move it aside and run setup again. "
-                f"Earlier versions: {CONFIG_DIR / 'config_history'}")
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        self._recusar_se_ilegivel()
+        criar_pasta_de_config()
         dados = json.dumps(asdict(self), indent=2)
         try:
             guardar_revisao_anterior(CONFIG_FILE, dados)

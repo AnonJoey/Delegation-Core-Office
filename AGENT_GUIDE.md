@@ -1223,7 +1223,8 @@ mesmos argumentos; a aprovacao vale uma vez. Nao existe ferramenta que aprove.
 ### `config_history(limit=10)`
 Cada mudanca do `config.json` guarda a versao anterior (30 no maximo, segredo
 mascarado na saida). Para desfazer, o usuario roda
-`delegation-core config revert <revision>`; nao ha ferramenta que reverta.
+`delegation-core config revert <revision>`; nao ha ferramenta que reverta. Token e
+outra credencial nao voltam: ficam os de agora.
 
 Exportar e importar uma instalacao e manter backup sao comandos de terminal,
 sem ferramenta MCP: `delegation-core export <zip>`, `import <zip> --map OLD=NEW

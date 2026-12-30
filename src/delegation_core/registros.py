@@ -52,6 +52,17 @@ def _cauda(caminho: Path, max_bytes: int) -> list[str]:
         return f.read().decode("utf-8", errors="replace").splitlines()
 
 
+_MARCA = re.compile(r"\[REDIGIDO:([a-z_]+)")
+
+
+def _marcas(linha: str) -> dict[str, int]:
+    """Quantos segredos cobertos a linha traz, por tipo."""
+    c: dict[str, int] = {}
+    for tipo in _MARCA.findall(linha):
+        c[tipo] = c.get(tipo, 0) + 1
+    return c
+
+
 def ler(config_dir: Path, fonte: str, linhas: int = 100, filtro: str = "", nivel: str = "",
         com_ruido: bool = False, max_bytes: int = 2_000_000, segredos_extras: tuple[str, ...] = ()) -> dict:
     if fonte not in FONTES:
@@ -67,11 +78,15 @@ def ler(config_dir: Path, fonte: str, linhas: int = 100, filtro: str = "", nivel
     brutas = _cauda(caminho, max_bytes)
     saida = []
     cobertos: dict[str, int] = {}
-    for ln in brutas:
-        # Cada linha e redigida ANTES do filtro e do nivel. Com o filtro sobre a linha crua, a presenca
+    # O trecho inteiro e redigido de uma vez, e nao linha a linha: uma chave privada e um bearer com o
+    # valor na linha de baixo ocupam varias linhas, e linha a linha nenhum padrao casava com eles.
+    # Limite: se o corte da cauda cai no meio de uma chave, o que sobrou dela nao tem o cabecalho.
+    texto, _ = redigir("\n".join(brutas), segredos_extras)
+    for ln in texto.split("\n") if brutas else ():
+        # A redacao vem ANTES do filtro e do nivel. Com o filtro sobre a linha crua, a presenca
         # ou ausencia de resultado respondia se o segredo comecava por um prefixo, e um token de leitura
         # reconstruia o segredo caractere a caractere (40 caracteres em 1.701 chamadas, medido).
-        ln, c = redigir(ln, segredos_extras)
+        c = _marcas(ln)
         if not com_ruido and RUIDO.search(ln):
             continue
         if minimo:

@@ -84,7 +84,7 @@ def cmd_run(args):
     import asyncio
     import os
     from . import calibracao
-    from .config import Config, CONFIG_DIR
+    from .config import Config, CONFIG_DIR, criar_pasta_de_config
 
     cfg = Config.load()
     if not cfg.is_configured():
@@ -115,7 +115,7 @@ def cmd_run(args):
     except Exception:  # noqa: BLE001 - versao do fastmcp sem a opcao: nada a desligar
         pass
 
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    criar_pasta_de_config(CONFIG_DIR)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(message)s",
@@ -1119,7 +1119,7 @@ def cmd_ingest(args):
 
 def cmd_session(args):
     """Manage the capture policy for raw Claude Code and Codex session transcripts."""
-    from .config import CONFIG_DIR, Config
+    from .config import CONFIG_DIR, Config, criar_pasta_de_config
 
     cfg = Config.load()
     section = cfg.session_transcripts if isinstance(cfg.session_transcripts, dict) else {}
@@ -1148,7 +1148,7 @@ def cmd_session(args):
         if mode != "manual":
             print("Session transcript mode is not manual. Set it first with: delegation-core session mode manual")
             sys.exit(2)
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        criar_pasta_de_config(CONFIG_DIR)
         marker = marker_base.with_name(f"{marker_base.name}.{args.client}")
         marker.touch(exist_ok=True)
         target = "either supported client" if args.client == "any" else args.client

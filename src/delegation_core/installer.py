@@ -39,7 +39,7 @@ import urllib.request
 from pathlib import Path
 
 from . import service
-from .config import CONFIG_DIR
+from .config import CONFIG_DIR, criar_pasta_de_config
 from .procs import sem_janela
 
 logger = logging.getLogger("installer")
@@ -256,7 +256,7 @@ def refresh_shipped_files(root: Path) -> dict:
     `CLAUDE_SYSTEM_PROMPT.md` and its `.dist.md` at 6.148. The hooks directory,
     doing the same job correctly, had produced no `.dist.py` at all.
     """
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    criar_pasta_de_config(CONFIG_DIR)
     resultado: dict = {"installed": [], "kept_yours": [], "unchanged": [], "missing": [], "updated": []}
     entregues = versoes_entregues_dos_docs(root)
 

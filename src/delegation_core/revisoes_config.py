@@ -110,6 +110,10 @@ def reverter(revisao: int) -> dict:
 
     Grava pelo `Config.save()`, que e atomico e guarda a versao de agora no
     historico: reverter tambem se desfaz.
+
+    Credencial nao volta: as chaves secretas ficam com o valor de agora. Uma revisao
+    antiga traz o token que foi revogado depois dela, e gravar a revisao inteira o
+    punha em vigor de novo.
     """
     from . import config
     arquivos = listar_arquivos()
@@ -119,9 +123,20 @@ def reverter(revisao: int) -> dict:
     if not dados:
         raise ValueError(f"revision {revisao} is unreadable")
     antes = _ler(config.CONFIG_FILE)
-    known = {k: v for k, v in dados.items() if k in config.Config.__dataclass_fields__}
-    config.Config(**known).save()
-    return {"reverted_to": revisao, "changes": diferencas(antes, dados)}
+    if config.CONFIG_FILE.exists() and getattr(config.Config.load(), "_ilegivel", ""):
+        raise ValueError(f"{config.CONFIG_FILE} is unreadable, so the current credentials cannot be kept. "
+                         f"Fix the file and run this again, or move it aside first: the revision then comes "
+                         f"back without credentials and a new token is created on the next start")
+    campos = config.Config.__dataclass_fields__
+    novo = {k: v for k, v in dados.items() if k in campos and not chave_secreta(k)}
+    novo.update({k: v for k, v in antes.items() if k in campos and chave_secreta(k)})
+    mantidas = sorted(k for k in set(dados) | set(antes)
+                      if k in campos and chave_secreta(k) and dados.get(k) != antes.get(k))
+    config.Config(**novo).save()
+    antes_sem = {k: v for k, v in antes.items() if not chave_secreta(k)}
+    dados_sem = {k: v for k, v in dados.items() if not chave_secreta(k)}
+    return {"reverted_to": revisao, "changes": diferencas(antes_sem, dados_sem),
+            "credentials_kept": mantidas}
 
 
 def cmd_config(args) -> int:
@@ -142,6 +157,8 @@ def cmd_config(args) -> int:
             return 1
         print(f"config reverted to revision {r['reverted_to']}. Restart the daemon for "
               f"settings read at startup. Changed: {', '.join(c['key'] for c in r['changes']) or 'nothing'}")
+        if r["credentials_kept"]:
+            print(f"credentials were not reverted, the current ones stay: {', '.join(r['credentials_kept'])}")
         return 0
     return 1
 
