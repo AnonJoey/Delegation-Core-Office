@@ -82,3 +82,17 @@ def test_reindex_em_que_nada_entrou_e_falha_e_uma_nota_avulsa_nao(vm, monkeypatc
         vm.reindex_vault(force=True)
     (vm.cfg.vault / "Decisions" / "nova.md").write_text("texto novo")
     assert vm.reindex_vault() == 0
+
+
+def test_as_mesmas_notas_que_nunca_entram_so_alertam_uma_vez(vm, monkeypatch):
+    def nova(i):
+        (vm.cfg.vault / "Decisions" / f"n{i}.md").write_text(f"texto {i}", encoding="utf-8")
+    monkeypatch.setattr(vm, "index_note", lambda *a, **k: False)
+    for i in range(10):
+        nova(i)
+    with pytest.raises(vault_mod.ReindexFalhou, match="10 failed"):
+        vm.reindex_vault()
+    assert vm.reindex_vault() == 0
+    nova(10)
+    with pytest.raises(vault_mod.ReindexFalhou, match="11 failed"):
+        vm.reindex_vault()

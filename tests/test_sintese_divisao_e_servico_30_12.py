@@ -182,3 +182,11 @@ def test_pasta_de_outra_instalacao_e_recusada_e_a_nota_do_usuario_fica(tmp_path,
     with pytest.raises(ValueError, match="another install"):
         test_drive.preparar(base)
     assert arq.read_text() == '{"vault_path": "/outro"}'
+
+
+@pytest.mark.parametrize("nota", [
+    "```text\nabc\n```\n\nexplica\n\n```bash\nls\n```",
+    "Resumo.\n\n```markdown\n# exemplo\n```\n\nFim.",
+])
+def test_bloco_da_nota_no_comeco_nao_perde_a_cerca(nota):
+    assert synthesizer.sanitize_note(nota) == nota

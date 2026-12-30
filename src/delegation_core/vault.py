@@ -1079,7 +1079,7 @@ class VaultManager:
         count = 0
         skipped = 0
         igual = 0
-        falhou = 0
+        falhou: set[str] = set()
         on_disk: set[str] = set()
 
         for folder in self.cfg.vault_folders:
@@ -1126,13 +1126,13 @@ class VaultManager:
                         # deleted but not rewritten hides it from every later
                         # incremental run — the note would stay missing from search
                         # until someone thought to force a full reindex.
-                        falhou += 1
+                        falhou.add(rel)
                         logger.warning("Index write failed for %s — left unstamped for retry", rel)
                 except Exception as e:
-                    falhou += 1
+                    falhou.add(rel)
                     logger.warning("Could not index %s: %s", f.name, e)
         if falhou:
-            logger.warning("Reindex: %d note(s) could not be read or indexed; left for the next run", falhou)
+            logger.warning("Reindex: %d note(s) could not be read or indexed; left for the next run", len(falhou))
 
         try:
             with _chroma_write_lock:
@@ -1227,8 +1227,9 @@ class VaultManager:
                         count, skipped, igual)
         # Nada entrou: o servidor de embedding caiu, o disco encheu. Devolver 0 dizia "feito" a agenda, ao job e a
         # reconstrucao, que apagava o pedido. Nota avulsa que nunca entra nao repete o alerta em toda rodada.
-        if falhou and not count and (falhou >= 10 or not (skipped or igual)):
-            raise ReindexFalhou(f"no note could be indexed: {falhou} failed, the reason for each is in the log")
+        novas, self._falharam = falhou != getattr(self, "_falharam", None), falhou  # as mesmas de antes nao alertam
+        if falhou and not count and (not (skipped or igual) or (novas and len(falhou) >= 10)):
+            raise ReindexFalhou(f"{len(falhou)} failed and no note was written to the index; the log has the reason for each")
         return count
 
     # ── maintenance helpers ───────────────────────────────────────────────────

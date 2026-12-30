@@ -30,6 +30,8 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **A code block near the start of a synthesised note keeps its fence**, and notes that never index raise the reindex failure
+  once, not at every run.
 - **`approvals` and `proposals` name the file when their JSON cannot be read**, instead of ending in a traceback, and a
   `status_cards.json` with the wrong shape is no longer replaced by an empty one.
 - **`test-drive --dir` refuses a folder that belongs to another install**, keeps notes that were already there, and a failed `--from` copy leaves nothing half done.

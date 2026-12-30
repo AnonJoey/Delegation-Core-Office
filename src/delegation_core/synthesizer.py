@@ -351,7 +351,7 @@ def _sem_cerca_da_nota(raw: str) -> str:
     Toda linha de cerca saia, e o codigo da nota virava texto corrido, com os `# comentarios` como titulos."""
     linhas = raw.split("\n")
     cheias = [i for i, l in enumerate(linhas) if l.strip()]
-    abre, crases = -1, 0
+    abre, crases, duvida = -1, 0, False
     for n, i in enumerate(cheias[:-1]):
         # So antes do primeiro conteudo: depois dele a cerca e de um bloco da nota.
         if linhas[i].strip() == "---" or linhas[i].startswith("#"):
@@ -362,6 +362,9 @@ def _sem_cerca_da_nota(raw: str) -> str:
                     or (n == 0 and rotulo in _ROTULOS_DA_NOTA)):
                 return raw
             abre, crases = i, len(m.group(1))
+            # Texto antes, ou dentro nada que pareca o comeco de uma nota: pode ser um bloco dela.
+            seguinte = linhas[cheias[n + 1]].strip()
+            duvida = seguinte != "---" and (n > 0 or not seguinte.startswith("#"))
             break
     if abre < 0:
         return raw
@@ -383,6 +386,8 @@ def _sem_cerca_da_nota(raw: str) -> str:
         else:
             dentro = True
         antes = ""
+    if duvida and fecha != cheias[-1]:
+        return raw
     return "\n".join(l for j, l in enumerate(linhas) if j not in (abre, fecha))
 
 
