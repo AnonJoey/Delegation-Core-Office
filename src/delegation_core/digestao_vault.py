@@ -455,10 +455,10 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
             logger.info("digestao: prazo acabou em %s com %d de %d pedacos feitos; a proxima execucao continua",
                         p.name, r["feitas"], r["partes"])
             break
-        _apagar_progresso(p)
-        if falhas_antes.pop(p.name, None) is not None:
-            falhas_mudaram = True
         if r["vazio"]:
+            _apagar_progresso(p)
+            if falhas_antes.pop(p.name, None) is not None:
+                falhas_mudaram = True
             vazias.append(p.name)
             try:
                 conhecidas[p.name] = _assinatura(p)
@@ -478,7 +478,15 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
         corpo = ("---\ngerado_por: digestao\ntype: session\n"
                  f"digere: {p.stem}\n---\n\n" + resumo + "\n\n" + "\n".join(rodape) + "\n")
         nota = _gravar(vault, titulo, corpo, _data_da_sessao(p.name, texto))
-        feito = {"transcricao": p.name, "resumo": nota.get("path") or nota.get("error"),
+        if nota.get("error"):
+            # O resumo nao foi para o disco: os pedacos ficam guardados, e a proxima execucao so junta e grava. A
+            # falha e do disco, e nao conta contra a transcricao.
+            falhas.append({"transcricao": p.name, "erro": nota["error"][:200]})
+            continue
+        _apagar_progresso(p)
+        if falhas_antes.pop(p.name, None) is not None:
+            falhas_mudaram = True
+        feito = {"transcricao": p.name, "resumo": nota["path"],
                  "partes": r["partes"], "sem_lastro": len(r["sem_lastro"])}
         if antes:
             feito["pedacos_de_execucao_anterior"] = antes

@@ -39,6 +39,43 @@ def sem_janela(**kwargs) -> dict:
     return kwargs
 
 
+def rodar_com_prazo(cmd, prazo_s: float, **kwargs):
+    """`subprocess.run` com a saida capturada, que no fim do prazo encerra o comando e os filhos dele.
+
+    O `run` encerra so o processo que lancou: com `shell=True` esse e o shell, e o comando que ele chamou seguia
+    vivo, junto com a tentativa seguinte (30/12/2026).
+    """
+    import subprocess
+
+    if not _e_windows():
+        kwargs["start_new_session"] = True
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **sem_janela(**kwargs))
+    try:
+        saida, erro = proc.communicate(timeout=prazo_s)
+    except BaseException:
+        _encerrar_arvore(proc)
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass  # um neto que saiu do grupo ainda segura a saida
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, saida, erro)
+
+
+def _encerrar_arvore(proc) -> None:
+    import signal
+    import subprocess
+
+    if _e_windows():
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, **sem_janela())
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    proc.kill()
+
+
 # ── guarda global (24/11/2026) ───────────────────────────────────────────────
 #
 # `sem_janela()` depende de cada chamada lembrar dele, e nao alcanca o que as bibliotecas

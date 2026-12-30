@@ -2687,7 +2687,12 @@ def main():
         else:
             p_session.print_help()
     elif args.command in extras:
-        return extras[args.command](args) or 0
+        from .arquivos_json import ArquivoIlegivel
+        try:
+            return extras[args.command](args) or 0
+        except ArquivoIlegivel as e:
+            print(e, file=sys.stderr)
+            return 1
     elif args.command in dispatch:
         # O retorno inteiro do comando e o codigo de saida do processo. bool e subclasse
         # de int e nao e codigo (True viraria 1); dict e texto tambem nao.

@@ -23,7 +23,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from .arquivos_json import gravar_json, ler_json
+from .arquivos_json import gravar_json, ler_json, ler_json_para_gravar
 
 SEVERIDADES = ("low", "medium", "high")
 ESTADOS = ("open", "investigating", "answered", "wont_answer")
@@ -100,7 +100,7 @@ def registrar(raiz: Path, pergunta: str, severidade: str = "medium", assunto: st
         "by": autor, "created": _agora(), "updated": _agora(), "resolution": None,
     }
     with _travado():
-        itens = _ler()
+        itens = ler_json_para_gravar(_arquivo(), list)
         itens.append(item)
         _gravar(itens)
     return item
@@ -109,7 +109,7 @@ def registrar(raiz: Path, pergunta: str, severidade: str = "medium", assunto: st
 def atualizar(raiz: Path, qid: str, revisao_esperada: int, *, estado: str = "", severidade: str = "",
               apoio=None, contra=None, passos=None, autor: str = "") -> dict:
     with _travado():
-        itens = _ler()
+        itens = ler_json_para_gravar(_arquivo(), list)
         q = _achar(itens, qid)
         if q["revision"] != revisao_esperada:
             raise ErroDePergunta(f"conflict: question is at revision {q['revision']}, not {revisao_esperada}. "
@@ -143,7 +143,7 @@ def responder(raiz: Path, qid: str, revisao_esperada: int, resposta: str, eviden
     if not resposta.strip():
         raise ErroDePergunta("answer is required")
     with _travado():
-        itens = _ler()
+        itens = ler_json_para_gravar(_arquivo(), list)
         q = _achar(itens, qid)
         if q["revision"] != revisao_esperada:
             raise ErroDePergunta(f"conflict: question is at revision {q['revision']}, not {revisao_esperada}")

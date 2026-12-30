@@ -71,7 +71,10 @@ def notas_recentes(cfg, desde: float, filtro: str = "", limite: int = 40) -> dic
                 rel = p.relative_to(raiz).as_posix()
                 if filtro and filtro.lower() not in rel.lower():
                     continue
-                st = p.stat()
+                try:
+                    st = p.stat()
+                except OSError:  # atalho sem destino, como a trava `.#nota.md` do Emacs
+                    continue
                 if st.st_mtime < desde:
                     continue
                 nova = _nasceu_na_janela(p, a, st, desde)

@@ -27,7 +27,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from .arquivos_json import gravar_por_temporario, ler_json
+from .arquivos_json import gravar_por_temporario, ler_json, ler_json_para_gravar
 from .locking import arquivo_travado
 
 
@@ -151,7 +151,8 @@ class Propostas:
             yield
 
     def _ler(self) -> list[dict]:
-        return ler_json(self.caminho, list)
+        """Para quem grava de volta: arquivo que nao se le levanta, em vez de virar lista vazia."""
+        return ler_json_para_gravar(self.caminho, list)
 
     def _gravar(self, itens: list[dict]) -> None:
         self.caminho.parent.mkdir(parents=True, exist_ok=True)
@@ -183,7 +184,7 @@ class Propostas:
         return item
 
     def listar(self, status: str = "pending") -> list[dict]:
-        itens = self._ler()
+        itens = ler_json(self.caminho, list)
         if status != "all":
             itens = [i for i in itens if i["status"] == status]
         return sorted(itens, key=lambda i: i["created"], reverse=True)

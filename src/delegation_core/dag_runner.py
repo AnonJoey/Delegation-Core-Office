@@ -18,7 +18,7 @@ from typing import Dict, List, Optional, Any
 import networkx as nx
 import yaml
 
-from .procs import sem_janela
+from .procs import rodar_com_prazo
 
 DB_PATH = Path(os.environ.get("DELEGATION_CORE_HOME") or Path.home() / ".delegation_core") / "dag_executions.db"
 
@@ -123,6 +123,9 @@ class DAGRunner:
 
         step_map: Dict[str, DAGStep] = {}
         for s in workflow.steps:
+            if s.id in step_map:
+                # O segundo tomava o lugar do primeiro, que nunca rodava, e o fluxo respondia `success`.
+                raise DAGExecutionError(f"Passo '{s.id}' aparece mais de uma vez no workflow.")
             step_map[s.id] = s
             g.add_node(s.id)
             for dep in s.depends_on:
@@ -200,14 +203,11 @@ class DAGRunner:
         while attempts < max_attempts:
             attempts += 1
             try:
-                proc = subprocess.run(
-                    step.command,
+                proc = rodar_com_prazo(
+                    step.command, step.timeout,
                     shell=True,
-                    capture_output=True,
                     text=True, encoding="utf-8", errors="replace",
-                    timeout=step.timeout,
                     cwd=resolved_cwd,
-                    **sem_janela(),
                 )
                 last_code = proc.returncode
                 last_out = proc.stdout
@@ -226,6 +226,8 @@ class DAGRunner:
         return False, duration_ms, last_code, last_out, last_err
 
     def _record_step(self, run_id: str, step_id: str, status: str, duration_ms: float, code: int, out: str, err: str):
+        from .segredos import redigir
+        out, err = redigir(out or "")[0], redigir(err or "")[0]
         conn = _get_db(self.db_path)
         conn.execute("""
             INSERT OR REPLACE INTO dag_step_runs (run_id, step_id, status, duration_ms, exit_code, output, error)

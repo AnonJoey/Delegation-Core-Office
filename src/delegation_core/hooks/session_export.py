@@ -238,19 +238,25 @@ def _parse_transcript(transcript_path: str) -> list[dict]:
     """Extract user and assistant text turns from the JSONL transcript."""
     messages = []
     try:
-        with open(transcript_path, encoding="utf-8") as f:
+        with open(transcript_path, encoding="utf-8", errors="replace") as f:
             for raw_line in f:
                 raw_line = raw_line.strip()
                 if not raw_line:
                     continue
                 try:
                     obj = json.loads(raw_line)
-                except json.JSONDecodeError:
+                except ValueError:
+                    continue
+                # Uma linha torta so perde a si mesma: a excecao que ela levantava encerrava a leitura, e o pedaco
+                # lido ate ali substituia a nota completa (30/12/2026: 40 mensagens viraram 18).
+                if not isinstance(obj, dict):
                     continue
 
                 msg_type = obj.get("type")
                 if msg_type in ("user", "assistant"):
                     message = obj.get("message", {})
+                    if not isinstance(message, dict):
+                        continue
                     role = message.get("role", msg_type)
                 elif msg_type == "response_item":
                     message = _response_item_message(obj)
@@ -282,9 +288,30 @@ def _parse_transcript(transcript_path: str) -> list[dict]:
                 messages.append({"role": role, "text": text, "ts": ts})
 
     except Exception as e:
+        # Leitura interrompida nao vira nota: ela substituiria a que ja esta salva por um pedaco.
         sys.stderr.write(f"session_export: failed to read transcript: {e}\n")
+        return []
 
     return messages
+
+
+def _destino(sessions_dir: Path, session_id: str) -> Path:
+    """A nota desta sessao: `transcript-<8 do id>.md`, ou com o id inteiro se esse nome e de outra sessao.
+
+    O Codex usa UUIDv7, em que os 8 primeiros digitos sao a hora e mudam a cada 65 s: duas sessoes abertas no
+    mesmo minuto dividiam o nome, e a segunda apagava a primeira.
+    """
+    short_id = session_id[:8]
+    curto = sessions_dir / f"transcript-{short_id}.md"
+    try:
+        with open(curto, encoding="utf-8", errors="replace") as f:
+            cabeca = f.read(4000)
+    except OSError:
+        return curto
+    dono = re.search(r"^session_id:[ \t]*(.*?)[ \t]*$", cabeca, re.M)
+    if not dono or dono.group(1) in ("", session_id):
+        return curto
+    return sessions_dir / f"transcript-{re.sub(r'[^A-Za-z0-9_-]', '_', session_id)}.md"
 
 
 def _session_date(messages: list[dict]) -> str:
@@ -524,7 +551,6 @@ def main(raw: str | None = None, client: str = "claude") -> int:
         sys.stderr.write("session_export: no messages found in transcript, skipping\n")
         return 0
 
-    short_id = session_id[:8]
     # The session id alone, no date prefix. The name has to be STABLE across
     # exports of the same session, and a date makes it change the moment a
     # session is resumed on another day. Combined with the old "skip if it
@@ -532,8 +558,7 @@ def main(raw: str | None = None, client: str = "claude") -> int:
     # note per session: a field install had 111 transcripts for 47 real
     # sessions, 891 duplicate chunks competing in every search. The date lives
     # in frontmatter, where it can be the session's own start date.
-    filename = f"transcript-{short_id}.md"
-    dest = sessions_dir / filename
+    dest = _destino(sessions_dir, session_id)
 
     # No existence guard: re-exporting the same session must REPLACE its note,
     # since the later export is the more complete one. The write below is atomic

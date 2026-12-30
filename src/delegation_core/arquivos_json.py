@@ -33,6 +33,30 @@ def ler_json(caminho: Path, tipo: type = dict):
     return dados if isinstance(dados, tipo) else tipo()
 
 
+class ArquivoIlegivel(OSError):
+    """O arquivo existe e nao deu para ler. Quem ia gravar por cima dele para aqui."""
+
+
+def ler_json_para_gravar(caminho: Path, tipo: type = dict):
+    """Como `ler_json`, para quem grava de volta o que leu: arquivo que existe e nao se le levanta.
+
+    Lido como vazio, um `open_questions.json` cortado no fim perdia todas as perguntas na gravacao seguinte, sem
+    copia (30/12/2026). Arquivo ausente ou de zero byte nao tem o que perder, e vale vazio.
+    """
+    caminho = Path(caminho)
+    try:
+        texto = caminho.read_text(encoding="utf-8-sig")
+        dados = json.loads(texto) if texto.strip() else tipo()
+        if not isinstance(dados, tipo):
+            raise ValueError(f"expected a JSON {tipo.__name__}, found {type(dados).__name__}")
+    except FileNotFoundError:
+        return tipo()
+    except (OSError, ValueError) as e:
+        raise ArquivoIlegivel(f"{caminho} exists but could not be read ({e}); nothing was written. "
+                              "Fix the file or move it aside, then try again.") from e
+    return dados
+
+
 _SERVIDOR_NA_THREAD_PRINCIPAL = False
 
 

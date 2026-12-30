@@ -12,6 +12,7 @@ This changelog is derived directly from the canonical versioning recorded across
 - **`config revert` no longer brings credentials back.** It wrote the whole older revision, so a client token revoked after that revision was valid again (measured on 29/12/2026). The master token, the client tokens and any other top-level secret key now keep their current value, and the command says which ones. With `config.json` unreadable the revert is refused, because the current credentials cannot be read: fix the file, or move it aside and revert, and the settings come back without credentials.
 - **`tool_policies` stays in force when `config.json` becomes unreadable.** With the daemon running, one extra comma in the file released every blocked tool, with nothing in the log. The last policy read now stays in force and the log says so; a daemon that never read a valid policy from that file allows only read tools until it is fixed.
 - **A private key and a bearer value on the next line are covered in the `logs` tool and in the dashboard log view.** A change made after v0.18.0 covered each line on its own, so the body of a private key and a bearer value on the next line were returned in clear. A key whose first or last line is missing from the part of the file that is read is still not recognized.
+- **`export` and `backup` leave out the credentials of the registered MCP servers.** `mcp_workspaces.json` went into the package as it was, with the values of `env` and `headers`. They are now empty in the package and listed among the keys left out, and an import keeps the ones of the machine. Packages made before this change still hold them.
 - **The configuration folder is readable by its owner only.** It was created with the default umask (0755 on most systems). It is now created with 0700, and the daemon removes group and other access from an existing one when it starts. Files inside keep their mode. On Windows the folder keeps the permissions it inherits.
 
 ### Fixed
@@ -49,11 +50,21 @@ This changelog is derived directly from the canonical versioning recorded across
 - **`repair-empty-source --apply` changes only the note with the name of the source.** `plan.html` reached every note with "plan" in its name. When another source of the same name has text, nothing is changed and `ambiguous_sources` lists it. The change goes to the vault history, when that is on.
 - **Notes in `Sessions` and the other never-merge folders do not receive a merge from a file sent to another folder.**
 - **Text files in cp1252 and UTF-16 are read with their accents** in `_inbox`, ingested folders and `convert_to_markdown`.
-- **Text shared by two ingested files stays in the search index when one of them changes or is forgotten.** Files indexed before this version without their repeated text need one `ingest --force` to gain this.
+- **Text shared by two ingested files stays in the search index when one of them changes.** When one of them is forgotten, it returns with the next ingestion of the source. Files indexed before this version without their repeated text need one `ingest --force` to gain this.
 - **Two configured sources, one inside the other, no longer index the same files again on every run**, and `ingest_configured` lists the files that failed.
 - **A broken link in a notes folder (the lock file of Emacs is one) no longer stops the reindex, `relink` and the note list.**
 - **`relink` says how many notes it changed**, answers with an error when the folder does not exist, and leaves the originals in `_inbox` and `_processed` alone. A `folder_hint` with `..` is ignored.
 - **A Markdown file split into sections gives its `client` and `tags` to every section**, and a spreadsheet cell with `|` or a line break no longer breaks the converted table.
+- **A file that cannot leave `_inbox` (open in another program) becomes one note, not one per maintenance run.**
+- **Text between two `---` rules at the start of a file stays in the note**, and a file that is valid UTF-8 is never read as cp1252.
+- **A damaged list of questions, proposals, approval requests or MCP windows is no longer replaced by an empty one.** The commands that change it answer with the path of the file and write nothing.
+- **Two Codex sessions opened within about a minute get one transcript note each.** Both used the first 8 characters of the session id, which in Codex are the time, and the second replaced the first. The second note now carries the whole id.
+- **One malformed line in a session file no longer shortens the transcript already saved.** The reading stopped at that line, and the part before it replaced the complete note.
+- **`vault_note_restore`, `vault_note_diff` and the compaction of old notes keep the accents of a note saved in cp1252.** The restored note had U+FFFD in their place.
+- **The window and workspace tools keep the mode and the symlink of the client's configuration file**, which went from 0600 to 0644.
+- **A digest that could not be written to disk counts as a failure and keeps the work done**, and notes whose fact extraction fails go to the end of the queue instead of holding it.
+- **`dag_run` refuses two steps with the same id** (the first never ran and the answer was `success`), ends the whole process tree of a step at its timeout, and covers credentials in the recorded output.
+- **A broken link in the vault no longer stops `standup` and `export --with-vault`**; the export lists what it could not read.
 - **Documentation.** `compress`, `ask_vault` and search summaries are described for each engine mode, the network table includes PyPI and the dashboard download, the token paragraph says which token goes where, and `ocr-setup` is spelled as the command is.
 
 ---

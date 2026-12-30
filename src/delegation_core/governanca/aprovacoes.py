@@ -17,7 +17,7 @@ import threading
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
-from ..arquivos_json import ler_json, substituir
+from ..arquivos_json import ler_json_para_gravar, substituir
 
 ESTADOS = ("pending", "approved", "denied", "used", "expired")
 
@@ -51,7 +51,7 @@ class Aprovacoes:
     # ── leitura e escrita ────────────────────────────────────────────────────
 
     def _ler(self) -> list[dict]:
-        return ler_json(self.caminho, list)
+        return ler_json_para_gravar(self.caminho, list)
 
     def _gravar(self, pedidos: list[dict]) -> None:
         self.caminho.parent.mkdir(parents=True, exist_ok=True)

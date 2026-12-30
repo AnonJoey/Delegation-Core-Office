@@ -196,6 +196,7 @@ def texto_compactado(texto: str) -> str:
 def _compactar_nota(vault, rel: str) -> dict:
     from . import memoria
     from .historico_vault import abrir
+    from .notes import ler_nota
     from .notewriter import save_note
 
     cfg = vault.cfg
@@ -203,7 +204,7 @@ def _compactar_nota(vault, rel: str) -> dict:
     antigo = p.read_bytes()
     # CRLF vira LF antes de separar o frontmatter: nota do Windows perdia titulo e data na
     # versao compactada (CI de 17/11/2026). Os bytes originais seguem para o historico.
-    novo = texto_compactado(antigo.decode("utf-8-sig", errors="replace").replace("\r\n", "\n"))
+    novo = texto_compactado(ler_nota(p))
     if len(novo.encode("utf-8")) >= len(antigo):
         return {"path": rel, "skipped": "compaction would not make the note smaller"}
     memoria._guardar_versao(cfg, rel, antigo, "antes de compactar (envelhecimento)")
