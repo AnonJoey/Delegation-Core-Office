@@ -190,3 +190,11 @@ def test_pasta_de_outra_instalacao_e_recusada_e_a_nota_do_usuario_fica(tmp_path,
 ])
 def test_bloco_da_nota_no_comeco_nao_perde_a_cerca(nota):
     assert synthesizer.sanitize_note(nota) == nota
+
+
+def test_cerca_markdown_da_nota_sai_com_frase_antes_e_depois():
+    from delegation_core.synthesizer import _sem_cerca_da_nota
+    limpo = _sem_cerca_da_nota("Aqui esta a nota:\n```markdown\n# T\n\n## D\n- a\n```\nFim.")
+    assert "```" not in limpo and "## D" in limpo
+    exemplo = "Como escrever:\n```markdown\n# Titulo\n```\n\n## Regras\n- a"
+    assert _sem_cerca_da_nota(exemplo) == exemplo

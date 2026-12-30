@@ -185,3 +185,17 @@ def test_os_bytes_do_chroma_de_origem_nao_mudam_no_comparar(tmp_path, cfg):
     assert r["colecoes"]["vault_x"]["sobreposicao_media"] >= 0.9
     assert _bytes(origem) == antes
     assert not (tmp_path / "cmp" / "chroma-copia").exists()
+
+
+def test_com_o_daemon_no_ar_nao_troca_o_indice_sqlite_em_uso(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from delegation_core import daemon
+    monkeypatch.setattr(daemon, "is_listening", lambda c, *a, **k: True)
+    copia, sqlite = tmp_path / "copia", tmp_path / "indice"
+    copia.mkdir()
+    sqlite.mkdir()
+    (copia / "chroma.sqlite3").write_bytes(b"x")
+    conf = SimpleNamespace(usa_sqlite=True, sqlite_path=sqlite, chroma_path=tmp_path / "chroma")
+    with pytest.raises(RuntimeError, match="SQLite que seria trocado"):
+        mig.migrar(conf, origem=copia)

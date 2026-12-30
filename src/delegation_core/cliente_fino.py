@@ -76,8 +76,9 @@ def chamar(rota: str, corpo: dict, tempo: float = TEMPO_RESPOSTA) -> dict | None
         return None
     porta, token = alvo
     try:
+        token.encode("ascii")
         dados = json.dumps(corpo, ensure_ascii=False).encode("utf-8")
-    except UnicodeEncodeError:  # nome de arquivo fora de UTF-8 no comando: quem chama roda aqui mesmo
+    except UnicodeEncodeError:  # nome de arquivo fora de UTF-8 no comando, token com acento: quem chama roda aqui mesmo
         return None
     pedido = (f"POST {rota} HTTP/1.1\r\nHost: 127.0.0.1:{porta}\r\nAuthorization: Bearer {token}\r\n"
               f"Content-Type: application/json\r\nContent-Length: {len(dados)}\r\nConnection: close\r\n\r\n"

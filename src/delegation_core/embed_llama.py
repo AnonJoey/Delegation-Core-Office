@@ -318,7 +318,9 @@ class LlamaCppEmbeddingFunction(_BaseDaFuncao):
                 grande = any(m in str(e).lower() for m in ("too large", "exceeds", "n_ubatch", "n_batch", "context"))
                 if not grande or corte == CORTES_MAXIMOS:
                     raise
-                # Mais tokens do que o servidor aceita: corta cada texto ao meio e tenta de novo.
+                if len(textos) > 1:  # um a um: o texto que cabe nao perde nada pelo que nao cabe
+                    return np.vstack([self._lote([t]) for t in textos])
+                # Mais tokens do que o servidor aceita: corta o texto ao meio e tenta de novo.
                 logger.warning("embedding input over the server limit; truncating (attempt %d)", corte + 1)
                 textos = [t[: max(1, len(t) // 2)] for t in textos]
         raise EmbedLlamaError("unreachable")  # pragma: no cover

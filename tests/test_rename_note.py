@@ -250,3 +250,24 @@ def test_rename_indexes_the_new_path_from_the_old_rows_before_deleting_them(vaul
     antigo = "Reference/2026-08-01-old name.md"
     assert ("index", novo, antigo) in vault.ordem
     assert vault.ordem.index(("index", novo, antigo)) < vault.ordem.index(("delete", antigo, ""))
+
+
+def test_edicao_feita_durante_a_renomeacao_fica(vault, monkeypatch):
+    plain, velha = (vault.cfg.vault / "Reference" / n for n in ("plain.md", "2026-08-01-old name.md"))
+    original, feito = notewriter._retarget, []
+
+    def retarget(text, *a, **k):
+        if not feito:  # a leitura das notas ja comecou
+            feito.append(1)
+            velha.write_text(velha.read_text(encoding="utf-8") + "novo na propria\n", encoding="utf-8")
+        r = original(text, *a, **k)
+        if "Points at" in text and len(feito) == 1:
+            feito.append(1)
+            plain.write_text(text + "novo na outra\n", encoding="utf-8")
+        return r
+    monkeypatch.setattr(notewriter, "_retarget", retarget)
+    r = notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    assert r["status"] == "ok"
+    assert "novo na propria" in _read(vault, r["path"]) and "new name" in _read(vault, r["path"])
+    texto = _read(vault, "Reference/plain.md")
+    assert "novo na outra" in texto and "old name" not in texto

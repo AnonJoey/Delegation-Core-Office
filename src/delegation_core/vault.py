@@ -1213,8 +1213,7 @@ class VaultManager:
 
         # Mesclar, e nao sobrescrever: a passagem acima leva minutos, e um
         # `stamp_indexed` de outra thread nesse meio tempo era perdido aqui.
-        # Em `force` (ou esquema trocado) o descarte e deliberado, entao o
-        # estado em disco e ignorado de proposito.
+        # Em `force` (ou esquema trocado) o estado em disco e ignorado de proposito.
         def resultado_da_passagem(estado):
             base = {} if descartou_o_estado else estado
             base.update(state)
@@ -1227,8 +1226,10 @@ class VaultManager:
                         count, skipped, igual)
         # Nada entrou: o servidor de embedding caiu, o disco encheu. Devolver 0 dizia "feito" a agenda, ao job e a
         # reconstrucao, que apagava o pedido. Nota avulsa que nunca entra nao repete o alerta em toda rodada.
-        novas, self._falharam = falhou != getattr(self, "_falharam", None), falhou  # as mesmas de antes nao alertam
-        if falhou and not count and (not (skipped or igual) or (novas and len(falhou) >= 10)):
+        ditas = getattr(self, "_falharam", None)  # as que ja alertaram nao alertam de novo
+        alerta = falhou and not count and (not (skipped or igual) or (falhou != ditas and len(falhou) >= 10))
+        self._falharam = falhou if alerta or not falhou else ditas
+        if alerta:
             raise ReindexFalhou(f"{len(falhou)} failed and no note was written to the index; the log has the reason for each")
         return count
 

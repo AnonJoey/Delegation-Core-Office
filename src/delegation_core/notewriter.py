@@ -450,7 +450,13 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
 
     written: list[tuple[Path, str]] = []
     try:
-        for path, before, after in staged:
+        for i, (path, before, after) in enumerate(staged):
+            atual = path.read_text(encoding="utf-8-sig")
+            if atual != before:  # mudou enquanto o vault era lido: refeito sobre o texto de agora
+                before = atual
+                after = (_com_titulo(atual, new_title) if retitle else atual) if i == 0 else \
+                    _retarget(atual, old_stem, new_stem, src_rel, curto)
+                staged[i] = (path, before, after)
             gravar_nota(path, after)
             written.append((path, before))
         if so_a_caixa:

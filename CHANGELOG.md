@@ -30,6 +30,15 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **Renaming a note keeps an edit made while the vault was being read.** Every note is read before the first one is written, and an edit saved in between (Obsidian, the sync, another tool) was written over. Each note is now read again right before it is written.
+- **A long text no longer truncates the others in its embedding batch.** When llama-server refused a batch for size, every text in it was cut in half. The batch is now sent one text at a time and only the text that does not fit is cut.
+- **The index migration refuses to replace the SQLite index the running daemon uses**, also with `--from`. The daemon went on writing to the folder that had been moved aside.
+- **The automatic note rescue runs again while some history entry could not be read.** An entry that was only in the cloud during the first run was never tried again.
+- **Graph hook in a shared hooks folder**: `graph_hook_uninstall` removed the block of another repository and `graph_hook_status` said the hook was installed here; both now look at the folder the block names. A `post-commit` without execute permission returns a warning, and a hook that is not UTF-8 no longer stops the two tools and keeps its bytes.
+- **An accent in `server_token` no longer stops `filter-output`**: the command runs without the daemon, as with any other connection failure.
+- **A reindex in which the same notes fail every time warns once, also when the first failure came together with new notes.**
+- **A generated note inside a `markdown` fence loses the fence also when the model adds a sentence before and after it.**
+- **`delegation-core proposals` writes the unreadable file error to stderr.**
 - **A code block near the start of a synthesised note keeps its fence**, and notes that never index raise the reindex failure
   once, not at every run.
 - **`approvals` and `proposals` name the file when their JSON cannot be read**, instead of ending in a traceback, and a

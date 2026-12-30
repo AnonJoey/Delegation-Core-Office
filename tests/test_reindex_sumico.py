@@ -96,3 +96,15 @@ def test_as_mesmas_notas_que_nunca_entram_so_alertam_uma_vez(vm, monkeypatch):
     nova(10)
     with pytest.raises(vault_mod.ReindexFalhou, match="11 failed"):
         vm.reindex_vault()
+
+
+def test_falha_que_comeca_junto_de_notas_novas_alerta_na_rodada_seguinte(vm, monkeypatch):
+    original = vm.index_note
+    for i in range(24):
+        (vm.cfg.vault / "Decisions" / f"n{i}.md").write_text(f"texto {i}", encoding="utf-8")
+    ruins = {f"Decisions/n{i}.md" for i in range(12)}
+    monkeypatch.setattr(vm, "index_note", lambda texto, meta, *a, **k: meta["path"] not in ruins and original(texto, meta, *a, **k))
+    assert vm.reindex_vault() == 12
+    with pytest.raises(vault_mod.ReindexFalhou, match="12 failed"):
+        vm.reindex_vault()
+    assert vm.reindex_vault() == 0

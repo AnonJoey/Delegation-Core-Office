@@ -104,3 +104,16 @@ def test_update_lanca_o_resgate_destacado(monkeypatch):
     assert r == {"step": "resgate_automatico", "ok": True, "result": "em segundo plano"}
     assert len(lancados) == 1 and lancados[0][1]["start_new_session"] is True
     assert "resgate_automatico.rodar" in lancados[0][0][0][2]
+
+
+def test_blob_ilegivel_na_primeira_rodada_e_tentado_de_novo(tmp_path):
+    cfg, historico = _cena(tmp_path)
+    sha = _blob(historico, "# Nota perdida\n\nconteudo antigo\n")
+    arq = historico / "objetos" / sha[:2] / sha[2:]
+    inteiro = arq.read_bytes()
+    arq.write_bytes(b"")
+    base = tmp_path / "recuperadas"
+    assert resgate_automatico.rodar(cfg, destino_base=base)["gravadas"] == 0
+    arq.write_bytes(inteiro)
+    assert resgate_automatico.rodar(cfg, destino_base=base)["gravadas"] == 1
+    assert resgate_automatico.rodar(cfg, destino_base=base) is None

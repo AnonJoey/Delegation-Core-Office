@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import threading
 import uuid
 from contextlib import contextmanager
@@ -283,7 +284,7 @@ def cmd_proposals(args) -> int:
     try:
         return _cmd_proposals(args)
     except ArquivoIlegivel as e:
-        print(f"proposals: {e}")
+        print(f"proposals: {e}", file=sys.stderr)
         return 1
 
 

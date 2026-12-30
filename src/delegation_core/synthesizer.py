@@ -386,6 +386,9 @@ def _sem_cerca_da_nota(raw: str) -> str:
         else:
             dentro = True
         antes = ""
+    # Rotulo markdown com secao (`## `) dentro e nenhum titulo depois: e a nota, com uma frase de despedida.
+    if duvida and rotulo in ("markdown", "md") and any(l.startswith("## ") for l in linhas[abre:fecha]) and not any(l.startswith("#") for l in linhas[fecha + 1:]):
+        duvida = fecha < 0
     if duvida and fecha != cheias[-1]:
         return raw
     return "\n".join(l for j, l in enumerate(linhas) if j not in (abre, fecha))
