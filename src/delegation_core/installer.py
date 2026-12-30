@@ -151,7 +151,10 @@ def git_state(root: Path) -> dict:
 
     _, branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
     _, commit = _git(root, "rev-parse", "--short", "HEAD")
-    sujo = _git(root, "status", "--porcelain")[1]
+    # Com o git falhando (fora do PATH, "dubious ownership") a saida e a mensagem de erro, e contar as
+    # linhas dela respondia "3 uncommitted change(s)".
+    codigo_status, sujo = _git(root, "status", "--porcelain")
+    git_erro, sujo = (sujo, "") if codigo_status != 0 else ("", sujo)
 
     codigo_fetch, saida_fetch = _git(root, "fetch", "--quiet")
     upstream_code, upstream = _git(root, "rev-parse", "--abbrev-ref", "@{upstream}")
@@ -170,6 +173,8 @@ def git_state(root: Path) -> dict:
         "commit": commit,
         "dirty": bool(sujo.strip()),
         "dirty_files": len([ln for ln in sujo.splitlines() if ln.strip()]),
+        "dirty_paths": [ln.strip() for ln in sujo.splitlines() if ln.strip()][:5],
+        "git_error": git_erro,
         "upstream": upstream if upstream_code == 0 else None,
         "behind": atras,
         "ahead": adiante,
@@ -425,12 +430,17 @@ def update(check_only: bool = False, restart: bool = True,
             "steps": passos,
         }
 
+    if estado.get("git") and estado.get("git_error"):
+        return {"status": "git_failed", "steps": passos,
+                "detail": f"git could not read the checkout in {raiz}: {estado['git_error'][:500]}"}
+
     if estado.get("git") and estado.get("dirty"):
         return {
             "status": "refused_dirty_checkout",
             "steps": passos,
             "detail": (
-                f"{estado['dirty_files']} uncommitted change(s) in {raiz}. "
+                f"{estado['dirty_files']} uncommitted change(s) in {raiz} "
+                f"({', '.join(estado.get('dirty_paths') or [])}{', ...' if estado['dirty_files'] > 5 else ''}). "
                 "Committing or stashing them is your call, not this command's: "
                 "a pull here could conflict or discard work."
             ),
@@ -453,6 +463,9 @@ def update(check_only: bool = False, restart: bool = True,
 
     estava_no_ar = service.is_up()
     parada = service.stop()
+    if parada["status"] == "failed" and not estava_no_ar and not service.daemon_rodando():
+        # O gerenciador recusou (sem systemctl, agente nao carregado) e nao ha daemon: nada a parar.
+        parada = {**parada, "status": "not_running"}
     if parada["status"] == "failed":
         _passo("stop_service", False, **parada)
         return {"status": "failed", "steps": passos,
@@ -517,6 +530,8 @@ def update(check_only: bool = False, restart: bool = True,
                                 "not answer on its port within 60s. Check its log.")
                 # o detalhe de uma falha anterior (registro do servico) continua, depois deste
                 resultado["detail"] = "\n".join(filter(None, [sem_resposta, resultado.get("detail")]))
+        elif not service.is_up():
+            resultado["service_left_stopped"] = True
 
     resultado["steps"] = passos
     resultado["stale_dist_copies"] = stale_dist_copies()
@@ -546,7 +561,8 @@ def finish_update(root: Path) -> list[dict]:
     passos.append({"step": "register_hooks", "ok": ganchos["status"] != "error", **ganchos})
     codex_hooks = register_codex_session_hook()
     passos.append({"step": "register_codex_hooks", "ok": codex_hooks["status"] != "error", **codex_hooks})
-    registro = service.install()
+    # So o registro: quem liga e o `update`, e so se o daemon estava no ar e sem `--no-restart`.
+    registro = service.install(iniciar=False)
     passos.append({"step": "register_service",
                    "ok": registro.get("status") in SERVICO_REGISTRADO, **registro})
     if not is_editable():

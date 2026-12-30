@@ -185,13 +185,19 @@ def cmd_update(args):
             return 1
         if ref:
             console.print(f"[bold]target[/bold]: {ref} ({'rollback' if reverter else canal})")
+            menos = 0 if reverter else canais.commits_a_menos(raiz, ref)
+            if menos:
+                console.print(f"[yellow]{ref} is OLDER than the current checkout: this goes back {menos} "
+                              f"commit(s). `delegation-core update --rollback` returns to it.[/yellow]")
+    # Importado antes: depois de um --rollback o arquivo em disco e o da versao antiga, que pode nao ter o modulo.
+    from . import chaves_novas
     resultado = installer.update(check_only=args.check, restart=not args.no_restart, ref=ref)
     estado = resultado.get("status")
 
     if estado == "cannot_locate_source":
         console.print(f"[red]Cannot update:[/red] {resultado['detail']}")
         return 1
-    if estado in ("refused_dirty_checkout", "refused_no_upstream"):
+    if estado in ("refused_dirty_checkout", "refused_no_upstream", "git_failed"):
         console.print(f"[yellow]Refused:[/yellow] {resultado['detail']}")
         return 1
 
@@ -230,8 +236,9 @@ def cmd_update(args):
                       f"-> run `delegation-core status` to confirm the new version.")
     else:
         console.print(f"\n[red]{estado}[/red]: {resultado.get('detail', '')}")
+    if resultado.get("service_left_stopped"):
+        console.print("[yellow]The daemon was not started.[/yellow] Start it with `delegation-core service start`.")
 
-    from . import chaves_novas
     for passo in resultado.get("steps", []):
         if passo.get("step") == "new_default_on":
             for linha in chaves_novas.linhas_de_aviso(passo):

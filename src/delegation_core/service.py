@@ -68,15 +68,14 @@ def _executable() -> str:
     manager starts with an even thinner environment than a shell does, so a bare
     name here is a service that silently never starts.
     """
-    found = shutil.which(SERVICE_NAME)
-    if found:
-        return found
+    # O do ambiente que esta rodando vem antes do PATH: com outra instalacao no PATH, o `update` desta
+    # registrava o executavel da outra.
     parent = Path(sys.executable).parent
     for name in (SERVICE_NAME, f"{SERVICE_NAME}.exe", f"{SERVICE_NAME}.cmd"):
         candidate = parent / name
         if candidate.exists():
             return str(candidate)
-    return SERVICE_NAME
+    return shutil.which(SERVICE_NAME) or SERVICE_NAME
 
 
 def _windows_interpreter(visible: bool = False) -> tuple[str, bool]:
@@ -217,16 +216,20 @@ def _run(cmd: list[str], timeout: int = 30) -> tuple[int, str]:
         return 124, f"{cmd[0]} timed out after {timeout}s"
 
 
-def install(visible: bool = False) -> dict:
+def install(visible: bool = False, iniciar: bool = True) -> dict:
     """Register the daemon to start at login. `visible` is Windows-only: keep a
-    console window for the daemon (for diagnosing a daemon that did not come up)."""
+    console window for the daemon (for diagnosing a daemon that did not come up).
+
+    `iniciar=False` registers without starting it now (`update` with the daemon
+    stopped, or with `--no-restart`). Windows never starts it here either way.
+    """
     system = platform.system()
 
     if system == "Linux":
         SYSTEMD_UNIT.parent.mkdir(parents=True, exist_ok=True)
         SYSTEMD_UNIT.write_text(systemd_unit_text(), encoding="utf-8")
         _run(["systemctl", "--user", "daemon-reload"])
-        code, out = _run(["systemctl", "--user", "enable", "--now", SERVICE_NAME])
+        code, out = _run(["systemctl", "--user", "enable", *(["--now"] if iniciar else []), SERVICE_NAME])
         return {"platform": system, "unit": str(SYSTEMD_UNIT),
                 "status": "installed" if code == 0 else "written_but_not_started",
                 "detail": out,
@@ -236,7 +239,13 @@ def install(visible: bool = False) -> dict:
     if system == "Darwin":
         LAUNCHD_PLIST.parent.mkdir(parents=True, exist_ok=True)
         LAUNCHD_PLIST.write_text(launchd_plist_text(), encoding="utf-8")
-        code, out = _run(["launchctl", "load", "-w", str(LAUNCHD_PLIST)])
+        if iniciar:
+            code, out = _run(["launchctl", "load", "-w", str(LAUNCHD_PLIST)])
+        else:
+            # `load` liga na hora (RunAtLoad). `enable` so desfaz um `disable`; o plist na pasta basta
+            # para o launchd subir o agente no proximo login.
+            import os
+            code, out = _run(["launchctl", "enable", f"gui/{os.getuid()}/{LAUNCHD_LABEL}"])
         return {"platform": system, "unit": str(LAUNCHD_PLIST),
                 "status": "installed" if code == 0 else "written_but_not_started",
                 "detail": out}
@@ -426,6 +435,15 @@ def _processos_candidatos():
     return list(psutil.process_iter(["cmdline"]))
 
 
+def daemon_rodando() -> bool:
+    """Ha um processo do daemon, mesmo que a porta ainda nao responda? Na duvida, sim."""
+    try:
+        return any(_e_o_daemon(p.info.get("cmdline")) for p in _processos_candidatos())
+    except Exception as e:  # noqa: BLE001
+        logger.warning("could not list processes: %s", e)
+        return True
+
+
 def _e_o_daemon(cmdline: list[str]) -> bool:
     """`python -m delegation_core run` ou o console script `delegation-core run`,
     com qualquer interpretador: o processo errado do incidente era o Python global."""
@@ -434,7 +452,8 @@ def _e_o_daemon(cmdline: list[str]) -> bool:
         return False
     if "-m" in partes and "delegation_core" in partes:
         return True
-    return any(Path(c).stem == SERVICE_NAME for c in partes[:1])
+    # Com shebang, o argv de um console script e [python, .../delegation-core, run].
+    return any(Path(c).stem == SERVICE_NAME for c in partes[:2])
 
 
 def _esperar_fim(procs, timeout: float):
