@@ -292,18 +292,21 @@ def _desfecho(result) -> dict:
     return {"status": "error", "result": result, "error": erro}
 
 
-#: job_id -> quem espera o desfecho de um job que outro pedido abriu.
-_ouvintes: dict[str, list] = {}
+#: job_id -> {tarefa: quem espera o desfecho de um job que outro pedido abriu}.
+_ouvintes: dict[str, dict] = {}
 
 
-def _terminar(job_id: str, update: dict) -> None:
-    """Grava o estado final do job e avisa os pedidos que se juntaram a ele, com o erro ou None."""
+def _terminar(job_id: str, update: dict, fn, trava) -> None:
+    """Grava o estado final, solta a trava da familia e avisa quem se juntou ao job: o erro (ou None) e a tarefa
+    da agenda que o proprio job ja contou."""
     with _lock:
         _jobs[job_id].update(update)
-        ouvintes = _ouvintes.pop(job_id, [])
-    for ouvinte in ouvintes:
+        ouvintes = _ouvintes.pop(job_id, {})
+    if trava is not None:  # antes dos avisos: `rodar_exclusivo` espera por ela segurando o `_lock`
+        trava.release()
+    for ouvinte in ouvintes.values():
         try:
-            ouvinte(update.get("error"))
+            ouvinte(update.get("error"), getattr(fn, "tarefa", None))
         except Exception as e:  # noqa: BLE001 - o trabalho terminou; um ouvinte nao muda isso
             logger.warning("Job %s: aviso do desfecho falhou: %s", job_id, e)
 
@@ -330,8 +333,9 @@ def submit(task_name: str, fn, *args, **kwargs) -> str:
                 j = _jobs[existente]
                 j["pedidos_coalescidos"] = j.get("pedidos_coalescidos", 0) + 1
                 # `fn` nao vai rodar: quem precisa do desfecho o recebe do job que esta em curso.
+                # Um por tarefa: pedida duas vezes durante o mesmo job, ela tem um desfecho so.
                 if callable(getattr(fn, "ao_juntar", None)):
-                    _ouvintes.setdefault(existente, []).append(fn.ao_juntar)
+                    _ouvintes.setdefault(existente, {})[getattr(fn, "tarefa", None)] = fn.ao_juntar
                 logger.info("Job %s (%s) ja esta rodando; pedido de %s absorvido",
                             existente, j["task"], task_name)
                 return existente
@@ -381,9 +385,7 @@ def submit(task_name: str, fn, *args, **kwargs) -> str:
         # how long the work actually takes.
         if update["status"] == "done":
             _record_duration(task_name, (datetime.now() - started_at).total_seconds())
-        _terminar(job_id, update)
-        if trava is not None:
-            trava.release()
+        _terminar(job_id, update, fn, trava)
 
     threading.Thread(target=_worker, daemon=True, name=f"job-{job_id}").start()
     logger.info("Submitted background job %s: %s", job_id, task_name)
@@ -463,8 +465,7 @@ def rodar_exclusivo(task_name: str, fn, *args, **kwargs):
         raise
     finally:
         update["finished"] = datetime.now().isoformat()
-        _terminar(job_id, update)
-        trava.release()
+        _terminar(job_id, update, fn, trava)
 
 
 def get(job_id: str) -> dict | None:

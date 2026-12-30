@@ -1084,6 +1084,10 @@ async function renderNoteLinks(path) {
   try {
     data = await apiGet(`/api/vault/backlinks?path=${encodeURIComponent(path)}`);
   } catch (e) {
+    if (currentNotePath === path) {
+      el.textContent = `Could not load the links: ${e.message || e}`;
+      el.hidden = false;
+    }
     return;
   }
   if (data.error) return;

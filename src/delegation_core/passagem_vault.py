@@ -190,7 +190,8 @@ def criar_manual(cfg, resumo: str, *, projeto: str = "", cwd: str = "", agente: 
     projeto = projeto or projeto_de(cwd)
     from .segredos import proteger
     resumo = proteger(cfg, resumo)[0]
-    perguntas, proximos = ([proteger(cfg, str(x))[0] for x in lista] for lista in (perguntas, proximos))
+    perguntas, proximos, arquivos = (
+        [proteger(cfg, str(x))[0] for x in lista or ()] for lista in (perguntas, proximos, arquivos))
     pid = b.criar(projeto=projeto, de_agente=agente, resumo=resumo, cwd=cwd or None, perguntas=perguntas, proximos=proximos,
                   arquivos=arquivos)
     return {"status": "ok", "id": pid, "project": projeto, "manual": True}

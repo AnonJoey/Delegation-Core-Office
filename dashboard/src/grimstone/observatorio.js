@@ -371,7 +371,7 @@ async function abrirNota(caminho, { centrar = true } = {}) {
   try {
     const [nota, elos] = await Promise.all([
       api(`/api/vault/note?path=${encodeURIComponent(caminho)}`),
-      api(`/api/vault/backlinks?path=${encodeURIComponent(caminho)}`).catch(() => ({ inbound: [], outbound: [] })),
+      api(`/api/vault/backlinks?path=${encodeURIComponent(caminho)}`).catch((e) => ({ erro: String(e.message || e) })),
     ]);
     if (notaAberta !== caminho) return;
     const { meta, corpo } = separarCabecalho(nota.content || "");
@@ -390,6 +390,7 @@ async function abrirNota(caminho, { centrar = true } = {}) {
     };
     lista($("ligacoes-entrada"), elos.inbound || [], (n) =>
       el("button", { type: "button", class: "item-nota", onclick: () => abrirNota(n.path) }, el("span", { class: "nome", text: n.title })));
+    if (elos.erro) $("ligacoes-entrada").replaceChildren(el("li", { class: "vazio", text: elos.erro }));
     lista($("ligacoes-saida"), elos.outbound || [], (o) => o.broken || !o.path
       ? el("span", { class: "vazio", text: `${o.target} (${t("quebrada")})` })
       : el("button", { type: "button", class: "item-nota", onclick: () => abrirNota(o.path) }, el("span", { class: "nome", text: o.target })));

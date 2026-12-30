@@ -308,7 +308,7 @@ def _destino(sessions_dir: Path, session_id: str) -> Path:
             cabeca = f.read(4000)
     except OSError:
         return curto
-    dono = re.search(r"^session_id:[ \t]*(.*?)[ \t]*$", cabeca, re.M)
+    dono = re.search(r"^session_id:[ \t]*[\"']?(.*?)[\"']?[ \t]*$", cabeca, re.M)
     if not dono or dono.group(1) in ("", session_id):
         return curto
     return sessions_dir / f"transcript-{re.sub(r'[^A-Za-z0-9_-]', '_', session_id)}.md"

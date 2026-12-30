@@ -418,7 +418,9 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
         todas |= {f.relative_to(cfg.vault).as_posix(): f for f in (cfg.vault / folder).rglob("*.md")}
     todas.pop(src_rel, None)
     curto = next(iter(link_names_for_stem(old_stem) - {nome_de_link(old_stem)}), "")
-    if curto and any(curto in link_names_for_stem(f.name[:-3]) for f in todas.values()):
+    # No vault inteiro, e nao so em `todas`: o link pode ser de uma nota de fora das pastas do config.
+    if curto and any(curto in link_names_for_stem(f.name[:-3]) and f.relative_to(cfg.vault).as_posix() != src_rel
+                     for f in cfg.vault.rglob("*.md")):
         curto = ""  # outra nota tambem atende por esse nome
     for rel, f in todas.items():
         if f == src:

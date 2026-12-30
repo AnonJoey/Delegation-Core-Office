@@ -83,6 +83,7 @@ This changelog is derived directly from the canonical versioning recorded across
 - **`compress_output` returns the whole text when the original cannot be saved**, and `recall_output` answers `unavailable`; both raised an error. A negative `from_line` starts at the first line, and an output with half an emoji no longer raises.
 - **A dream run in which the model gave no usable answer says so.** It looked the same as a run that found no contradiction.
 - **A scheduled reindex that joins one already running gets its outcome.** The task stayed as `em_segundo_plano`, so a failure was never counted.
+- **A transcript whose `session_id` is written between quotes is updated in place**; the export created a second note for the same session.
 - **The API proxy keeps text with U+2028 whole after a recovery.**
 - **`doctor`** checks graphs built from a subfolder or a worktree, and one check that fails no longer ends the command. `usage_report` counts errors with a long message.
 - **Documentation.** `compress`, `ask_vault` and search summaries are described for each engine mode, the network table includes PyPI and the dashboard download, the token paragraph says which token goes where, and `ocr-setup` is spelled as the command is.

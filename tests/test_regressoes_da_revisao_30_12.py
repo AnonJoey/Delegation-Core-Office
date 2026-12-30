@@ -4,18 +4,23 @@ import os
 import random
 import subprocess
 import sys
+import threading
+import time
 import types
+from datetime import datetime
 
 import pytest
 
-from delegation_core import doctor, notewriter, organizer
+from delegation_core import doctor, jobs, notewriter, organizer, sonho_vault, vigia
 from delegation_core import passagem_vault as pv
 from delegation_core.config import Config
 from delegation_core.dashboard_api import _build_vault_graph
 from delegation_core.extractor import extract, is_no_text_stub
+from delegation_core.hooks.session_export import _destino
 from delegation_core.index_lock import abrir_cliente
 from delegation_core.nome_de_nota import achar_por_nome
 from delegation_core.resposta.responder import _norm_pos, janela
+from tests._espera import PRAZO_S
 from tests.test_ingestao_30_12 import _manter, v  # noqa: F401
 from tests.test_rename_note import FakeVault
 from tests.test_varredura_indice_saidas_30_12 import _pdf
@@ -197,3 +202,75 @@ def test_nota_que_so_cita_a_si_mesma_pelo_alias_e_orfa(v):  # noqa: F811
     nota.write_text(texto + " e [[outra]]\n")
     (v.cfg.vault / "Reference/outra.md").write_text("veja [[Pl]]\n")
     assert v.get_health_summary(force=True)["orphans"] == 0
+
+
+def test_nota_sem_data_citada_pela_homonima_datada_nao_e_orfa(v):  # noqa: F811
+    (v.cfg.vault / "Reference/plano.md").write_text("texto\n")
+    (v.cfg.vault / "Reference/2026-01-01-plano.md").write_text("veja [[plano]]\n")
+    (v.cfg.vault / "Reference/b.md").write_text("veja [[2026-01-01-plano]] e [[b]]\n")
+    assert v.get_health_summary(force=True)["orphans"] == 1  # so a `b`
+
+
+def test_link_curto_de_nota_fora_do_config_fica_como_esta(tmp_path):
+    vault = _vault(tmp_path)
+    (tmp_path / "Antigas").mkdir()
+    (tmp_path / "Antigas/Diag.md").write_text("outra\n")
+    (tmp_path / "Reference/2026-08-22-Diag.md").write_text("corpo\n")
+    (tmp_path / "Reference/b.md").write_text("[[Diag]] e [[2026-08-22-Diag]]\n")
+    notewriter.rename_note(vault, "Reference/2026-08-22-Diag.md", "Laudo")
+    assert (tmp_path / "Reference/b.md").read_text() == "[[Diag]] e [[2026-08-22-Laudo]]\n"
+
+
+def test_credencial_na_lista_de_arquivos_da_passagem_e_coberta(tmp_path, passagem):
+    token = "ghp_" + "c1D2" * 9
+    pv.criar_manual(passagem, "resumo", projeto="loja", arquivos=[f"https://x:{token}@github.com/a/b"])
+    assert token not in pv.pegar(passagem, projeto="loja")["handoff"]
+
+
+@pytest.mark.parametrize("aspas", ["", '"', "'"])
+def test_transcricao_com_o_id_entre_aspas_e_da_mesma_sessao(tmp_path, aspas):
+    sessao = "0199f0aa-1111-7000-8000-000000000001"
+    nota = tmp_path / "transcript-0199f0aa.md"
+    nota.write_text(f"---\ntitle: x\nsession_id: {aspas}{sessao}{aspas}\n---\n")
+    assert _destino(tmp_path, sessao) == nota
+    assert _destino(tmp_path, sessao[:-1] + "2") != nota
+
+
+# ── agenda ───────────────────────────────────────────────────────────────────
+
+def _vigia(v, tmp_path, reindex=None):  # noqa: F811
+    cfg = types.SimpleNamespace(vault=v.cfg.vault, vault_folders=["Reference"], agenda_tarefas=None, alertas_desktop=False)
+    return vigia.Vigia(cfg, types.SimpleNamespace(cfg=cfg, reindex_vault=reindex), config_dir=tmp_path / "conf",
+                       submeter=jobs.submit)
+
+
+@pytest.mark.parametrize("de_fora", [False, True], ids=["job da propria tarefa", "job de outro pedido"])
+def test_uma_falha_de_reindex_pedido_duas_vezes_conta_uma(v, tmp_path, de_fora):  # noqa: F811
+    solta, comecou = threading.Event(), threading.Event()
+
+    def reindex(force=False):
+        comecou.set()
+        solta.wait(PRAZO_S)
+        raise RuntimeError("disco cheio")
+
+    vg = _vigia(v, tmp_path, reindex)
+    try:
+        if de_fora:
+            jobs.submit("vault_reindex:incremental", reindex, force=False)
+            assert comecou.wait(PRAZO_S)
+        ids = [vg.rodar("reindex-noturno", agora=datetime(2026, 12, 30, 4, m))["ultimo_resultado"]["job_id"] for m in (1, 2)]
+        assert ids[0] == ids[1]
+    finally:
+        solta.set()
+    fim = time.monotonic() + PRAZO_S
+    while (jobs._ouvintes or vg.agenda.estado("reindex-noturno")["ultimo_status"] != "erro") and time.monotonic() < fim:
+        time.sleep(0.01)
+    time.sleep(0.2)
+    e = vg.agenda.estado("reindex-noturno")
+    assert (e["ultimo_status"], e["falhas_seguidas"]) == ("erro", 1)
+
+
+def test_noite_de_sonho_com_o_modelo_mudo_conta_falha_na_agenda(v, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(sonho_vault, "sonhar_e_registrar", lambda *a, **k: {"pares": 3, "error": "no usable answer"})
+    e = _vigia(v, tmp_path).rodar("sonho-noturno", agora=datetime(2026, 12, 30, 4, 10))
+    assert (e["ultimo_status"], e["falhas_seguidas"]) == ("erro", 1) and "no usable answer" in e["ultimo_erro"]

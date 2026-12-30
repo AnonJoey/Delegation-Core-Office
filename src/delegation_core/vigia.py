@@ -524,6 +524,8 @@ class Vigia:
         def sonho(args):
             from . import sonho_vault
             r = sonho_vault.sonhar_e_registrar(self.vault, dias=float(args.get("dias", 1)))
+            if r.get("error"):  # modelo mudo: devolvido como resultado, a agenda gravava ok
+                raise RuntimeError(r["error"])
             return {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()}
 
         def boletim(args):
@@ -611,7 +613,10 @@ class Vigia:
             self.agenda.concluir(nome, rodada, str(r["error"]) if isinstance(r, dict) and r.get("error") else None)
             return r
         # A fila junta este pedido a um reindex igual que ja roda, e entao `com_desfecho` nunca e chamado.
-        com_desfecho.ao_juntar = lambda erro: self.agenda.concluir(nome, rodada, str(erro) if erro else None)
+        # Se o job em curso e desta mesma tarefa, a falha dele ja foi contada.
+        com_desfecho.tarefa = nome
+        com_desfecho.ao_juntar = lambda erro, contada: self.agenda.concluir(
+            nome, rodada, str(erro) if erro else None, contar=contada != nome)
         return com_desfecho
 
     def ciclo(self, agora: datetime | None = None) -> list[str]:

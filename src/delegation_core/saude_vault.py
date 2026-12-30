@@ -192,7 +192,7 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
     orphan_notes: list[dict] = []
     repair_notes: list[dict] = []
     truncated_notes: list[dict] = []
-    linked_to: set[str] = set()       # stems that are the target of a resolvable link
+    linked_to: dict[str, set[str]] = {}  # nome alcancado por um link -> notas que o citam
 
     # ── Pass 2: grade quality + resolve only note-like, non-code wikilinks ──
     for n in notes:
@@ -274,9 +274,7 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
             for link in _countable_wikilinks(content):
                 key = nome_de_link(link)
                 if key in resolvable:
-                    if key not in link_names_for_stem(n["stem"]) \
-                            and key not in {nome_de_link(x) for x in frontmatter_aliases(content)}:  # nao de si para si
-                        linked_to.add(key)
+                    linked_to.setdefault(key, set()).add(n["rel"])
                 elif key in folder_markers:
                     # This vault ends notes with `[[reference]] #digest #pdf`
                     # — a categorisation marker naming a folder, not a link
@@ -304,8 +302,10 @@ def get_health_summary(vault, force: bool = False, carregar_registro=None) -> di
         if n["folder"].lower() in skip_orphan:
             continue
         # Pelos nomes que alcancam a nota (com e sem a data, e os aliases), como o `note_links`.
-        if not linked_to & (link_names_for_stem(n["stem"])
-                            | {nome_de_link(x) for x in frontmatter_aliases(n.get("content") or "")}):
+        # A que so cita a si mesma continua orfa.
+        nomes = (link_names_for_stem(n["stem"])
+                 | {nome_de_link(x) for x in frontmatter_aliases(n.get("content") or "")})
+        if not any(linked_to.get(nome, set()) - {n["rel"]} for nome in nomes):
             orphans += 1
             orphan_notes.append({"stem": n["stem"], "folder": n["folder"]})
 

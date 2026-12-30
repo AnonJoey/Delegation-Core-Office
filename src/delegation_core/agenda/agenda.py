@@ -233,11 +233,12 @@ class Agenda:
 
     # ── executar ───────────────────────────────────────────────────────────
 
-    def concluir(self, nome: str, rodada: str, erro: str | None) -> None:
+    def concluir(self, nome: str, rodada: str, erro: str | None, contar: bool = True) -> None:
         """O desfecho de um trabalho que a tarefa entregou a outra thread (`EmSegundoPlano`).
 
         `rodada` e a ancora de quando ela foi disparada. Sem isto a agenda dizia ok e zerava
         `falhas_seguidas` na entrega, e um reindex que falhava toda noite nao virava alerta (30/12/2026).
+        `contar=False`: a mesma falha ja foi somada por outro pedido desta tarefa.
         """
         with self._trava:
             e = self._estado.setdefault(nome, {})
@@ -249,7 +250,7 @@ class Agenda:
                 e.pop("ultimo_detalhe", None)
             else:
                 e["ultimo_status"] = "erro"
-                e["falhas_seguidas"] = int(e.get("falhas_seguidas", 0)) + 1
+                e["falhas_seguidas"] = int(e.get("falhas_seguidas", 0)) + int(contar)
                 e["ultimo_erro"] = erro
                 e.pop("ultimo_detalhe", None)
             self._gravar()
