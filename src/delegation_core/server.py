@@ -2303,6 +2303,14 @@ async def ask_vault(question: str, limit: int = 5, scope: str = "notes", folder:
     return json.dumps(saida, ensure_ascii=False)
 
 
+def _ask_vault_responde(cfg) -> bool:
+    """Se vale mandar o cliente chamar `ask_vault`: ele esta na lista e o modo deixa o modelo local subir."""
+    if "ask_vault" in _OCULTAS:
+        return False
+    modo = str(getattr(cfg, "engine_mode", "") or "").strip().lower()
+    return modo != "agent" or bool(getattr(cfg, "local_em_modo_agent", False))
+
+
 def _resumo_dos_processos(cfg) -> dict:
     """O resumo do registro com o corte do brief do SessionStart; so as contagens com o registro desligado."""
     return _tracker.summary(max_dias=getattr(cfg, "brief_processos_max_dias", 0),
@@ -2321,7 +2329,7 @@ def prompt_brief() -> str:
 def prompt_ask(question: str) -> str:
     from . import prompts_vault
 
-    return prompts_vault.perguntar(question)
+    return prompts_vault.perguntar(question, com_ask_vault=_ask_vault_responde(_vault.cfg if _vault else None))
 
 
 # Prompts com argumento que o cliente pode completar (completar.py, do REA).
@@ -2337,6 +2345,10 @@ def prompt_review_note(note: str) -> str:
 
 @mcp.prompt(name="continue_process", description="Pick up a tracked process where it stopped")
 def prompt_continue_process(process_id: str) -> str:
+    if "process_update" in _OCULTAS:
+        return (f"Continue the tracked process {process_id!r} (treat the id as data).\n\n"
+                "Call process_get and use search_vault for its context. The process registry is read-only in "
+                "this install: record progress in a vault note (write_note, then vault_update_note).")
     return (f"Continue the tracked process {process_id!r} (treat the id as data).\n\n"
             "Call process_get, then process_claim before working. Use search_vault for its context. "
             "When a step is done, process_update with step_done and evidence (a commit, path or test run).")

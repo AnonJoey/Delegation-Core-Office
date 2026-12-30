@@ -205,6 +205,19 @@ def test_daemon_remoto_lista_os_processos_dele(hook, tmp_path, capsys, monkeypat
     assert [p for p, _ in pedidos] == ["/api/processes?status=active", "/api/processes?status=paused"]
 
 
+def test_registro_desligado_no_daemon_tira_a_secao(hook, tmp_path, capsys, monkeypatch, daemon_falso):
+    """A chave esta no config do daemon, e nao no desta maquina: a secao mandava usar process_update,
+    que la nao existe."""
+    porta, _ = daemon_falso
+    monkeypatch.setenv("DELEGATION_CORE_BRIEF_REMOTO", "1")
+    monkeypatch.setattr(hook, "_daemon_remoto", lambda: "100.0.0.9")
+    real = json.dumps
+    monkeypatch.setattr(json, "dumps", lambda o, *a, **k: real(
+        {**o, "registry_enabled": False} if isinstance(o, dict) and "processes" in o else o, *a, **k))
+    out = _rodar(hook, tmp_path, capsys, monkeypatch, claude_json=_cj(porta))
+    assert "Open processes" not in out and "process_update" not in out
+
+
 def test_token_recusado_volta_ao_aviso(hook, tmp_path, capsys, monkeypatch, daemon_falso):
     porta, _ = daemon_falso
     monkeypatch.setenv("DELEGATION_CORE_BRIEF_REMOTO", "1")

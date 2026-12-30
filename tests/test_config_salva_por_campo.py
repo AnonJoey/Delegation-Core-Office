@@ -52,3 +52,24 @@ def test_o_painel_grava_so_os_campos_do_pedido(monkeypatch):
     no_disco = json.loads(config_mod.CONFIG_FILE.read_text())
     assert (no_disco["client_tokens"], no_disco["engine_mode"]) == ({}, "agent")
     assert Falso.enviado.get("ok") is True
+
+
+def test_trocar_o_modo_no_painel_troca_as_instrucoes(monkeypatch):
+    """O texto do `initialize` depende do modo e so era montado na subida do daemon."""
+    import delegation_core.dashboard_api as api
+    from delegation_core import server
+
+    Config(engine_mode="hybrid").save()
+    monkeypatch.setattr(api, "_cfg", Config.load())
+    antes = server.mcp.instructions
+
+    class Falso:
+        _read_json_body = lambda self: {"engine_mode": "agent"}  # noqa: E731
+        _send_json = lambda self, *a, **k: None  # noqa: E731
+    try:
+        server.mcp.instructions = server.instrucoes_para("hybrid")
+        assert "ask_vault" in server.mcp.instructions
+        api._Handler._handle_config_update(Falso())
+        assert "ask_vault" not in server.mcp.instructions
+    finally:
+        server.mcp.instructions = antes

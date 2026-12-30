@@ -56,7 +56,12 @@ def brief(config_dir: Path, vault: Path, processos: dict | None) -> str:
     return "\n".join(linhas)
 
 
-def perguntar(pergunta: str) -> str:
+def perguntar(pergunta: str, com_ask_vault: bool = True) -> str:
+    if not com_ask_vault:
+        return (f"Answer this from the user's vault: {pergunta}\n\n"
+                "Call search_vault with the question and read the sources it returns. Present only what they "
+                "say, each claim with its source note and a short quote. If they do not answer it, say the "
+                "vault does not have it.")
     return (f"Answer this from the user's vault: {pergunta}\n\n"
             "Call ask_vault with the question first. Present only the claims it returns, each with its source "
             "note and quote. If found is false, say the vault does not have it and offer search_vault. "

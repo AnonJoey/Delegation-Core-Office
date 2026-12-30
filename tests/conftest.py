@@ -108,6 +108,19 @@ def _brief_sem_daemon_remoto():
 
 
 @pytest.fixture(autouse=True)
+def _instrucoes_do_servidor_voltam():
+    """Trocar o `engine_mode` pelo painel troca `server.mcp.instructions` (30/12/2026), que e do processo
+    inteiro: sem devolver, o teste seguinte via o texto do modo do anterior."""
+    import sys
+    srv = sys.modules.get("delegation_core.server")
+    antes = srv.mcp.instructions if srv is not None else None
+    yield
+    srv = sys.modules.get("delegation_core.server")
+    if srv is not None and hasattr(srv, "INSTRUCOES_DO_SERVIDOR"):
+        srv.mcp.instructions = antes if antes is not None else srv.INSTRUCOES_DO_SERVIDOR
+
+
+@pytest.fixture(autouse=True)
 def _sem_daemon_real(monkeypatch):
     """Nenhum teste fala com o daemon de verdade desta maquina (6.1.2).
 

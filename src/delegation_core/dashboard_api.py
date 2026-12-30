@@ -943,7 +943,8 @@ class _Handler(BaseHTTPRequestHandler):
         status = (query.get("status") or ["active"])[0]
         proc_query = (query.get("query") or [""])[0]
         processes = _tracker.list_processes(status=status, query=proc_query)
-        self._send_json({"count": len(processes), "processes": processes})
+        self._send_json({"count": len(processes), "processes": processes,
+                         "registry_enabled": bool(getattr(_cfg, "processos_enabled", True))})
 
     def _handle_processes_get(self, query) -> None:
         process_id = (query.get("id") or [""])[0]
@@ -1114,6 +1115,12 @@ class _Handler(BaseHTTPRequestHandler):
                 setattr(_cfg, k, antes[k])
             self._send_json({"error": str(e)}, 409)
             return
+        if "engine_mode" in mudou:
+            # O texto do `initialize` depende do modo, e so era montado na subida.
+            from . import ligacao_painel
+            srv = ligacao_painel.servidor()
+            if srv is not None:
+                srv.mcp.instructions = srv.instrucoes_para(_cfg.engine_mode, getattr(_cfg, "tool_policies", None))
         # A mesma config publica do GET: ate 17/11/2026 esta resposta era `asdict(_cfg)`, com o
         # token mestre e os tokens de todos os clientes dentro.
         self._send_json({"ok": True, "config": _config_publico(_cfg)})
