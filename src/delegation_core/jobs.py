@@ -245,12 +245,16 @@ def em_andamento(task_name: str, chave_args: str | None = None) -> str | None:
     o mesmo job_id, a resposta do segundo dizendo `source: headroom`, e so o
     rtk foi indexado.
     """
-    familia = _familia(task_name)
     with _lock:
-        for jid, j in _jobs.items():
-            if j["status"] in ("running", "queued") and _familia(j["task"]) == familia:
-                if chave_args is None or j.get("args_key") == chave_args:
-                    return jid
+        return _em_andamento_sem_trava(task_name, chave_args)
+
+
+def _em_andamento_sem_trava(task_name: str, chave_args: str | None = None) -> str | None:
+    familia = _familia(task_name)
+    for jid, j in _jobs.items():
+        if j["status"] in ("running", "queued") and _familia(j["task"]) == familia:
+            if chave_args is None or j.get("args_key") == chave_args:
+                return jid
     return None
 
 
@@ -299,21 +303,20 @@ def submit(task_name: str, fn, *args, **kwargs) -> str:
     """
     exclusiva = _familia(task_name) in TAREFAS_EXCLUSIVAS
     chave = _chave_args(args, kwargs)
-    if exclusiva:
-        # Mesmo pedido, mesmos argumentos: o hook disparado duas vezes. Junta.
-        existente = em_andamento(task_name, chave)
-        if existente:
-            with _lock:
+    job_id = uuid.uuid4().hex[:8]
+    # Procurar e registrar na mesma trava: entre uma e outra, dois pedidos iguais e simultaneos nao se
+    # viam e a tarefa rodava duas vezes seguidas (2 em 4.000 rodadas, medido em 29/12/2026).
+    with _lock:
+        if exclusiva:
+            # Mesmo pedido, mesmos argumentos: o hook disparado duas vezes. Junta.
+            existente = _em_andamento_sem_trava(task_name, chave)
+            if existente:
                 j = _jobs[existente]
                 j["pedidos_coalescidos"] = j.get("pedidos_coalescidos", 0) + 1
-            logger.info("Job %s (%s) ja esta rodando; pedido de %s absorvido",
-                        existente, _jobs[existente]["task"], task_name)
-            return existente
-
-    job_id = uuid.uuid4().hex[:8]
-    # Fora do `with _lock`: em_andamento pega a mesma trava (nao reentrante).
-    na_fila = exclusiva and em_andamento(task_name) is not None
-    with _lock:
+                logger.info("Job %s (%s) ja esta rodando; pedido de %s absorvido",
+                            existente, j["task"], task_name)
+                return existente
+        na_fila = exclusiva and _em_andamento_sem_trava(task_name) is not None
         _jobs[job_id] = {
             "job_id": job_id,
             "task": task_name,
