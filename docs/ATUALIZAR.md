@@ -17,9 +17,12 @@ delegation-core doctor            # confere a instalação
 Depois, reconecte o MCP (`/mcp` no Claude Code, ou reinicie o Claude Desktop) e
 rode uma busca de uma nota que você conhece.
 
-O `update` recusa rodar quando há alteração local em arquivo rastreado na pasta
-de origem, para não perder trabalho. Nesse caso ele diz qual arquivo é, e a
-decisão é sua.
+O `update` recusa rodar quando há alteração local na pasta de origem, em arquivo
+rastreado ou não, para não perder trabalho. Nesse caso ele lista os arquivos (até
+cinco), e a decisão é sua. Quando é o próprio git que falha, ele mostra a mensagem do git.
+
+O daemon que estava parado continua parado depois do `update` (e com `--no-restart`):
+ligue com `delegation-core service start`.
 
 Também recusa, antes de parar o serviço, quando a pasta de origem não está num
 ramo que acompanha um remoto (HEAD destacado depois de um `git checkout <commit>`,

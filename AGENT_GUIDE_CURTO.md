@@ -31,7 +31,7 @@ by default. Read the part you need when a tool surprises you.
 | Situation | Tool |
 |-----------|------|
 | Question that may have prior context | `search_vault` first |
-| Long document, email or paste | `compress` (6000 chars per call), then reason |
+| Long document, email or paste | `local` mode: `compress` (6000 chars per call), then reason. `agent` and `hybrid`: `compress` hands the text back (`hybrid`: unless `use_local=true`), so read it in parts and keep what you need |
 | Decision made or confirmed | `write_note` to `Decisions` |
 | Fix or workaround found | `write_note` to `Fixes` |
 | Research finished | `write_note` to `Reference` |
@@ -40,6 +40,9 @@ by default. Read the part you need when a tool surprises you.
 | Multi-step or multi-session task | `process_create`, then `process_update` (a short receipt; `process_update_full` returns the whole process) |
 | Large job (reindex, ingest, maintenance) | the `_bg` tool, then `task_status` |
 | Connect another person to this server | `docs/per-user-connection.md` in the repository: one named token per person (`delegation-core token create <name>`), read-only by default; never hand out the master token |
+
+When `process_create` is not in the tool list (`processos_enabled: false`; `capabilities` lists it
+under `hidden_tools`), the process registry is read-only: keep multi-session state in a note.
 
 Folder names come from `heartbeat()` under `vault.folder_counts`. Start a note
 at its first heading: `write_note` adds the frontmatter, the date in the file
@@ -52,7 +55,8 @@ Do not repeat today's date in the title.
   write the answer. A summary marked as written by the local model is a lead,
   not a fact: check dates and numbers against the source before repeating them.
 - Do not answer from memory when the vault may know better.
-- Do not summarize a long input yourself. Compress it first.
+- Do not read a long input whole into your reasoning: compress it first in `local` mode, read it in
+  parts in `agent` and `hybrid`.
 - Do not read many notes one by one to build a summary. Search once.
 - An error from a tool goes to the user. Do not hide it or retry in a loop.
 - Never delete a note, an index folder or an index backup to make an error
