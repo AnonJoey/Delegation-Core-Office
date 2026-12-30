@@ -117,9 +117,13 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 def read_client_config() -> dict:
-    if not CLIENT_CONFIG.exists():
-        return {}
-    return json.loads(CLIENT_CONFIG.read_text(encoding="utf-8-sig"))  # com ou sem BOM (RFC 8259, 8.1)
+    """The client's file, or {} when there is none. Raises `ArquivoIlegivel` for one that cannot be read or does not
+    have the expected shape: it is written back whole, and it holds the client's whole state."""
+    cfg = ler_json_para_gravar(CLIENT_CONFIG)
+    if not isinstance(cfg.get("mcpServers") or {}, dict):
+        raise ArquivoIlegivel(f"mcpServers in {CLIENT_CONFIG} is not an object; nothing was written. Fix the file, "
+                              "then try again.")
+    return cfg
 
 
 def write_client_config(cfg: dict) -> None:
@@ -156,6 +160,7 @@ def sync_registry_from_client() -> dict:
     return reg
 
 
+@_recusa_registro_ilegivel
 def list_windows() -> dict:
     """Registered servers, which are currently mounted, and the active workspace."""
     aviso = {}

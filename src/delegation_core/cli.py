@@ -455,7 +455,7 @@ def cmd_post_install(args):
     console.print(f"  service: {r['service'].get('status')}")
     for cliente, estado in r["clients"].items():
         console.print(f"  {cliente}: {estado.get('status')}")
-        if estado.get("status") == "not_configured":
+        if estado.get("detail"):
             console.print(f"    [dim]{estado.get('detail', '')}[/dim]")
     console.print("\n[green]Upgrade complete.[/green] Restart your MCP client to load the new code.")
     return 0
@@ -505,7 +505,7 @@ def cmd_uninstall(args):
         marca = "[green]OK[/green]  " if passo["ok"] else "[red]FALHOU[/red]"
         console.print(f"  {marca} {passo['step']}")
 
-    if estado in ("refused_vault_inside_config_dir", "refused_daemon_still_up"):
+    if estado.startswith("refused_"):
         console.print(f"\n[red]{estado}[/red]: {resultado['detail']}")
         return 1
     if estado == "nothing_to_uninstall":
@@ -515,6 +515,9 @@ def cmd_uninstall(args):
     console.print(f"\n[green]Uninstalled.[/green] {len(resultado.get('removed', []))} item(s) removed.")
     for chave, valor in resultado["kept"].items():
         console.print(f"  kept {chave}: {valor}")
+    if resultado.get("left"):
+        console.print(f"  still in {resultado['config_dir']}: {', '.join(resultado['left'])}")
+    console.print("  The MCP clients keep their delegation-core entry: remove it in each client's config.")
     for falha in resultado.get("failures", []):
         console.print(f"  [red]failed[/red] {falha['path']}: {falha['error']}")
     return 0 if estado == "ok" else 1

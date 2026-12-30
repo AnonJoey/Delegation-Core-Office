@@ -54,6 +54,7 @@ import tomllib
 from pathlib import Path
 
 from .config import Config
+from .arquivos_json import ArquivoIlegivel
 from .windows import SELF, _atomic_write, read_client_config, write_client_config
 
 logger = logging.getLogger("clients")
@@ -203,11 +204,9 @@ def _na_config_do_claude_code(nome: str, entrada: dict) -> dict:
     r = {"client": "claude-code", "path": str(Path.home() / ".claude.json")}
     try:
         client_cfg = read_client_config()
-    except ValueError as e:
-        return {**r, "status": "error", "detail": f".claude.json cannot be read ({e}), not touching it"}
-    servers = client_cfg.get("mcpServers") or {} if isinstance(client_cfg, dict) else None
-    if not isinstance(servers, dict):
-        return {**r, "status": "error", "detail": ".claude.json does not have the expected shape, not touching it"}
+    except ArquivoIlegivel as e:
+        return {**r, "status": "error", "detail": str(e)}
+    servers = client_cfg.get("mcpServers") or {}
     previous = servers.get(nome)
     if previous == entrada:
         return {**r, "status": "already-configured"}

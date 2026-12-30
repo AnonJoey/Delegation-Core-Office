@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import tomllib
 from types import SimpleNamespace as N
 
@@ -69,7 +70,7 @@ def test_arquivo_que_nao_se_entende_fica_como_esta(tmp_path, bruto):
         onde.parent.mkdir(exist_ok=True)
         onde.write_bytes(bruto)
         r = instalar(CFG)
-        assert r["status"] == "error" and "not touching it" in r["detail"], r
+        assert r["status"] == "error" and re.search("not touching it|nothing was written", r["detail"]), r
         assert onde.read_bytes() == bruto
 
 
@@ -121,3 +122,13 @@ def test_claude_code_igual_nao_regrava(tmp_path):
     antes = windows.CLIENT_CONFIG.stat().st_mtime_ns
     assert clients.install_claude_code(CFG)["status"] == "already-configured"
     assert windows.CLIENT_CONFIG.stat().st_mtime_ns == antes
+
+
+@pytest.mark.parametrize("bruto", [b"{", b"[1]", b'{"mcpServers": [1]}', b'{"a": "\xe7"}'])
+def test_janelas_com_o_arquivo_do_cliente_ilegivel(tmp_path, monkeypatch, bruto):
+    monkeypatch.setattr(windows, "REGISTRY", tmp_path / "ws.json")
+    windows.CLIENT_CONFIG.write_bytes(bruto)
+    for f in (windows.list_windows, lambda: windows.open_window("rea"), lambda: windows.close_window("x"),
+              lambda: windows.save_workspace("w"), lambda: windows.apply_workspace("w")):
+        assert "nothing was written" in json.dumps(f())
+    assert windows.CLIENT_CONFIG.read_bytes() == bruto and not windows.REGISTRY.exists()

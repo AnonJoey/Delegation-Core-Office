@@ -131,6 +131,7 @@ def is_editable() -> bool:
 
 # Mora em git_local.py: canais.py precisa dele, e importar o installer por isso
 # fechava o ciclo installer -> canais -> installer.
+from .arquivos_json import substituir  # noqa: E402
 from .git_local import _git  # noqa: E402,F401
 
 
@@ -899,7 +900,15 @@ def uninstall(dry_run: bool = False) -> dict:
         for alvo in sorted(CONFIG_DIR.glob(padrao)):
             _remover(alvo)
 
+    atalho = Path.home() / ".local" / "share" / "applications" / "delegation-core-dashboard.desktop"
+    try:
+        if str(CONFIG_DIR / "app") in atalho.read_text(encoding="utf-8", errors="replace"):
+            atalho.unlink()  # abria o AppImage que acabou de sair
+    except OSError:
+        pass
+
     _passo("remove_state", not falhas, removed=len(removidos), failures=falhas)
+    relatorio["left"] = sorted(p.name for p in CONFIG_DIR.iterdir() if p.name not in KEEP_ALWAYS)
 
     relatorio.update(
         status="ok" if not falhas else "partial",
@@ -963,6 +972,18 @@ def repo_slug(root: Path) -> str:
     return DEFAULT_REPO_SLUG
 
 
+def _copiar_pasta(origem: Path, destino: Path) -> None:
+    """A pasta inteira ou nada: a copia que parava no meio ficava, e a instalacao seguinte a tomava pela do usuario."""
+    parcial = destino.with_name(f".{destino.name}.partial")
+    shutil.rmtree(parcial, ignore_errors=True)
+    try:
+        shutil.copytree(origem, parcial)
+        parcial.rename(destino)
+    except OSError:
+        shutil.rmtree(parcial, ignore_errors=True)
+        raise
+
+
 def install_skills(root: Path) -> dict:
     """Copy bundled Claude skills into ~/.claude/skills, never clobbering.
 
@@ -983,7 +1004,7 @@ def install_skills(root: Path) -> dict:
             resultado["kept_yours"].append(pasta.name)
             continue
         try:
-            shutil.copytree(pasta, destino)
+            _copiar_pasta(pasta, destino)
             resultado["installed"].append(pasta.name)
         except OSError as e:
             resultado.setdefault("errors", []).append({"skill": pasta.name, "error": str(e)})
@@ -1012,7 +1033,7 @@ def install_codex_skills(root: Path, nomes: tuple[str, ...] | None = None) -> di
             resultado["kept_yours"].append(pasta.name)
             continue
         try:
-            shutil.copytree(pasta, destino)
+            _copiar_pasta(pasta, destino)
             resultado["installed"].append(pasta.name)
         except OSError as e:
             resultado.setdefault("errors", []).append({"skill": pasta.name, "error": str(e)})
@@ -1051,8 +1072,8 @@ def _dashboard_artifact(root: Path, subdir: str, sufixo: str) -> Path | None:
     pasta = root / "dashboard" / "src-tauri" / "target" / "release" / "bundle" / subdir
     if not pasta.is_dir():
         return None
-    achados = sorted(pasta.glob(f"*{sufixo}"))
-    return achados[0] if achados else None
+    # O Tauri deixa ali o pacote de cada versao ja construida: vale o ultimo, e nao o primeiro nome.
+    return max(pasta.glob(f"*{sufixo}"), key=lambda p: p.stat().st_mtime, default=None)
 
 
 def _download_release_asset(root: Path, padrao: str, destino: Path) -> Path | None:
@@ -1099,8 +1120,11 @@ def _install_appimage(root: Path, appimage: Path) -> dict:
     destino_dir = CONFIG_DIR / "app"
     destino_dir.mkdir(parents=True, exist_ok=True)
     destino = destino_dir / "delegation-core-dashboard.AppImage"
-    shutil.copyfile(appimage, destino)
-    destino.chmod(0o755)
+    # Por troca: com o painel aberto, escrever por cima do executavel da "Text file busy".
+    novo = destino.with_suffix(".new")
+    shutil.copyfile(appimage, novo)
+    novo.chmod(0o755)
+    substituir(novo, destino)
 
     icones = root / "dashboard" / "src-tauri" / "icons"
     nome_icone = "utilities-terminal"
@@ -1171,7 +1195,7 @@ def install_dashboard(root: Path) -> dict:
                 return {"method": "deb", "status": "installed" if p.returncode == 0 else "failed",
                         "path": str(deb), "detail": (p.stdout + p.stderr).strip()[-400:]}
             if rpm and shutil.which("rpm"):
-                p = subprocess.run(["sudo", "rpm", "-i", str(rpm)],
+                p = subprocess.run(["sudo", "rpm", "-U", str(rpm)],
                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, **sem_janela())
                 if p.returncode != 0 and shutil.which("dnf"):
                     p = subprocess.run(["sudo", "dnf", "install", "-y", str(rpm)],
@@ -1288,7 +1312,7 @@ def repair_client_configs() -> dict:
         try:
             dados = json.loads(alvo.read_text(encoding="utf-8-sig"))  # com ou sem BOM
             ja_configurado = "delegation-core" in (dados.get("mcpServers") or {})
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError, AttributeError, TypeError):
             ja_configurado = False
 
     if ja_configurado:
