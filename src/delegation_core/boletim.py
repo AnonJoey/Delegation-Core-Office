@@ -28,6 +28,20 @@ def _json(caminho: Path) -> dict:
     return ler_json(caminho, dict)
 
 
+def _numero(v) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _instante(v) -> float:
+    try:
+        return datetime.fromisoformat(v).timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
 def coletar(cfg, config_dir: Path, desde: float, tracker=None) -> dict:
     """Os fatos do periodo, por sistema. Cada chave falta se o sistema estiver desligado."""
     fatos: dict = {"desde": desde}
@@ -56,15 +70,16 @@ def coletar(cfg, config_dir: Path, desde: float, tracker=None) -> dict:
         fatos["eventos"] = [e for e in alertas.get("eventos", []) if e.get("em", 0) >= desde]
 
     agenda = _json(config_dir / "agenda.json")
+    if isinstance(agenda, dict):
+        agenda = {n: e for n, e in agenda.items() if isinstance(e, dict)}
     if agenda:
         # so as tarefas que a agenda ainda roda: a falha antiga da desligada ou removida nunca zera
         from .tarefas_agenda import nomes_em_vigor
         em_vigor = nomes_em_vigor(cfg)
         fatos["tarefas_falhando"] = {n: e.get("ultimo_erro", "") for n, e in agenda.items()
-                                     if n in em_vigor and int(e.get("falhas_seguidas", 0)) >= 1}
+                                     if n in em_vigor and _numero(e.get("falhas_seguidas")) >= 1}
         fatos["tarefas_rodadas"] = sorted(n for n, e in agenda.items()
-                                          if e.get("ultima_execucao") and
-                                          datetime.fromisoformat(e["ultima_execucao"]).timestamp() >= desde)
+                                          if _instante(e.get("ultima_execucao")) >= desde)
 
     try:
         from .sonho_vault import registro
@@ -128,6 +143,10 @@ def redigir(f: dict, hoje: str) -> tuple[str, str]:
     if f.get("lacunas"):
         partes.append(f"{len(f['lacunas'])} perguntas sem boa resposta")
     ln += ["; ".join(partes) + ".", ""]
+    for chave, o_que in (("erro_historico", "o historico das notas"), ("erro_recordacao", "o registro de buscas")):
+        if f.get(chave):
+            # Sem isto o boletim dizia "0 notas mudaram" com o historico ilegivel.
+            ln += [f"Nao foi possivel ler {o_que}: {f[chave][:200]}", ""]
 
     if abertos:
         ln += ["## Alertas abertos", ""]

@@ -9,6 +9,7 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Security
 
+- **A credential in a local model task or in a memory record is covered before it is saved.** The prompt, the note and the answer went in clear to `local_tasks.json`; in `memory_capture` and `memory_upsert`, the start of the text became the file name and the summary became the title in the index, credential included. What was saved before this change is not rewritten.
 - **A credential in a search question, a process or a note proposal is covered before it is saved.** The question went in clear to `recordacao.sqlite3`, and from there to the alerts and `recall_stats`; names, steps, notes and evidence went in clear to `processes.json`, and the new text of a proposal to `proposals.json`. The passage a proposal replaces stays as it is in the note, because it has to match. Entries saved before this change are not rewritten.
 - **`extract_source_maps` writes only inside the output folder.** An absolute path in a map overwrote the source file it named. Two packages with the same relative path (`../src/index.ts`) no longer end up in one file, and a `null` source is skipped.
 - **`graph_hook_install` writes the folder and the name as literal text.** A name with a quote ran as a command at every commit, and a `$` in the folder name was expanded. Run the install again in the same folder to replace the block of an existing hook; the block of another folder is left alone, with an error that says so.
@@ -24,6 +25,16 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **Relink, backlinks and merge skip a note they cannot read whole**, and relinking the vault root no longer touches `.lixeira`: a forgotten note got links and came back to the search.
+- **`memory_upsert` keeps the version it replaces in the note history**, keeps the scope the record had (an agent that updated a company record took it for itself), and checks the whole list before the first write. A record that cannot be read, is in Windows-1252 or starts with a BOM no longer breaks `memory_list` or `memory_query`.
+- **`dag_run` runs a `command` given as a list with all its arguments.** Only the first one ran, with `success`. `depends_on: build` means `[build]`, a run stopped by an exception is closed as `failed`, and a long output keeps its start and its end.
+- **One malformed entry in `local_tasks.json` no longer discards the queue or stops the worker.** It is skipped, and the file as it was is kept in `local_tasks.json.corrupt`. `local_task_list` returns long texts cut at 300 characters, with their size.
+- **Document conversion and ingestion read more of the file**: text inserted with track changes and inside content controls in Word, tables in their place, `|` in a cell, a workbook with a chart sheet, CSV separated by `;` or tab, and CSV cells above 131,072 characters. `convert_to_markdown` says which PDF pages have no text.
+- **A file that became empty leaves the search on the next ingest.** `ingest_folder` says which files already ingested still answer searches after a new `exclude`, and which tables were cut.
+- **`search`, `note read` and `graph report` print the text as it is.** `[x]` disappeared and `[/etc/hosts]` stopped the command with an error.
+- **`graph_changed_notes` finds files with an accent in the name** and works with `diff.noprefix`. `graph_affected` cuts the report at 300 lines, and the GraphML and SVG exports accept a control character and a `$` in a label.
+- **The bulletin is written with an `agenda.json` edited by hand**, and says when the note history could not be read. `standup(project=)` finds a file name whose accent is stored apart from the letter, as macOS does.
+- **A new link under `## Related` no longer lands between an item and its indented continuation.**
 - **Two folders with the same name no longer share a graph.** Building the second one with `force`, or its commit hook, replaced the graph of the first. The build now answers with both paths and asks for a `name`; that name with `force=true` replaces on purpose.
 - **The commit hook runs when the repository already has a `post-commit`.** It went to the end of the file, after an `exit 0`. It now goes right after the first line, and a hook that is not a shell script is left as it is, with an error that says so.
 - **A slow expression in the `logs` filter no longer stops the daemon.** `(\w+\s?)+failed` held every other request. An expression with a repetition now runs in another process, with a limit of 5 seconds.

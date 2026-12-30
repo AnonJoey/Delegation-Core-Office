@@ -12,6 +12,7 @@ import fnmatch
 import json
 import logging
 import os
+import re
 import tempfile
 import unicodedata
 from collections import Counter
@@ -414,6 +415,17 @@ def is_excluded(path: Path, source: Path, patterns: list[str]) -> bool:
         if any(fnmatch.fnmatch(part, p) for part in parts):
             return True
     return False
+
+
+#: O aviso que o `extractor` poe na tabela cortada (500 linhas de CSV, 200 de cada aba).
+_CORTADO = re.compile(r"\*\((?:table|sheet) truncated at \d+ rows\)\*")
+
+
+def _excluido_por_dentro(path: Path, source: Path, patterns: list[str]) -> bool:
+    """`is_excluded` do arquivo ou de uma pasta acima dele, dentro de `source`: a varredura corta a pasta inteira."""
+    if not patterns or source not in path.parents:
+        return False
+    return any(is_excluded(p, source, patterns) for p in (path, *path.parents) if source in p.parents)
 
 
 def raizes_de_sessao_de_agentes() -> list[Path]:
@@ -839,6 +851,8 @@ class IngestManager:
         a_semear: list[Path] = []
         # Um arquivo ja indexado perdeu linhas: elas podem ter ficado fora de outro por serem repetidas.
         perdeu_linhas = False
+        esvaziados: set[str] = set()
+        cortados: list[str] = []
         # A primeira copia de um trecho repetido e a mais antiga: a retomada de
         # sessao grava a copia depois do original.
         def _mtime(f: Path) -> float:
@@ -892,6 +906,11 @@ class IngestManager:
                 content = extract(f)
                 if not content or not content.strip():
                     skipped_empty.append(f.name)
+                    if content is not None and f_str in cached_files:
+                        # O arquivo foi esvaziado: o texto de antes seguia respondendo busca (30/12/2026).
+                        perdeu_linhas = perdeu_linhas or dedup is not None and bool(self._texto_no_indice(f_str))
+                        trechos_velhos += self._apagar_trechos_que_sobraram(f_str, set())
+                        esvaziados.add(f_str)
                     continue
                 # Imagem sem texto lido (icone, foto sem legenda, OCR ausente)
                 # vira so metadado: no _inbox isso ainda serve, porque alguem pos
@@ -924,6 +943,8 @@ class IngestManager:
                         perdeu_linhas = perdeu_linhas or perdeu_agora
                         continue
 
+                if _CORTADO.search(content[-60:]) or _CORTADO.search(content) and f.suffix.lower() == ".xlsx":
+                    cortados.append(f_str)
                 content, cobertos = proteger(self._cfg, content)
                 for tipo, n in cobertos.items():
                     segredos_cobertos[tipo] = segredos_cobertos.get(tipo, 0) + n
@@ -989,6 +1010,8 @@ class IngestManager:
                 skipped_unreadable.append(f.name)
                 errors.append(f"{f.name}: {e}")
 
+        # O padrao de exclusao novo nao tira do indice o que ja estava la: quem excluiu uma pasta precisa saber.
+        ainda_na_busca = [k for k in cached_files if k not in esvaziados and _excluido_por_dentro(Path(k), source, patterns)]
         dependentes = [k for k, c in {**cached_files, **new_cached_files}.items()
                        if perdeu_linhas and len(c) >= 3 and k not in indexed]
         if fonte_pai is not None:
@@ -1003,7 +1026,7 @@ class IngestManager:
             # Com `force`, so fica o carimbo do arquivo que sumiu do disco: sem ele o `ingest_status` deixava de
             # avisar que o texto do arquivo apagado ainda responde busca.
             merged_files = {k: c for k, c in cached_files.items()
-                            if not source.is_file() and (not force or not Path(k).exists())}
+                            if not source.is_file() and (not force or k in ainda_na_busca or not Path(k).exists())}
             merged_files.update(new_cached_files)
             source_entry = {
                 "last_indexed":           now,
@@ -1017,7 +1040,7 @@ class IngestManager:
                 "exclude":                patterns if patterns else None,
                 "files":                  merged_files,
             }
-        for k in dependentes:
+        for k in (*dependentes, *esvaziados):
             merged_files.pop(k, None)
         _update_source_entry(source_key, source_entry)
         if dependentes:
@@ -1058,6 +1081,14 @@ class IngestManager:
             # meant looks exactly like a folder with fewer files in it.
             result["excluded"] = len(excluded)
             result["excluded_files"] = excluded[:20]
+        if ainda_na_busca:
+            result["excluded_still_searchable"] = len(ainda_na_busca)
+            result["excluded_still_searchable_files"] = ainda_na_busca[:20]
+            result["excluded_hint"] = ("These files were ingested before the exclude pattern and still answer searches. "
+                                       "Use ingest_forget on the file or folder to take them out.")
+        if cortados:
+            # O corte so aparecia dentro do texto indexado.
+            result["truncated_files"] = cortados[:20]
         if sessoes_puladas:
             # Dito, nao calado: some uma pasta inteira e quem ingeriu a home
             # precisa saber por que as sessoes nao estao la.

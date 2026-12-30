@@ -1158,7 +1158,7 @@ def local_task_submit(prompt: str, system: str = "", task: str = "default",
     try:
         record = _localqueue.submit(
             prompt=prompt, system=system, task=task,
-            submitted_by=_current_client_name(), run_after=run_after, note=note,
+            submitted_by=_current_client_name(), run_after=run_after, note=note, cfg=_vault.cfg,
         )
     except ValueError as e:
         # Prompt vazio e run_after que nao se le: os dois sao do pedido.
@@ -1200,7 +1200,9 @@ def local_task_list(status: str = "", limit: int = 20) -> str:
     List local-model tasks, newest first, with who submitted each one.
 
     Filter by status ("queued", "running", "scheduled", "done", "error",
-    "cancelled") or omit it for everything. Use this to see what the other
+    "cancelled") or omit it for everything. Prompts and answers longer than 300
+    characters come cut, with their size in `prompt_chars` and `result_chars`:
+    local_task_status returns the whole task. Use this to see what the other
     connected agents have put in the line before adding to it.
     """
     status = (status or "").strip().lower()
@@ -1210,7 +1212,8 @@ def local_task_list(status: str = "", limit: int = 20) -> str:
             f"Invalid status '{status}'. Valid: {', '.join(_localqueue.STATES)}, or empty for all"))
     return json.dumps({
         "queue": _localqueue.stats(),
-        "tasks": _localqueue.list_tasks(status=status, limit=max(1, limit)),  # abaixo de 1 vira 1
+        "tasks": [_localqueue.resumida(t) for t in
+                  _localqueue.list_tasks(status=status, limit=max(1, limit))],  # abaixo de 1 vira 1
     })
 
 

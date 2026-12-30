@@ -799,6 +799,9 @@ def get_report(cfg, name: str) -> dict:
     return {"name": graph_name, "report": report_path.read_text(encoding="utf-8")}
 
 
+_LINHAS_DO_AFETADO = 300
+
+
 def get_affected(cfg, name: str, query: str, depth: int = 2, relations: list[str] | None = None) -> dict:
     """Blast-radius query: what else is affected if `query` (a file path or symbol
     label) changes? Walks calls/indirect_call/references/imports edges backward
@@ -826,6 +829,11 @@ def get_affected(cfg, name: str, query: str, depth: int = 2, relations: list[str
 
     hits = affected_nodes(G, seed, relations=relation_list, depth=depth)
     text = format_affected(G, query, relations=relation_list, depth=depth)
+    linhas = text.split("\n")
+    if len(linhas) > _LINHAS_DO_AFETADO:
+        # Uma funcao de log com 3 mil chamadores dava uma resposta de 150 mil caracteres.
+        text = "\n".join([*linhas[:_LINHAS_DO_AFETADO], f"... and {len(linhas) - _LINHAS_DO_AFETADO} more. "
+                          f"Lower `depth`, or query a narrower symbol."])
     return {
         "name": graph_name,
         "query": query,

@@ -283,9 +283,11 @@ def _json(path: Path) -> str:
 
 
 def _csv_to_md(path: Path) -> str:
+    from .markitdown import separador_do_csv
     rows = []
-    with io.StringIO(ler_texto_de_fora(path), newline="") as fh:
-        reader = _csv.reader(fh)
+    texto = ler_texto_de_fora(path)
+    with io.StringIO(texto, newline="") as fh:
+        reader = _csv.reader(fh, delimiter=separador_do_csv(texto))
         for i, row in enumerate(reader):
             if not any(c.strip() for c in row):
                 continue
@@ -372,14 +374,17 @@ def _pdf(path: Path) -> str:
 
 def _docx(path: Path) -> str:
     import docx
+    from .markitdown import blocos_do_docx, texto_do_docx
     doc = docx.Document(str(path))
     parts = []
-    for para in doc.paragraphs:
-        if para.text.strip():
-            parts.append(para.text.strip())
-    for table in doc.tables:
-        for row in table.rows:
-            cells = [cell.text.strip() for cell in row.cells]
+    for bloco in blocos_do_docx(doc):
+        if not hasattr(bloco, "rows"):
+            texto = texto_do_docx(bloco._p)
+            if texto:
+                parts.append(texto)
+            continue
+        for row in bloco.rows:
+            cells = [texto_do_docx(cell._tc) for cell in row.cells]
             if any(cells):
                 parts.append(" | ".join(cells))
     texto = "\n\n".join(parts)
@@ -394,8 +399,7 @@ def _xlsx(path: Path) -> str:
     import openpyxl
     wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
     parts = []
-    for sheet_name in wb.sheetnames:
-        ws = wb[sheet_name]
+    for ws in wb.worksheets:  # `sheetnames` traz a aba de grafico, que nao tem linhas
         rows = []
         for i, row in enumerate(ws.iter_rows(values_only=True)):
             cells = [str(c) if c is not None else "" for c in row]
@@ -408,7 +412,7 @@ def _xlsx(path: Path) -> str:
                 rows.append("| *(sheet truncated at 200 rows)* |")
                 break
         if rows:
-            parts.append(f"## {sheet_name}\n\n" + "\n".join(rows))
+            parts.append(f"## {ws.title}\n\n" + "\n".join(rows))
     n_abas = len(wb.sheetnames)
     wb.close()
     texto = "\n\n".join(parts)

@@ -185,7 +185,8 @@ def notas_de_codigo_mudado(cfg, grafo: str, anterior: bool = False, limite: int 
     fonte = ((registro_grafos._load_registry(cfg) or {}).get(grafo) or {}).get("source_path")
     if not commit or not fonte:
         return {"error": f"graph '{grafo}' has no built_at_commit or source_path; cannot diff"}
-    r = subprocess.run(["git", "-C", fonte, "diff", "-U0", "--relative", f"{commit}..HEAD", "--", "."],
+    r = subprocess.run(["git", "-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c",
+                        "diff.mnemonicPrefix=false", "-C", fonte, "diff", "--no-ext-diff", "--no-color", "-U0", "--relative", f"{commit}..HEAD", "--", "."],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **sem_janela())
     if r.returncode != 0:
         return {"error": f"git diff failed: {r.stderr.strip()[:200]}"}

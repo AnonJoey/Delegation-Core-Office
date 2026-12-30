@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import csv
 import io
+import re
+from collections import Counter
 from pathlib import Path
 from typing import Optional
 
@@ -30,9 +32,63 @@ def textos_das_formas(formas) -> list[str]:
     return saida
 
 
+def separador_do_csv(texto: str) -> str:
+    """O separador que se repete igual em mais linhas do comeco: o Excel em portugues grava `;`, e a virgula e o decimal."""
+    linhas = [re.sub(r'"[^"]*"', "", x) for x in texto.splitlines()[:20] if x.strip()]
+
+    def nota(sep: str) -> tuple[int, int]:
+        vezes = Counter(n for n in (x.count(sep) for x in linhas) if n)
+        return max(((q, n) for n, q in vezes.items()), default=(0, 0))
+    return max(",;\t", key=nota)
+
+
+def blocos_do_docx(doc):
+    """Os paragrafos e as tabelas do corpo, na ordem do documento, com os de dentro de controle de conteudo."""
+    from docx.oxml.ns import qn
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    def anda(no):
+        for e in no:
+            if e.tag == qn("w:p"):
+                yield Paragraph(e, doc)
+            elif e.tag == qn("w:tbl"):
+                yield Table(e, doc)
+            elif e.tag in (qn("w:sdt"), qn("w:sdtContent"), qn("w:ins"), qn("w:customXml")):
+                yield from anda(e)
+    return anda(doc.element.body)
+
+
+def texto_do_docx(no) -> str:
+    """O texto de um paragrafo ou celula como o Word mostra: com o inserido em revisao, sem o apagado.
+
+    O `text` do python-docx so le o que esta direto no paragrafo: "30 dias" inserido com o controle de alteracoes
+    sumia da frase, sem aviso (30/12/2026)."""
+    from docx.oxml.ns import qn
+    fora = {qn(x) for x in ("w:pPr", "w:rPr", "w:tblPr", "w:trPr", "w:tcPr", "w:del", "w:moveFrom", "w:txbxContent")}
+    sinais = {qn("w:tab"): "\t", qn("w:br"): "\n", qn("w:cr"): "\n", qn("w:noBreakHyphen"): "-"}
+    saida: list[str] = []
+
+    def anda(e) -> None:
+        for f in e:
+            if f.tag == qn("w:t"):
+                saida.append(f.text or "")
+            elif f.tag in sinais:
+                saida.append(sinais[f.tag])
+            elif f.tag not in fora:
+                anda(f)
+                if f.tag == qn("w:p"):
+                    saida.append("\n")
+    anda(no)
+    return "".join(saida).strip()
+
+
 class UnsupportedFormatError(ValueError):
     """Lançado quando a extensão do arquivo não é suportada."""
     pass
+
+
+csv.field_size_limit(2**31 - 1)  # o padrao, 131.072, derruba o arquivo inteiro por uma celula maior
 
 
 class MarkItDown:
@@ -66,7 +122,7 @@ class MarkItDown:
         elif ext in (".xlsx", ".xlsm", ".xltx"):
             return self._convert_xlsx(path)
         elif ext in (".csv", ".tsv"):
-            return self._convert_csv(path, delimiter="\t" if ext == ".tsv" else ",")
+            return self._convert_csv(path, delimiter="\t" if ext == ".tsv" else "")
         elif ext in (".html", ".htm"):
             return self._convert_html(path)
         elif ext in (".json", ".yaml", ".yml", ".toml"):
@@ -86,6 +142,7 @@ class MarkItDown:
         reader = pypdf.PdfReader(str(path))
         lines = [f"# {path.stem}\n"]
         total_pages = len(reader.pages)
+        sem_texto = []
         for i, page in enumerate(reader.pages, start=1):
             text = page.extract_text() or ""
             text_clean = text.strip()
@@ -93,7 +150,10 @@ class MarkItDown:
                 lines.append(f"## Página {i} / {total_pages}\n")
                 lines.append(text_clean)
                 lines.append("")
-        return "\n".join(lines)
+            else:
+                sem_texto.append(i)
+        from .extractor import aviso_de_paginas_sem_texto
+        return "\n".join(lines) + aviso_de_paginas_sem_texto(sem_texto)
 
     def _convert_docx(self, path: Path) -> str:
         try:
@@ -104,8 +164,15 @@ class MarkItDown:
         doc = docx.Document(str(path))
         lines = [f"# {path.stem}\n"]
 
-        for p in doc.paragraphs:
-            text = p.text.strip()
+        for p in blocos_do_docx(doc):
+            if hasattr(p, "rows"):
+                table_md = self._render_docx_table(p)
+                if table_md:
+                    if lines[-1] and not lines[-1].endswith("\n"):
+                        lines.append("")  # depois de item de lista: a tabela pede linha em branco antes
+                    lines += [table_md, ""]
+                continue
+            text = texto_do_docx(p._p)
             if not text:
                 continue
             style_name = p.style.name.lower() if p.style else ""
@@ -120,18 +187,12 @@ class MarkItDown:
             else:
                 lines.append(f"{text}\n")
 
-        for table in doc.tables:
-            table_md = self._render_docx_table(table)
-            if table_md:
-                lines.append(table_md)
-                lines.append("")
-
         return "\n".join(lines)
 
     def _render_docx_table(self, table) -> str:
         rows_data = []
         for row in table.rows:
-            rows_data.append([cell.text.replace("\n", " ").strip() for cell in row.cells])
+            rows_data.append([self._celula(texto_do_docx(cell._tc)) for cell in row.cells])
         if not rows_data:
             return ""
 
@@ -171,9 +232,8 @@ class MarkItDown:
         wb = openpyxl.load_workbook(str(path), data_only=True, read_only=True)
         lines = [f"# {path.stem}\n"]
 
-        for sheet_name in wb.sheetnames:
-            sheet = wb[sheet_name]
-            lines.append(f"## Planilha: {sheet_name}\n")
+        for sheet in wb.worksheets:  # `sheetnames` traz a aba de grafico, que nao tem linhas
+            lines.append(f"## Planilha: {sheet.title}\n")
             rows = []
             for row in sheet.iter_rows(values_only=True):
                 if any(v is not None for v in row):
@@ -190,10 +250,11 @@ class MarkItDown:
         wb.close()
         return "\n".join(lines)
 
-    def _convert_csv(self, path: Path, delimiter: str = ",") -> str:
+    def _convert_csv(self, path: Path, delimiter: str = "") -> str:
         lines = [f"# {path.stem}\n"]
-        with io.StringIO(ler_texto_de_fora(path)) as f:
-            reader = csv.reader(f, delimiter=delimiter)
+        texto = ler_texto_de_fora(path)
+        with io.StringIO(texto) as f:
+            reader = csv.reader(f, delimiter=delimiter or separador_do_csv(texto))
             rows = [r for r in reader if any(cell.strip() for cell in r)]
             if not rows:
                 return f"# {path.stem}\n\n*Arquivo vazio.*"

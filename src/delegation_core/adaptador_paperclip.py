@@ -31,6 +31,8 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from .notes import ler_nota
+
 PROVEDOR = "delegation-core"
 CHAVES_ESCOPO = ("agentId", "projectId", "issueId", "runId", "subjectId", "sessionKey", "namespace")
 _SEGURO = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -68,7 +70,7 @@ def _fm_ler(texto: str) -> tuple[dict, str]:
     if fim == -1:
         return {}, texto
     fm = {}
-    for linha in texto[4:fim].splitlines():
+    for linha in texto[4:fim].split("\n"):   # splitlines partia o valor em U+2028, que o json deixa no texto
         if ":" in linha and not linha.startswith((" ", "-")):
             k, v = linha.split(":", 1)
             v = v.strip()
@@ -111,6 +113,8 @@ def _snippet(cfg, p: Path, fm: dict, corpo: str, limite: int = 0, score=None) ->
 
 def _gravar(vault, escopo: dict, texto: str, *, resumo: str = "", metadados=None, origem=None,
             tipo: str = "record", caminho_existente: str = "") -> str:
+    from .memoria import _guardar_versao
+    from .notes import gravar_nota
     from .notewriter import _proteger
     from . import raiz_vault
     cfg = vault.cfg
@@ -118,23 +122,28 @@ def _gravar(vault, escopo: dict, texto: str, *, resumo: str = "", metadados=None
     raiz_vault.garantir(cfg.vault)
     pasta = pasta_da_empresa(cfg, escopo)
     pasta.mkdir(parents=True, exist_ok=True)
+    # Antes de cortar: o resumo e o comeco do texto vao para o nome do arquivo e o titulo do indice.
+    texto, resumo = _proteger(cfg, texto)[0], _proteger(cfg, resumo)[0]
+    antigo: dict = {}
     if caminho_existente:
         p = _resolver(cfg, caminho_existente, escopo)
+        bruto = p.read_bytes()
+        antigo = _fm_ler(ler_nota(p))[0]
+        _guardar_versao(cfg, p.relative_to(cfg.vault).as_posix(), bruto, "antes do memory upsert")
     else:
         titulo = _limpo((resumo or texto)[:40])
         p = pasta / f"{datetime.now().strftime('%Y-%m-%d')}-{titulo}-{uuid.uuid4().hex[:6]}.md"
     fm = {"title": resumo[:80] if resumo else p.stem, "date": datetime.now().strftime("%Y-%m-%d"),
           "ai_generated": True, "memory_kind": tipo,
           "paperclip_company": escopo["companyId"],
-          "paperclip_agent": escopo.get("agentId"), "paperclip_project": escopo.get("projectId"),
-          "paperclip_issue": escopo.get("issueId"), "paperclip_run": escopo.get("runId"),
-          "paperclip_namespace": escopo.get("namespace"),
+          # O registro existente fica com o escopo que tinha: um agente que atualizava o da empresa o tomava para si.
+          **{campo: (antigo if caminho_existente else escopo).get(campo if caminho_existente else chave)
+             for campo, chave in (("paperclip_agent", "agentId"), ("paperclip_project", "projectId"),
+                                  ("paperclip_issue", "issueId"), ("paperclip_run", "runId"),
+                                  ("paperclip_namespace", "namespace"))},
           "paperclip_summary": resumo, "paperclip_metadata": metadados or {}, "paperclip_source": origem or {}}
     conteudo, _ = _proteger(cfg, _fm_escrever(fm, texto))
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(conteudo, encoding="utf-8")
-    from .arquivos_json import substituir
-    substituir(tmp, p)
+    gravar_nota(p, conteudo)
     rel = p.relative_to(cfg.vault).as_posix()
     if vault.index_note(conteudo, {"title": fm["title"], "path": rel, "folder": rel.split("/")[0]}):
         vault.stamp_indexed([rel])
@@ -151,7 +160,7 @@ def _resolver(cfg, rel: str, escopo: dict) -> Path:
         p.resolve().relative_to(pasta)
     except ValueError:
         raise ErroDeEscopo(f"record {rel} is outside this company's memory") from None
-    fm, _ = _fm_ler(p.read_text(encoding="utf-8"))
+    fm, _ = _fm_ler(ler_nota(p))
     if not visivel(fm, escopo):
         raise ErroDeEscopo(f"record {rel} is not visible in this scope")
     return p
@@ -175,13 +184,17 @@ def capture(vault, scope, source, payload, mode: str = "capture_residue", metada
 def upsert_records(vault, scope, records, source=None) -> dict:
     t0 = time.monotonic()
     escopo = _validar(scope)
+    # A lista inteira antes da primeira gravacao: o erro no terceiro registro deixava os dois primeiros gravados.
+    for r in records or []:
+        if not isinstance(r, dict) or not str(r.get("text") or "").strip():
+            raise ErroDeEscopo("every record needs text")
+        if (r.get("metadata") or {}).get("providerRecordId"):
+            _resolver(vault.cfg, r["metadata"]["providerRecordId"], escopo)
     saida = []
     for r in records or []:
-        if not str(r.get("text") or "").strip():
-            raise ErroDeEscopo("every record needs text")
         meta = dict(r.get("metadata") or {})
         existente = meta.pop("providerRecordId", "")
-        rel = _gravar(vault, escopo, r["text"], resumo=r.get("summary", ""), metadados=meta,
+        rel = _gravar(vault, escopo, str(r["text"]), resumo=str(r.get("summary") or ""), metadados=meta,
                       origem=source, caminho_existente=existente)
         saida.append({"providerKey": PROVEDOR, "providerRecordId": rel})
     return {"records": saida, "usage": _uso(t0)}
@@ -206,7 +219,7 @@ def query(vault, scope, query_text: str, top_k: int = 5, intent: str = "answer",
     for pos, rel in enumerate(caminhos):
         p = Path(cfg.vault) / rel
         try:
-            fm, corpo = _fm_ler(p.read_text(encoding="utf-8"))
+            fm, corpo = _fm_ler(ler_nota(p))
         except OSError:
             continue
         if not visivel(fm, escopo) or not _filtro(fm, metadata_filter):
@@ -225,10 +238,14 @@ def list_records(vault, scope, cursor: str = "", limit: int = 20, metadata_filte
     escopo = _validar(scope)
     cfg = vault.cfg
     pasta = pasta_da_empresa(cfg, escopo)
-    arquivos = sorted(pasta.glob("*.md"), key=lambda p: (p.stat().st_mtime, p.name), reverse=True) if pasta.is_dir() else []
+    datados = []
+    for p in pasta.glob("*.md") if pasta.is_dir() else []:
+        try:
+            datados.append((p.stat().st_mtime, p.name, p, _fm_ler(ler_nota(p))))
+        except OSError:   # atalho sem destino, arquivo que saiu agora: um so derrubava a lista inteira
+            continue
     visiveis = []
-    for p in arquivos:
-        fm, corpo = _fm_ler(p.read_text(encoding="utf-8"))
+    for _, _, p, (fm, corpo) in sorted(datados, key=lambda x: x[:2], reverse=True):
         if visivel(fm, escopo) and _filtro(fm, metadata_filter):
             visiveis.append((p, fm, corpo))
     try:
@@ -249,7 +266,7 @@ def get(vault, handle, scope) -> dict | None:
         p = _resolver(vault.cfg, (handle or {}).get("providerRecordId", ""), escopo)
     except ErroDeEscopo:
         return None
-    fm, corpo = _fm_ler(p.read_text(encoding="utf-8"))
+    fm, corpo = _fm_ler(ler_nota(p))
     return _snippet(vault.cfg, p, fm, corpo)
 
 

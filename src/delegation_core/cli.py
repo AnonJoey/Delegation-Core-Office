@@ -1207,6 +1207,12 @@ def cmd_relink(args):
             console.print(f"  [red]{e}[/red]")
 
 
+def _cru(texto) -> str:
+    """Texto da nota dentro de uma linha do rich: `[x]` some e `[/etc]` derruba o comando, lidos como marcacao."""
+    from rich.markup import escape
+    return escape(str(texto))
+
+
 def cmd_search(args):
     from rich.console import Console
     from .config import Config
@@ -1243,8 +1249,8 @@ def cmd_search(args):
     for h in hits:
         # achada so pelas palavras nao tem similaridade: "0.00" pareceria um acerto ruim
         nota = f"{h['similarity']:.2f}" if h.get("similarity") else "words"
-        console.print(f"[bold]{h['title']}[/bold]  [dim]({nota}) {h['path']}[/dim]")
-        console.print(f"  {h['snippet'][:240].strip()}")
+        console.print(f"[bold]{_cru(h['title'])}[/bold]  [dim]({nota}) {_cru(h['path'])}[/dim]")
+        console.print("  " + _cru(h["snippet"][:240].strip()))
         console.print()
 
 
@@ -1380,7 +1386,8 @@ def cmd_note_read(args):
         for c in erro.get("candidates", []):
             console.print(f"  {c}")
         sys.exit(1)
-    console.print(alvo.read_text(encoding="utf-8"))
+    from .notes import ler_nota
+    print(ler_nota(alvo))  # sem o rich, que tirava `[x]` e `[[link]]` e quebrava linha na largura do terminal
 
 
 def cmd_note_update(args):
@@ -1444,7 +1451,7 @@ def cmd_note_list(args):
         console.print("[dim]No notes.[/dim]")
         return
     for n in notes:
-        console.print(f"[bold]{n['title']}[/bold]  [dim]{n['date']}  {n['path']}[/dim]")
+        console.print(f"[bold]{_cru(n['title'])}[/bold]  [dim]{n['date']}  {_cru(n['path'])}[/dim]")
 
 
 def cmd_note_find_similar(args):
@@ -1477,7 +1484,7 @@ def cmd_note_find_similar(args):
         console.print("[dim]No similar notes found.[/dim]")
         return
     for r in results:
-        console.print(f"[bold]{r['title']}[/bold]  [dim]({r['similarity']:.2f}) {r['path']}[/dim]")
+        console.print(f"[bold]{_cru(r['title'])}[/bold]  [dim]({r['similarity']:.2f}) {_cru(r['path'])}[/dim]")
 
 
 # ── graph ────────────────────────────────────────────────────────────────────
@@ -2101,7 +2108,7 @@ def cmd_graph_report(args):
     if "error" in result:
         console.print(f"[red]Error:[/red] {result['error']}")
         sys.exit(1)
-    console.print(result["report"])
+    print(result["report"])
 
 
 def cmd_graph_affected(args):
@@ -2121,7 +2128,7 @@ def cmd_graph_affected(args):
     if "error" in result:
         console.print(f"[red]Error:[/red] {result['error']}")
         sys.exit(1)
-    console.print(result["report"])
+    print(result["report"])
 
 
 def cmd_graph_hook_install(args):

@@ -191,7 +191,8 @@ def existing_targets(content: str) -> set:
     return {m.strip() for m in _WIKILINK_RE.findall(content)}
 
 
-_RELATED_LIST_RE = re.compile(r"(?:[ \t]*[-*+][ \t][^\n]*(?:\n|\Z)|[ \t]*\n)*")
+# O item leva as linhas recuadas logo abaixo dele: o link novo entrava entre o item e o comentario dele.
+_RELATED_LIST_RE = re.compile(r"(?:[ \t]*[-*+][ \t][^\n]*(?:\n|\Z)(?:[ \t]+[^\s\n][^\n]*(?:\n|\Z))*|[ \t]*\n)*")
 
 
 def add_related_links(content: str, new_links: list) -> str:

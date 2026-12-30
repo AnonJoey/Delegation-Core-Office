@@ -992,7 +992,9 @@ def to_graphml(
     def _graphml_safe(val):
         if val is None:
             return ""
-        if isinstance(val, bool) or isinstance(val, (int, float, str)):
+        if isinstance(val, str):  # caractere de controle nao cabe em XML 1.0, e o arquivo nao abria de volta
+            return re.sub(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", " ", val)
+        if isinstance(val, (bool, int, float)):
             return val  # GraphML-native scalars pass through unchanged
         try:
             return json.dumps(val, default=str, sort_keys=True)
@@ -1073,7 +1075,7 @@ def to_svg(
     nx.draw_networkx_nodes(G, pos, ax=ax, node_color=node_colors,
                            node_size=node_sizes, alpha=0.9)
     nx.draw_networkx_labels(G, pos, ax=ax,
-                            labels={n: G.nodes[n].get("label", n) for n in G.nodes()},
+                            labels={n: str(G.nodes[n].get("label", n)).replace("$", r"\$") for n in G.nodes()},
                             font_size=7, font_color="white")
 
     # Legend
