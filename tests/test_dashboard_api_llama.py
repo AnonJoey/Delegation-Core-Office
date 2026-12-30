@@ -49,6 +49,21 @@ def _post(port, path):
 
 # ── POST /api/llama/start ────────────────────────────────────────────────────
 
+@pytest.fixture(autouse=True)
+def motor_instalado(monkeypatch):
+    """A rota confere o binario antes de responder "starting"."""
+    import sys
+    monkeypatch.setattr(dashboard_api, "_cfg", Config(llama_binary=sys.executable))
+
+
+def test_start_sem_o_binario_diz_o_motivo(server, monkeypatch):
+    monkeypatch.setattr(dashboard_api, "_get_engine", lambda: pytest.fail("nao devia subir"))
+    for binario in ("", "/nao/existe/llama-server"):
+        monkeypatch.setattr(dashboard_api._cfg, "llama_binary", binario)
+        status, body = _post(server, "/api/llama/start")
+        assert status == 400 and "llama_binary" in body["error"]
+
+
 class FakeEngine:
     """Stands in for DelegationEngine: records the _start_locked call (which the
     handler makes on a background thread) via Events rather than sleeps."""

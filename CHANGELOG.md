@@ -29,6 +29,14 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
+- **Save in Settings writes only what was changed, and stays off until the settings load.** When the load failed, Save wrote the defaults of the page over the whole configuration and said "Settings saved". A save with nothing changed turned `llama_ngl: 0` into 999 and rounded `search_threshold` to steps of 0.05.
+- **`/api/config/update` checks every field before it applies any**, and answers 400 with the reason. A bad value in the middle left the earlier ones in the memory of the daemon and out of the file, and values such as `NaN` or a context below zero were written. A write that fails (disk full) also puts the memory back.
+- **The dashboard opened from another machine, or on a changed port, talks to the address it was opened from.** It called port 8788 of the machine of the reader, and every tab was empty.
+- **A late answer no longer replaces a newer one** in the process detail, the status filter, Search and Ask, the notes filter and the code graphs. Opening process B right after A could leave the buttons acting on A.
+- **Saving a note with `content` that is not text answers 400.** `null` was written as the word "None" over the note.
+- **A finished step keeps the time it was finished**, its box cannot be unticked, and a step number outside the process answers 400.
+- **`[[R&D]]` opens from the note view.** The target was escaped twice, so any title with `&` or quotes was not found.
+- **Start llama.cpp says when the binary does not exist**, and the Observatory link carries the token of the page.
 - **`test-drive --dir` no longer removes a folder that already existed.** It deleted the whole folder on exit, with whatever was in it. Only a folder the command created is removed.
 - **A synthesised note is no longer cut at a paragraph that starts with "This is", "Note that", "File:" or "Rules:".** Everything after it was dropped. Code blocks in the note keep their fences, and a heading that only has subsections stays.
 - **A comment inside a code block does not split a file from `_inbox`.** `# install` in a script became the title of a note, and the block was broken in two.

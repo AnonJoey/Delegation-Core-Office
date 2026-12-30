@@ -80,6 +80,7 @@ import json
 import logging
 import re
 import sys
+import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -427,6 +428,47 @@ def pasta_das_telas(pacote: Path | None = None) -> Path:
     pacote = pacote or Path(__file__).resolve().parent
     copiadas = pacote / "painel_web"
     return copiadas if copiadas.is_dir() else pacote.parent.parent / "dashboard" / "src"
+
+
+#: Os ajustes que o painel grava: o que cada um aceita. (tipo, minimo, maximo) para numero.
+_ESCOLHAS_DA_CONFIG = {"engine_mode": ("local", "agent", "hybrid"), "budget_mode": ("normal", "cpu", "auto"),
+                       "synthesis_lang": ("en", "pt"), "embed_device": ("auto", "cpu", "cuda", "mps"),
+                       "llama_device": DISPOSITIVOS_DO_MODELO}
+_TEXTOS_DA_CONFIG = ("llama_model", "llama_binary", "bge_model")
+_NUMEROS_DA_CONFIG = {"search_threshold": (float, 0, 1), "merge_threshold": (float, 0, 1), "max_tokens": (int, 1, 10**7),
+                      "llama_ctx": (int, 0, 10**8), "llama_ngl": (int, -1, 10**6), "llama_parallel": (int, 1, 1024)}
+
+
+def _ajustes_validos(data: dict) -> tuple[dict, str]:
+    """({campo: valor}, "") ou ({}, motivo). Confere tudo antes de tocar na config do daemon: um campo ruim no meio
+    deixava os anteriores valendo na memoria e fora do disco, e o valor invalido era ignorado com resposta de sucesso."""
+    novos: dict = {}
+    for campo, opcoes in _ESCOLHAS_DA_CONFIG.items():
+        if campo in data:
+            valor = str(data[campo]).strip().lower()
+            if valor not in opcoes:
+                return {}, f"{campo} must be one of: {', '.join(opcoes)}"
+            novos[campo] = valor
+    for campo in _TEXTOS_DA_CONFIG:
+        if campo in data:
+            if not isinstance(data[campo], str):
+                return {}, f"{campo} must be a string"
+            novos[campo] = data[campo].strip()
+    for campo, (tipo, minimo, maximo) in _NUMEROS_DA_CONFIG.items():
+        if campo in data:
+            try:
+                if isinstance(data[campo], bool):
+                    raise ValueError
+                valor = float(data[campo])
+                if not minimo <= valor <= maximo or (tipo is int and valor != int(valor)):
+                    raise ValueError
+            except (ValueError, TypeError, OverflowError):
+                return {}, f"{campo} must be {'an integer' if tipo is int else 'a number'} from {minimo} to {maximo}"
+            novos[campo] = tipo(valor)
+    for campo in ("synthesis_enabled", "web_search_enabled"):
+        if campo in data:
+            novos[campo] = _booleano(data[campo], getattr(_cfg, campo))
+    return novos, ""
 
 
 def _booleano(valor, atual: bool) -> bool:
@@ -816,7 +858,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._corpo_lido = True
         try:
             data = json.loads(raw)
-        except json.JSONDecodeError as e:
+        except ValueError as e:  # inclui o corpo que nao e UTF-8
             self._send_json({"error": f"invalid JSON body: {e}"}, status=400)
             return None
         if not isinstance(data, dict):
@@ -1040,83 +1082,13 @@ class _Handler(BaseHTTPRequestHandler):
         data = self._read_json_body()
         if data is None:
             return
+        novos, erro = _ajustes_validos(data)
+        if erro:
+            self._send_json({"error": erro}, status=400)
+            return
         antes = asdict(_cfg)
-
-        if "engine_mode" in data:
-            mode = str(data["engine_mode"]).strip().lower()
-            if mode in ("local", "agent", "hybrid"):
-                _cfg.engine_mode = mode
-
-        if "budget_mode" in data:
-            b_mode = str(data["budget_mode"]).strip().lower()
-            if b_mode in ("normal", "cpu", "auto"):
-                _cfg.budget_mode = b_mode
-
-        if "llama_model" in data:
-            _cfg.llama_model = str(data["llama_model"]).strip()
-
-        if "llama_binary" in data:
-            _cfg.llama_binary = str(data["llama_binary"]).strip()
-
-        if "bge_model" in data:
-            _cfg.bge_model = str(data["bge_model"]).strip()
-
-        if "search_threshold" in data:
-            try:
-                _cfg.search_threshold = float(data["search_threshold"])
-            except (ValueError, TypeError):
-                pass
-
-        if "merge_threshold" in data:
-            try:
-                _cfg.merge_threshold = float(data["merge_threshold"])
-            except (ValueError, TypeError):
-                pass
-
-        if "max_tokens" in data:
-            try:
-                _cfg.max_tokens = int(data["max_tokens"])
-            except (ValueError, TypeError):
-                pass
-
-        if "synthesis_enabled" in data:
-            _cfg.synthesis_enabled = _booleano(data["synthesis_enabled"], _cfg.synthesis_enabled)
-
-        if "synthesis_lang" in data:
-            lang = str(data["synthesis_lang"]).strip().lower()
-            if lang in ("en", "pt"):
-                _cfg.synthesis_lang = lang
-
-        if "web_search_enabled" in data:
-            _cfg.web_search_enabled = _booleano(data["web_search_enabled"], _cfg.web_search_enabled)
-
-        if "llama_ctx" in data:
-            try:
-                _cfg.llama_ctx = int(data["llama_ctx"])
-            except (ValueError, TypeError):
-                pass
-
-        if "llama_device" in data:
-            valor = str(data["llama_device"]).strip().lower()
-            if valor in DISPOSITIVOS_DO_MODELO:
-                _cfg.llama_device = valor
-
-        if "embed_device" in data:
-            valor = str(data["embed_device"]).strip().lower()
-            if valor in ("auto", "cpu", "cuda", "mps"):
-                _cfg.embed_device = valor
-
-        if "llama_parallel" in data:
-            try:
-                _cfg.llama_parallel = max(1, int(data["llama_parallel"]))
-            except (ValueError, TypeError):
-                pass
-
-        if "llama_ngl" in data:
-            try:
-                _cfg.llama_ngl = int(data["llama_ngl"])
-            except (ValueError, TypeError):
-                pass
+        for campo, valor in novos.items():
+            setattr(_cfg, campo, valor)
 
         # Only the fields this request changed: a full save would write back what the CLI
         # changed on disk since the daemon started (a revoked client token came back).
@@ -1125,12 +1097,12 @@ class _Handler(BaseHTTPRequestHandler):
         from .config import ConfigIlegivel
         try:
             _cfg.save_changed(mudou)
-        except ConfigIlegivel as e:
+        except Exception as e:  # noqa: BLE001 - disco cheio, sem permissao, arquivo ilegivel
             # Back to what it was: otherwise the same request, repeated after the file is
             # fixed, would see no difference and save nothing.
             for k in mudou:
                 setattr(_cfg, k, antes[k])
-            self._send_json({"error": str(e)}, 409)
+            self._send_json({"error": str(e) or type(e).__name__}, 409 if isinstance(e, ConfigIlegivel) else 500)
             return
         if "engine_mode" in mudou:
             # O texto do `initialize` depende do modo, e so era montado na subida.
@@ -1191,6 +1163,9 @@ class _Handler(BaseHTTPRequestHandler):
         data = self._read_json_body()
         if data is None:
             return
+        if not isinstance(data.get("content", ""), str):
+            self._send_json({"error": "content must be a string"}, status=400)
+            return
         result = _notewriter.create_note(
             _vault,
             str(data.get("folder", "")).strip(),
@@ -1225,8 +1200,9 @@ class _Handler(BaseHTTPRequestHandler):
         if not rel:
             self._send_json({"error": "path is required"}, status=400)
             return
-        if "content" not in data:
-            self._send_json({"error": "content is required"}, status=400)
+        if not isinstance(data.get("content"), str):
+            # Um `null` virava o texto "None" por cima da nota.
+            self._send_json({"error": "content is required, as a string"}, status=400)
             return
         from . import memoria, painel_historico
         from .notes import resolve_in_vault
@@ -1315,9 +1291,14 @@ class _Handler(BaseHTTPRequestHandler):
         if isinstance(step_done, bool) or not isinstance(step_done, int):
             self._send_json({"error": "step_done must be an integer"}, status=400)
             return
+        atual = _tracker.get(process_id) if step_done >= 0 else None
+        if atual is not None and step_done >= len(atual.get("steps") or []):
+            self._send_json({"error": f"step_done {step_done} is out of range: "
+                                      f"the process has {len(atual.get('steps') or [])} step(s)"}, status=400)
+            return
         proc = self._chamar_tracker(
             _tracker.update,
-            process_id=process_id, note=str(data.get("note", "")),
+            process_id=process_id, note=str(data.get("note") or ""),
             step_done=step_done, status=status,
         )
         if proc is _RECUSADO:
@@ -1332,6 +1313,11 @@ class _Handler(BaseHTTPRequestHandler):
         # engine.py) — run it in a background thread so this request returns
         # immediately; the frontend already polls /api/status every 5s and
         # will see llama_state flip to "online" once it's actually up.
+        binario = str(_cfg.llama_binary or "")
+        if not binario or not (Path(binario).expanduser().is_file() or shutil.which(binario)):
+            # A subida acontece em segundo plano, e a falha dela so ia para o log.
+            self._send_json({"error": f"llama_binary not found: {binario or '(not set)'}"}, status=400)
+            return
         engine = _get_engine()
         threading.Thread(target=engine._start_locked, daemon=True).start()
         self._send_json({"status": "starting"})
@@ -1433,7 +1419,11 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _handle_vault_search(self, query) -> None:
         q = (query.get("q") or [""])[0]
-        limit = min(max(int((query.get("limit") or ["5"])[0]), 1), 100)
+        try:
+            limit = min(max(int((query.get("limit") or ["5"])[0]), 1), 100)
+        except ValueError:
+            self._send_json({"error": "limit must be an integer"}, status=400)
+            return
         if not q:
             self._send_json({"error": "missing q parameter"}, status=400)
             return

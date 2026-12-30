@@ -249,9 +249,10 @@ class ProcessTracker:
             if step_done >= 0:
                 steps = proc["steps"]
                 if step_done < len(steps):
-                    steps[step_done]["done"] = True
-                    steps[step_done]["completed_at"] = _now()
-                    changed = True
+                    if not steps[step_done].get("done"):  # refeito, o passo perdia a hora em que terminou
+                        steps[step_done]["done"] = True
+                        steps[step_done]["completed_at"] = _now()
+                        changed = True
                 else:
                     logger.warning(
                         "step_done=%d out of range for %s (has %d steps)",

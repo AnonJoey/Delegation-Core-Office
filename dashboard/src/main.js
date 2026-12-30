@@ -1040,8 +1040,10 @@ function selectFolder(dir) {
 function setupNotesFilter() {
   const input = document.getElementById("notes-filter");
   let timer = null;
+  let pedido = 0;   // a resposta que chega depois de o campo mudar nao troca a lista
   input.addEventListener("input", () => {
     const q = input.value.trim();
+    const meu = ++pedido;
     clearTimeout(timer);
     // Debounced because this is a server round-trip now, not a local filter.
     timer = setTimeout(async () => {
@@ -1050,11 +1052,14 @@ function setupNotesFilter() {
         renderNoteList();
         return;
       }
+      let achado;
       try {
-        findResults = await apiGet(`/api/vault/find?q=${encodeURIComponent(q)}&limit=100`);
+        achado = await apiGet(`/api/vault/find?q=${encodeURIComponent(q)}&limit=100`);
       } catch (e) {
-        findResults = { results: [], count: 0 };
+        achado = { results: [], count: 0 };
       }
+      if (meu !== pedido) return;
+      findResults = achado;
       renderNoteList();
     }, 180);
   });
@@ -1220,9 +1225,10 @@ function renderMarkdown(text) {
   html = html.replace(/\*(.*?)\*/g, "<em>$1</em>");
   html = html.replace(/```([\s\S]*?)```/g, "<pre><code>$1</code></pre>");
 
+  // `html` ja vem escapado do comeco: escapar o alvo de novo fazia `[[R&D]]` procurar por `R&amp;D`.
   html = html.replace(/\[\[([^\]\|]+)(?:\|([^\]]+))?\]\]/g, (match, target, display) => {
     const label = display || target;
-    return `<a class="wikilink-badge" data-target="${escapeHtml(target.trim())}"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7'></path><path d='M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7'></path></svg> ${escapeHtml(label.trim())}</a>`;
+    return `<a class="wikilink-badge" data-target="${target.trim()}"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7'></path><path d='M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7'></path></svg> ${label.trim()}</a>`;
   });
 
   html = html.replace(/\n\n/g, "</p><p>");
@@ -1438,13 +1444,16 @@ function setupVectorSearch() {
   const btn = document.getElementById("vector-search-btn");
   const resultsPane = document.getElementById("vector-search-results");
 
+  let pedido = 0;   // Search e Ask dividem o painel: so a resposta do ultimo pedido entra
   async function executeSearch() {
     const query = input.value.trim();
     if (!query) return;
+    const meu = ++pedido;
 
     resultsPane.innerHTML = paneState("Searching vector space…", "", "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><circle cx='11' cy='11' r='8'></circle><line x1='21' y1='21' x2='16.65' y2='16.65'></line></svg>");
     try {
       const data = await apiGet(`/api/vault/search?q=${encodeURIComponent(query)}&limit=8`);
+      if (meu !== pedido) return;
       if (!data.results || !data.results.length) {
         resultsPane.innerHTML = paneState("No Vector Matches", "No notes exceeded similarity threshold.");
         return;
@@ -1472,6 +1481,7 @@ function setupVectorSearch() {
         });
       });
     } catch (e) {
+      if (meu !== pedido) return;
       resultsPane.innerHTML = paneState("Search Error", e.message, "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'></path><line x1='12' y1='9' x2='12' y2='13'></line><line x1='12' y1='17' x2='12.01' y2='17'></line></svg>");
     }
   }
@@ -1487,12 +1497,16 @@ function setupVectorSearch() {
   if (askBtn) askBtn.addEventListener("click", async () => {
     const question = input.value.trim();
     if (!question) return;
+    const meu = ++pedido;
     resultsPane.innerHTML = paneState("Asking the local model…", "Takes about 10 seconds.");
     try {
-      resultsPane.innerHTML = renderAnswer(await apiPost("/api/ask", { question }));
+      const resposta = await apiPost("/api/ask", { question });
+      if (meu !== pedido) return;
+      resultsPane.innerHTML = renderAnswer(resposta);
       resultsPane.querySelectorAll(".answer-claim").forEach((c) =>
         c.addEventListener("click", () => selectNote(c.dataset.path, null)));
     } catch (e) {
+      if (meu !== pedido) return;
       resultsPane.innerHTML = paneState("Ask Error", e.message);
     }
   });
@@ -1539,12 +1553,14 @@ async function loadCodeGraphs() {
       details.innerHTML = paneState("Loading graph report…", "", "⏳");
       try {
         const report = await apiGet(`/api/graphs/get?name=${encodeURIComponent(val)}`);
+        if (select.value !== val) return;
         details.innerHTML = `
           <div class="relatorio-grafo">
             <h3 class="relatorio-grafo-titulo">${escapeHtml(val)} Code Graph</h3>
             <pre class="relatorio-grafo-texto">${escapeHtml(report.report)}</pre>
           </div>`;
       } catch (err) {
+        if (select.value !== val) return;
         details.innerHTML = paneState("Could not load report", err.message, "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'></path><line x1='12' y1='9' x2='12' y2='13'></line><line x1='12' y1='17' x2='12.01' y2='17'></line></svg>");
       }
     };
@@ -1593,8 +1609,10 @@ function setupProcesses() {
 
 async function loadProcessList() {
   const listEl = document.getElementById("task-list");
+  const filtro = currentProcessStatusFilter;
   try {
-    const data = await apiGet(`/api/processes?status=${currentProcessStatusFilter}`);
+    const data = await apiGet(`/api/processes?status=${filtro}`);
+    if (filtro !== currentProcessStatusFilter) return;
     const procs = data.processes || [];
 
     if (!procs.length) {
@@ -1640,6 +1658,7 @@ async function selectProcess(id) {
 
   try {
     const p = await apiGet(`/api/processes/get?id=${encodeURIComponent(id)}`);
+    if (id !== selectedProcessId) return;   // outro foi aberto: os botoes agiriam sobre este
     const total = p.steps ? p.steps.length : 0;
     const doneCount = p.steps ? p.steps.filter((s) => s.done).length : 0;
 
@@ -1664,7 +1683,7 @@ async function selectProcess(id) {
       <div class="processo-passos">
         ${(p.steps || []).map((s, idx) => `
           <label class="processo-passo">
-            <input type="checkbox" ${s.done ? "checked" : ""} data-passo="${idx}" />
+            <input type="checkbox" ${s.done ? 'checked disabled title="Done steps stay done"' : ""} data-passo="${idx}" />
             <span class="processo-passo-nome${s.done ? " feito" : ""}">${escapeHtml(s.description)}</span>
           </label>
         `).join("")}
@@ -1678,6 +1697,7 @@ async function selectProcess(id) {
     detailEl.querySelectorAll("input[data-passo]").forEach((c) =>
       c.addEventListener("change", () => toggleStepDone(p.id, Number(c.dataset.passo))));
   } catch (e) {
+    if (id !== selectedProcessId) return;
     detailEl.innerHTML = paneState("Process Error", e.message, "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'></path><line x1='12' y1='9' x2='12' y2='13'></line><line x1='12' y1='17' x2='12.01' y2='17'></line></svg>");
   }
 }
@@ -2123,6 +2143,31 @@ async function initVaultGraph() {
 // ── Obsidian-Style Settings Modal & Orchestration Configuration ────────────────
 
 let currentSettingsData = null;
+let ajustesCarregados = null;   // o que a tela mostrava ao carregar: Save manda so o que mudou desde entao
+
+/** Os ajustes como estao nos campos. O numero que nao se le sai como null. */
+function lerAjustes() {
+  const texto = (id) => document.getElementById(id).value.trim();
+  const numero = (id) => {
+    const n = texto(id) === "" ? NaN : Number(texto(id));
+    return Number.isFinite(n) ? n : null;
+  };
+  return {
+    engine_mode: selectedEngineMode,
+    budget_mode: texto("cfg-budget-mode"),
+    synthesis_enabled: document.getElementById("cfg-synthesis-enabled").checked,
+    synthesis_lang: texto("cfg-synthesis-lang"),
+    web_search_enabled: document.getElementById("cfg-web-search").checked,
+    llama_model: texto("cfg-llama-model"),
+    llama_binary: texto("cfg-llama-binary"),
+    llama_ctx: numero("cfg-llama-ctx"),
+    llama_ngl: numero("cfg-llama-ngl"),
+    bge_model: texto("cfg-bge-model"),
+    search_threshold: numero("cfg-search-threshold"),
+    merge_threshold: numero("cfg-merge-threshold"),
+    max_tokens: numero("cfg-max-tokens"),
+  };
+}
 let selectedEngineMode = "local";
 
 function setupSettingsModal() {
@@ -2182,27 +2227,21 @@ function setupSettingsModal() {
   }
 
   saveBtn.addEventListener("click", async () => {
+    // Sem a carga, os campos tem os valores do HTML: salvar gravava por cima da configuracao inteira.
+    if (!ajustesCarregados) return;
+    const agora = lerAjustes();
+    const payload = Object.fromEntries(Object.entries(agora).filter(([k, v]) => v !== ajustesCarregados[k]));
+    const invalidos = Object.keys(payload).filter((k) => payload[k] === null);
+    if (invalidos.length) {
+      alert(`Not a number: ${invalidos.join(", ")}`);
+      return;
+    }
     saveBtn.disabled = true;
     saveBtn.textContent = "Saving…";
 
-    const payload = {
-      engine_mode: selectedEngineMode,
-      budget_mode: document.getElementById("cfg-budget-mode").value,
-      synthesis_enabled: document.getElementById("cfg-synthesis-enabled").checked,
-      synthesis_lang: document.getElementById("cfg-synthesis-lang").value,
-      web_search_enabled: document.getElementById("cfg-web-search").checked,
-      llama_model: document.getElementById("cfg-llama-model").value.trim(),
-      llama_binary: document.getElementById("cfg-llama-binary").value.trim(),
-      llama_ctx: parseInt(document.getElementById("cfg-llama-ctx").value) || 4096,
-      llama_ngl: parseInt(document.getElementById("cfg-llama-ngl").value) || 999,
-      bge_model: document.getElementById("cfg-bge-model").value.trim(),
-      search_threshold: parseFloat(document.getElementById("cfg-search-threshold").value) || 0.55,
-      merge_threshold: parseFloat(document.getElementById("cfg-merge-threshold").value) || 0.88,
-      max_tokens: parseInt(document.getElementById("cfg-max-tokens").value) || 2048,
-    };
-
     try {
-      await apiPost("/api/config/update", payload);
+      if (Object.keys(payload).length) await apiPost("/api/config/update", payload);
+      ajustesCarregados = agora;
       toast.hidden = false;
       setTimeout(() => (toast.hidden = true), 2500);
       refreshStatus();
@@ -2216,6 +2255,9 @@ function setupSettingsModal() {
 }
 
 async function loadSettings() {
+  const saveBtn = document.getElementById("settings-save-btn");
+  ajustesCarregados = null;
+  saveBtn.disabled = true;
   try {
     const data = await apiGet("/api/config");
     currentSettingsData = data;
@@ -2233,17 +2275,17 @@ async function loadSettings() {
 
     document.getElementById("cfg-llama-model").value = cfg.llama_model || "";
     document.getElementById("cfg-llama-binary").value = cfg.llama_binary || "";
-    document.getElementById("cfg-llama-ctx").value = cfg.llama_ctx || 4096;
-    document.getElementById("cfg-llama-ngl").value = cfg.llama_ngl || 999;
+    document.getElementById("cfg-llama-ctx").value = cfg.llama_ctx ?? 4096;
+    document.getElementById("cfg-llama-ngl").value = cfg.llama_ngl ?? 999;
 
     document.getElementById("cfg-bge-model").value = cfg.bge_model || "BAAI/bge-base-en-v1.5";
-    document.getElementById("cfg-search-threshold").value = cfg.search_threshold || 0.55;
-    document.getElementById("search-thresh-val").textContent = cfg.search_threshold || 0.55;
+    document.getElementById("cfg-search-threshold").value = cfg.search_threshold ?? 0.55;
+    document.getElementById("search-thresh-val").textContent = cfg.search_threshold ?? 0.55;
 
-    document.getElementById("cfg-merge-threshold").value = cfg.merge_threshold || 0.88;
-    document.getElementById("merge-thresh-val").textContent = cfg.merge_threshold || 0.88;
+    document.getElementById("cfg-merge-threshold").value = cfg.merge_threshold ?? 0.88;
+    document.getElementById("merge-thresh-val").textContent = cfg.merge_threshold ?? 0.88;
 
-    document.getElementById("cfg-max-tokens").value = cfg.max_tokens || 2048;
+    document.getElementById("cfg-max-tokens").value = cfg.max_tokens ?? 2048;
 
     document.getElementById("cfg-vault-path").value = cfg.vault_path || "";
 
@@ -2261,8 +2303,11 @@ async function loadSettings() {
     folderChips.innerHTML = folders
       .map((f) => `<span class="count chip-pasta"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'></path></svg> ${escapeHtml(f)}</span>`)
       .join("");
+    ajustesCarregados = lerAjustes();
+    saveBtn.disabled = false;
   } catch (e) {
     console.error("Could not load settings:", e);
+    alert(`Could not load the settings: ${e.message}. Save stays off until they load.`);
   }
 }
 
@@ -2462,6 +2507,15 @@ async function getApiPort() {
     : PORTA_PADRAO_DO_PAINEL;
 }
 
+// Aberto pela propria porta do painel (ou pela porta unica do MCP, de outra maquina), a API esta na mesma origem. Ate
+// 29/12/2026 o painel aberto em http://servidor:8700/ chamava 127.0.0.1 de quem abria, e todas as abas ficavam vazias.
+// Servido de outro lugar, vale o ?port=.
+function origemDoPainel() {
+  if (window.__TAURI_INTERNALS__ || !/^https?:$/.test(window.location.protocol)) return null;
+  if (new URLSearchParams(window.location.search).has("port")) return null;
+  return ["/", "/index.html"].includes(window.location.pathname) ? window.location.origin : null;
+}
+
 async function getApiToken() {
   if (window.__TAURI_INTERNALS__) {
     const { invoke } = window.__TAURI_INTERNALS__;
@@ -2542,6 +2596,7 @@ async function main() {
     const port = await getApiPort();
     apiToken = await getApiToken();
     apiBase = `http://127.0.0.1:${port}`;
+    apiBase = origemDoPainel() || apiBase;
     _resolverApi();
   } catch (e) {
     _rejeitarApi(e);
@@ -2561,6 +2616,10 @@ async function main() {
     mostrarPrimeiraAbertura(primeira);
     return;
   }
+
+  // O Observatorio e outra pagina: sem o endereco e o token desta, ele recebia 401 e dizia que o daemon nao respondia.
+  const observatorio = document.querySelector('a[href="grimstone/index.html"]');
+  if (observatorio) observatorio.setAttribute("href", `grimstone/index.html${window.location.search}`);
 
   const fleetRefreshBtn = document.getElementById("fleet-refresh-btn");
   if (fleetRefreshBtn) fleetRefreshBtn.addEventListener("click", refreshClients);
