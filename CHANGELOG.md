@@ -30,7 +30,8 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ### Fixed
 
-- **`approvals` names the file when `approvals.json` cannot be read**, instead of ending in a traceback.
+- **`approvals` and `proposals` name the file when their JSON cannot be read**, instead of ending in a traceback, and a
+  `status_cards.json` with the wrong shape is no longer replaced by an empty one.
 - **`test-drive --dir` refuses a folder that belongs to another install**, keeps notes that were already there, and a failed `--from` copy leaves nothing half done.
 - **A reindex in which no note could be written is a failure.** With the embedding server down or the disk full, the schedule and the job said "ok", `reindex` printed "0 notes indexed" with a check mark, and a pending rebuild of the index was marked as done. It counts when nothing was indexed and either every note failed or ten or more did; the notes stay for the next run.
 - **`delegation-core policy set` refuses a tool that does not exist**, and suggests the closest names. A rule for `vault_forget` was saved and blocked nothing. `policy show` points out rules like that already in the file.

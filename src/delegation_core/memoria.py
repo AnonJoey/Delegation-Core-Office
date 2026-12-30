@@ -279,6 +279,15 @@ def propostas() -> Propostas:
 
 
 def cmd_proposals(args) -> int:
+    from .arquivos_json import ArquivoIlegivel
+    try:
+        return _cmd_proposals(args)
+    except ArquivoIlegivel as e:
+        print(f"proposals: {e}")
+        return 1
+
+
+def _cmd_proposals(args) -> int:
     ps = propostas()
     if args.acao == "list":
         itens = ps.listar(args.status)

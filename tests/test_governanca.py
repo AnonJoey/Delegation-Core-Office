@@ -244,3 +244,22 @@ def test_cli_com_o_arquivo_de_aprovacoes_ilegivel_diz_qual_e(tmp_path, monkeypat
 def test_cookie_sem_sessao_fica_como_esta(texto):
     from delegation_core.segredos import redigir
     assert redigir(texto) == (texto, {})
+
+
+def test_cli_com_o_arquivo_de_propostas_ilegivel_diz_qual_e(tmp_path, monkeypatch, capsys):
+    from delegation_core import config, memoria
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    (tmp_path / "proposals.json").write_text('[{"id"', encoding="utf-8")
+    assert memoria.cmd_proposals(SimpleNamespace(acao="reject", id="prop_1")) == 1
+    assert "proposals.json exists but could not be read" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("conteudo", ['["a"]', '{"cards": [1], "seen": {}}'])
+def test_cartoes_com_formato_errado_nao_sao_trocados_por_vazio(tmp_path, monkeypatch, conteudo):
+    from delegation_core import cartoes, config
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    arq = tmp_path / "status_cards.json"
+    arq.write_text(conteudo, encoding="utf-8")
+    with pytest.raises(cartoes.CartoesIlegiveis):
+        cartoes.salvar("n", "consulta")
+    assert arq.read_text(encoding="utf-8") == conteudo

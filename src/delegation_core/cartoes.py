@@ -48,6 +48,8 @@ def _ler() -> dict:
     try:
         texto = arq.read_text(encoding="utf-8")
         d = json.loads(texto) if texto.strip() else {}
+        if not isinstance(d, dict) or not all(isinstance(d.get(k, {}), dict) for k in ("cards", "seen")):
+            raise ValueError("expected a JSON object with cards and seen")
     except FileNotFoundError:
         return {"cards": {}, "seen": {}}
     except (OSError, ValueError) as e:
@@ -56,8 +58,6 @@ def _ler() -> dict:
             f"status cards store at {arq} exists but could not be read ({e}); nothing was written. "
             + ("Try again." if transitorio else "Fix the file or move it aside, then try again."),
             transitorio) from e
-    if not isinstance(d, dict):
-        return {"cards": {}, "seen": {}}
     d.setdefault("cards", {})
     d.setdefault("seen", {})
     return d
