@@ -135,6 +135,8 @@ def reverter(revisao: int) -> dict:
                       if k in campos and chave_secreta(k) and dados.get(k) != antes.get(k))
     cfg = config.Config(**novo)
     cfg._no_arquivo = set(novo)
+    # O que a revisao tinha e nao se le volta como estava: um tool_policies torto viraria {}, que libera tudo.
+    cfg._recusadas = {k: v for k, v in dados.items() if k in campos and k not in certos and not chave_secreta(k)}
     cfg._desconhecidas = {k: v for k, v in antes.items() if k not in campos}
     cfg.save()
     antes_sem = {k: v for k, v in antes.items() if not chave_secreta(k)}

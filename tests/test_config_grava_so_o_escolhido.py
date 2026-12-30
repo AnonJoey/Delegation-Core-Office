@@ -79,7 +79,7 @@ def test_liga_e_desliga_em_texto(escrito, lido):
 
 @pytest.mark.parametrize("campo, escrito, lido", [
     ("llama_ctx", "8192", 8192), ("llama_ctx", 8192.0, 8192), ("llama_ctx", "abc", 4096), ("llama_ctx", None, 4096),
-    ("llama_ctx", "8192.5", 8192), ("mcp_timeout_sec", 30.5, 30), ("dashboard_port", 0, 0), ("dashboard_port", False, 0),
+    ("llama_ctx", "8192.5", 8192), ("mcp_timeout_sec", 30.5, 30), ("loop_watchdog_sec", 0.5, 1), ("ingest_sources", "x", []), ("dashboard_port", 0, 0), ("dashboard_port", False, 0),
     ("vault_folders", None, Config().vault_folders), ("vault_folders", "Notas", ["Notas"]), ("dashboard_port", None, 0), ("loop_watchdog_sec", None, 0),
     ("local_idle_shutdown_sec", None, 0), ("brief_processos_max_dias", None, 0.0),
     ("comando_reinicio_servidor", "systemctl --user restart x", ["systemctl", "--user", "restart", "x"]),
@@ -218,3 +218,22 @@ def test_a_cli_nao_desfaz_o_que_mudou_no_arquivo_depois_que_ela_leu(monkeypatch)
     monkeypatch.setattr(Config, "load", classmethod(_load))
     assert gcli.cmd_policy(SimpleNamespace(acao="set", client="*", key="dag_run", action="block")) == 0
     assert (_disco()["split_max_notes"], _disco()["tool_policies"]) == (3, {"*": {"dag_run": "block"}})
+
+
+def test_reverter_para_uma_revisao_com_politica_torta_nao_libera_as_ferramentas():
+    _escreve({"vault_path": "/v", "tool_policies": ["torto"]})
+    c = Config.load()
+    c.tool_policies = {"*": {"dag_run": "block"}}
+    c.save()
+    revisoes_config.reverter(1)
+    assert _disco()["tool_policies"] == ["torto"]
+
+
+def test_o_valor_recusado_nao_volta_depois_que_o_campo_foi_mudado():
+    _escreve({"vault_path": "/v", "llama_ctx": "abc"})
+    c = Config.load()
+    c.llama_ctx = 8192
+    c.save()
+    c.llama_ctx = 4096
+    c.save()
+    assert _disco().get("llama_ctx", 4096) == 4096

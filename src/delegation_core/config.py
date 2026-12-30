@@ -213,6 +213,7 @@ def _converter(valor, tipo):
     if isinstance(tipo, UnionType):
         aceita_nulo = type(None) in get_args(tipo)
         tipo = next(t for t in get_args(tipo) if t is not type(None))
+    de_dict = get_args(tipo) == (dict,)
     tipo = get_origin(tipo) or tipo
     if valor is None:
         if aceita_nulo:
@@ -243,8 +244,10 @@ def _converter(valor, tipo):
             raise ValueError from None
         if isinstance(valor, tipo):
             return valor
+        if tipo is int and 0 < numero < 1:
+            return 1  # 0 desligaria um limite que estava ligado
         return int(numero) if tipo is int else (valor if isinstance(valor, int) else numero)
-    if tipo is list and isinstance(valor, str):
+    if tipo is list and isinstance(valor, str) and not de_dict:
         return [valor] if valor.strip() else []
     if not isinstance(valor, tipo):
         raise ValueError
@@ -1141,6 +1144,9 @@ class Config:
                 fh.flush()
                 os.fsync(fh.fileno())
             substituir(tmp, CONFIG_FILE)
+            # Mudado e gravado uma vez, o campo e de quem mudou: voltar ao padrao depois nao traz o valor recusado.
+            self._recusadas = {k: v for k, v in getattr(self, "_recusadas", {}).items()
+                               if getattr(self, k) == _padrao(self.__dataclass_fields__[k])}
         except Exception:
             tmp.unlink(missing_ok=True)
             raise
