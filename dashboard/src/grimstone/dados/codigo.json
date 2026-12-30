@@ -1429,11 +1429,11 @@
   {
    "arquivos": 142,
    "caminho": "",
-   "linhas": 37380,
+   "linhas": 37402,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 37380
+    "autoral": 37402
    }
   },
   {
@@ -1510,12 +1510,12 @@
   {
    "arquivos": 6,
    "caminho": "ranqueamento/",
-   "linhas": 492,
+   "linhas": 493,
    "nome": "ranqueamento",
    "origem": "autoral",
    "por_origem": {
     "ai-memory": 122,
-    "autoral": 370
+    "autoral": 371
    }
   },
   {
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 92412,
-  "linhas_autorais": 45787,
+  "linhas": 92435,
+  "linhas_autorais": 45810,
   "modulos": 26,
   "testes": {
    "arquivos": 461,
-   "funcoes": 4418
+   "funcoes": 4424
   }
  },
  "versao": "0.18.1"
