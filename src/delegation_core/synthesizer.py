@@ -345,6 +345,11 @@ _CERCA_RE = re.compile(r"\s*(`{3,})\s*([^`]*)$")
 _ROTULOS_DA_NOTA = ("", "markdown", "md", "yaml", "yml", "text", "txt")
 
 
+# "Here is the structured note." numa linha so, antes da cerca: apresentacao do modelo, e nao texto da nota.
+_APRESENTACAO_RE = re.compile(r"(?:here(?:'s| is| are)|sure|certainly|of course|below is|aqui (?:está|vai)|segue|claro)\b[^\n]{0,120}",
+                              re.IGNORECASE)
+
+
 def _sem_cerca_da_nota(raw: str) -> str:
     """Tira a cerca que o modelo poe em volta da nota (ou so do frontmatter) e deixa os blocos de codigo dela.
 
@@ -388,7 +393,8 @@ def _sem_cerca_da_nota(raw: str) -> str:
         antes = ""
     # Rotulo markdown com secao (`## `) dentro e nenhum titulo depois: e a nota, com uma frase de despedida.
     antes_dela = "".join(linhas[:abre]).strip()
-    if duvida and rotulo in ("markdown", "md") and (not antes_dela or antes_dela.endswith(":")) and any(l.startswith("## ") for l in linhas[abre:fecha]) and not any(l.startswith("#") for l in linhas[fecha + 1:]):
+    if duvida and rotulo in ("markdown", "md") and (
+            not antes_dela or antes_dela.endswith(":") or _APRESENTACAO_RE.fullmatch(antes_dela)) and any(l.startswith("## ") for l in linhas[abre:fecha]) and not any(l.startswith("#") for l in linhas[fecha + 1:]):
         duvida = fecha < 0
     if duvida and fecha != cheias[-1]:
         return raw

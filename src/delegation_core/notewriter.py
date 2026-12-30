@@ -476,7 +476,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
             try:
                 if path.read_text(encoding="utf-8-sig") == after:  # editada depois: a edicao vale mais que a volta
                     gravar_nota(path, before)
-            except OSError:
+            except (OSError, UnicodeError):
                 logger.error("Rollback failed for %s — vault may be inconsistent", path)
         return {"error": f"Rename failed, changes rolled back: {e}"}
 

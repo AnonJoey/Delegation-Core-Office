@@ -75,6 +75,23 @@ def test_secao_que_falha_leva_o_arquivo_para_failed(v):
     assert r["errors"] and [p.name for p in (v.cfg.vault / "_failed").iterdir()] == ["longo.md"]
 
 
+def test_arquivo_preso_com_secao_que_falhou_nao_vira_nota_de_novo(v, monkeypatch):
+    arquivo = v.cfg.vault / "_inbox" / "longo.md"
+    arquivo.write_text("# Um\n\n" + TXT * 30 + "\n# Dois\n\nXINGU " + TXT * 30, encoding="utf-8")
+    v.quebra, mover = "XINGU", organizer.mover_sem_sobrescrever
+
+    def preso(*a):
+        raise PermissionError("em uso")
+    monkeypatch.setattr(organizer, "mover_sem_sobrescrever", preso)
+    asyncio.run(organizer.run(_motor(v.cfg), v))
+    antes = sorted((v.cfg.vault / "Reference").iterdir())
+    asyncio.run(organizer.run(_motor(v.cfg), v))
+    assert sorted((v.cfg.vault / "Reference").iterdir()) == antes and arquivo.exists()
+    monkeypatch.setattr(organizer, "mover_sem_sobrescrever", mover)
+    asyncio.run(organizer.run(_motor(v.cfg), v))
+    assert (v.cfg.vault / "_failed" / "longo.md").exists() and not arquivo.exists()
+
+
 def test_credencial_no_titulo_e_no_nome_do_arquivo_e_coberta(v):
     (v.cfg.vault / "_inbox" / "longo.md").write_text(f"# Token {TOKEN}\n\n" + TXT * 30 + "\n# Dois\n\n" + TXT * 30, encoding="utf-8")
     (v.cfg.vault / "_inbox" / f"{TOKEN}.md").write_text(TXT * 3, encoding="utf-8")
@@ -84,6 +101,7 @@ def test_credencial_no_titulo_e_no_nome_do_arquivo_e_coberta(v):
     trecho = TOKEN[:20]
     assert not any(trecho in p.name or trecho in p.read_text(encoding="utf-8") for p in notas)
     assert not any(trecho in t for t in v.titulos)
+    assert trecho not in str(r) and len(r["secrets_redacted"]) >= 2, r["secrets_redacted"]
 
 
 def test_rebuild_do_grafo_nao_apaga_nota_do_usuario(v, tmp_path):
@@ -120,6 +138,7 @@ def test_nivel_do_log(tmp_path):
         "c [ERROR] falhou", "Traceback (most recent call last):", "ValueError: motivo"]
     assert len(registros.ler(tmp_path, "server", nivel="warn")["linhas"]) == 4
     assert "WARNING" in registros.ler(tmp_path, "server", nivel="erro")["erro"]
+    assert len(registros.ler(tmp_path, "server", nivel="all")["linhas"]) == 7
 
 
 @pytest.mark.parametrize("indexado,lingua,esperado", [(True, "en", "BAAI/bge-m3"), (False, "en", "BAAI/bge-base-en-v1.5"),

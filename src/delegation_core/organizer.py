@@ -82,10 +82,14 @@ def _cobrir_segredos(cfg, texto: str, origem: str, results: dict) -> str:
     return texto
 
 
-def _nome_sem_segredo(cfg, nome: str) -> str:
-    """O titulo vira nome de arquivo e titulo no indice, e `proteger` so via o corpo."""
+def _nome_sem_segredo(cfg, nome: str, results: dict | None = None) -> str:
+    """O titulo vira nome de arquivo e titulo no indice, e `proteger` so via o corpo. Com `results`, o que foi coberto
+    entra no aviso da rodada."""
     from .segredos import proteger
-    return proteger(cfg, nome)[0]
+    limpo, cobertos = proteger(cfg, nome)
+    if cobertos and results is not None:
+        results.setdefault("secrets_redacted", []).append(f"{limpo}: {cobertos}")
+    return limpo
 
 
 def _merge_forbidden(sc: dict | None, raw_text: str) -> bool:
@@ -356,10 +360,11 @@ async def run(engine, vault_manager) -> dict:
 
     presos = ler_json(_arquivo_dos_presos())
     for f in inbox_files:
+        _nome_sem_segredo(cfg, f.name, results)
         try:
             if presos.get(f.name) == _carimbo(f):
                 # A nota dele ja existe desde a rodada em que o arquivo nao saiu do lugar.
-                _arquivar(f, processed, results)
+                _arquivar(f, failed if _FALHOU + f.name in presos else processed, results)
                 continue
             raw_text = extract(f)
             # .strip(), not just falsiness: extract() returns the file's bytes
@@ -458,7 +463,7 @@ async def run(engine, vault_manager) -> dict:
                             f"{f.name}: {n} notes cross-linked"
                         )
                 if len(results["errors"]) > erros:  # o texto da secao que falhou so existe no original
-                    mover_sem_sobrescrever(f, failed)
+                    _arquivar(f, failed, results)
                 else:
                     _arquivar(f, processed, results)
                 continue
@@ -525,8 +530,14 @@ async def run(engine, vault_manager) -> dict:
     presos = ler_json(_arquivo_dos_presos())
     _archive_sidecars([s for s in sidecar_files if s.name.split(".meta.")[0] not in {Path(n).stem for n in presos}],
                       processed, results)
+    for chave, itens in results.items():  # as mensagens citam o nome do arquivo, que pode ter credencial
+        if isinstance(itens, list):
+            results[chave] = [_nome_sem_segredo(cfg, i) if isinstance(i, str) else i for i in itens]
     await _write_summary(engine, cfg, results)
     return results
+
+
+_FALHOU = "_failed/"  # marca, em `inbox_presos.json`, o arquivo preso que ia para `_failed`
 
 
 def _arquivo_dos_presos() -> Path:
@@ -539,7 +550,7 @@ def _carimbo(f: Path) -> list:
     return [st.st_size, st.st_mtime_ns]
 
 
-def _arquivar(f: Path, processed: Path, results: dict) -> None:
+def _arquivar(f: Path, destino: Path, results: dict) -> None:
     """Tira do `_inbox` o arquivo que ja virou nota, com o sidecar dele.
 
     Um arquivo que nao sai do lugar (aberto noutro programa, no Windows) virava outra nota a cada rodada. O nome,
@@ -548,12 +559,14 @@ def _arquivar(f: Path, processed: Path, results: dict) -> None:
     presos = ler_json(_arquivo_dos_presos())
     carimbo = _carimbo(f)
     try:
-        arquivado = mover_sem_sobrescrever(f, processed)
+        arquivado = mover_sem_sobrescrever(f, destino)
     except OSError as e:
         results["errors"].append(f"{f.name}: the note was written, but the file could not leave _inbox ({e})")
-        gravar_json(_arquivo_dos_presos(), {**presos, f.name: carimbo})
+        gravar_json(_arquivo_dos_presos(), {**presos, f.name: carimbo,
+                                            **({_FALHOU + f.name: carimbo} if destino.name == "_failed" else {})})
         return
-    if presos.pop(f.name, None) is not None:
+    marca = presos.pop(_FALHOU + f.name, None)
+    if presos.pop(f.name, None) is not None or marca:
         gravar_json(_arquivo_dos_presos(), presos)
     _archive_sidecar(f, arquivado, results)
 
@@ -601,7 +614,7 @@ async def _process_sections(
         try:
             # Hifen e nao travessao: a regra de escrita desta casa proibe o
             # travessao em nota do vault, e este label VIRA o titulo da nota.
-            title = _nome_sem_segredo(cfg, title)
+            title = _nome_sem_segredo(cfg, title, results)
             label = f"{origem} - {title}"
 
             if cfg.synthesis_enabled:

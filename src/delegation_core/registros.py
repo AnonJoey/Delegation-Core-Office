@@ -44,7 +44,7 @@ FONTES = {
 
 RUIDO = re.compile(r"HTTP Request:|POST /mcp|GET /api/|Processing request of type|\[\d+B blob data\]|Created new transport with session ID|Terminating session:")
 _NIVEL = re.compile(r"\[(DEBUG|INFO|WARNING|ERROR|CRITICAL)\]")
-_APELIDOS = {"WARN": "WARNING", "ERR": "ERROR", "FATAL": "CRITICAL"}
+_APELIDOS = {"WARN": "WARNING", "ERR": "ERROR", "FATAL": "CRITICAL", "TRACE": "DEBUG", "ALL": ""}
 _ORDEM = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 
 

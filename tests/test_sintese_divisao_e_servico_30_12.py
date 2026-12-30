@@ -198,5 +198,7 @@ def test_cerca_markdown_da_nota_sai_com_frase_antes_e_depois():
     assert "```" not in limpo and "## D" in limpo
     exemplo = "Como escrever:\n```markdown\n# Titulo\n```\n\n## Regras\n- a"
     assert _sem_cerca_da_nota(exemplo) == exemplo
+    ponto = "Here is the structured note.\n\n```markdown\n## Summary\n- a\n```\n\nLet me know if you need more."
+    assert "```" not in _sem_cerca_da_nota(ponto)
     meio = "Texto da nota, sem titulo.\n\n```markdown\n## Exemplo\n- a\n```\n\nMais texto da nota."
     assert _sem_cerca_da_nota(meio) == meio

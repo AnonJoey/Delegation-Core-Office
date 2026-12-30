@@ -298,3 +298,14 @@ def test_volta_da_renomeacao_nao_apaga_edicao_posterior_e_link_proprio_e_reposto
     velha.write_text("---\ntitle: x\n---\n[[2026-08-01-old name#S]]\n", encoding="utf-8")
     r = notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
     assert "old name" not in _read(vault, r["path"])
+
+
+def test_volta_da_renomeacao_com_nota_trocada_por_bytes_ruins_devolve_o_erro(vault, monkeypatch):
+    velha, trocada = vault.cfg.vault / "Reference" / "2026-08-01-old name.md", vault.cfg.vault / "Reference" / "fancy.md"
+
+    def negado(self, alvo):
+        trocada.write_bytes(b"\xff\xfe\xfa")
+        raise PermissionError("em uso")
+    monkeypatch.setattr(type(velha), "rename", negado)
+    assert "error" in notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    assert "old name" in _read(vault, "Reference/plain.md") and trocada.read_bytes() == b"\xff\xfe\xfa"
