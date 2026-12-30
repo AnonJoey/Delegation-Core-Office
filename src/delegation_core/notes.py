@@ -25,12 +25,13 @@ import json
 import logging
 import os
 import re
+import shutil
 import stat
 import sys
 import tempfile
 import threading
 import unicodedata
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from . import locking
 from .arquivos_json import substituir
@@ -924,6 +925,90 @@ def ler_nota(caminho) -> str:
     except UnicodeDecodeError:
         texto = dados.decode("cp1252", errors="replace")
     return texto.replace("\r\n", "\n").replace("\r", "\n")  # como no read_text
+
+
+def ler_texto_de_fora(caminho) -> str:
+    """O texto de um arquivo do usuario (do `_inbox` ou de uma pasta ingerida), na codificacao em que ele esta.
+
+    Lido so como UTF-8 com `errors="replace"`, um `.txt` em cp1252 virava "Reuni\ufffdo" na nota e no indice, e um
+    em UTF-16 (o "Unicode" do Bloco de Notas) gravava um NUL entre as letras, os dois sem erro (30/12/2026).
+    Um arquivo quase todo UTF-8 com um byte estragado segue UTF-8: so vai para cp1252 quem tem mais bytes
+    invalidos do que caracteres acentuados validos.
+    """
+    dados = Path(caminho).read_bytes()
+    if dados[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        texto = dados.decode("utf-16", errors="replace")
+    else:
+        texto = dados.decode("utf-8-sig", errors="replace")
+        trocados = texto.count("\ufffd")
+        if trocados and trocados > sum(1 for c in texto if ord(c) > 127) - trocados:
+            texto = dados.decode("cp1252", errors="replace")
+    return texto.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def nota_do_indice(vault_root, rel) -> "Path | None":
+    """O arquivo da nota que um resultado de busca aponta, ou None se ele nao e nota deste vault.
+
+    O arquivo ingerido fica no indice pelo caminho absoluto, e `vault / "/caminho"` e o proprio arquivo do
+    usuario: a fusao e os backlinks escreviam nele (30/12/2026).
+    """
+    rel = str(rel or "")
+    if not rel or PurePosixPath(rel).is_absolute() or PureWindowsPath(rel).is_absolute():
+        return None
+    if ".." in rel.replace("\\", "/").split("/"):
+        return None
+    f = Path(vault_root) / rel
+    return f if f.is_file() else None
+
+
+def mover_sem_sobrescrever(origem: Path, pasta: Path) -> Path:
+    """Move `origem` para `pasta`, com -2, -3, ... no nome se ja houver um igual, e devolve onde ficou.
+
+    `shutil.move` troca o que esta la: o segundo `relatorio.txt` do `_inbox` apagava o primeiro de `_processed`.
+    """
+    destino = Path(pasta) / origem.name
+    n = 1
+    while destino.exists() or destino.is_symlink():
+        n += 1
+        destino = Path(pasta) / f"{origem.stem}-{n}{origem.suffix}"
+    shutil.move(str(origem), str(destino))
+    return destino
+
+
+def _blocos_do_frontmatter(fm: str) -> dict[str, str]:
+    """{chave: linhas dela como estao escritas}, com as listas e textos de varias linhas junto da chave."""
+    blocos: dict[str, str] = {}
+    chave = ""
+    for linha in fm.splitlines():
+        m = re.match(r"([^\s:#-][^:]*):(?:\s|$)", linha)
+        if m:
+            chave = m.group(1).strip()
+            blocos[chave] = linha
+        elif chave:
+            blocos[chave] += "\n" + linha
+    return blocos
+
+
+def partir_frontmatter(texto: str) -> tuple[str, str]:
+    """(frontmatter sem as cercas, corpo); frontmatter vazio se a nota nao tem um."""
+    if texto.startswith("---\n"):
+        fim = texto.find("\n---\n", 3)
+        if fim != -1:
+            return texto[4:fim + 1].rstrip("\n"), texto[fim + 5:]
+    return "", texto
+
+
+def herdar_frontmatter(texto: str, fm_origem: str, *, vence: bool = False, fora=()) -> str:
+    """`texto` com as chaves de `fm_origem` que lhe faltam; com `vence`, a de origem troca a que ja existe."""
+    fm, corpo = partir_frontmatter(texto)
+    blocos = _blocos_do_frontmatter(fm)
+    antes = dict(blocos)
+    for chave, linhas in _blocos_do_frontmatter(fm_origem).items():
+        if chave not in fora and (vence or chave not in blocos):
+            blocos[chave] = linhas
+    if blocos == antes:
+        return texto
+    return "---\n" + "\n".join(blocos.values()) + "\n---\n" + (corpo if fm else "\n" + corpo)
 
 
 def alias_link_targets(vault_root, folders) -> dict[str, "Path"]:

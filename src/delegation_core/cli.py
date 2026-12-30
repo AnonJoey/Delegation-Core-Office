@@ -1187,14 +1187,20 @@ def cmd_relink(args):
                     lambda msg: console.print(f"[dim]{msg}[/dim]"))
     if job is not None:
         r = job.get("result") or {}
-        console.print(f"[green]✓[/green]  {r.get('linked_notes', 0)} notes updated, "
+        if r.get("error"):
+            console.print(f"[red]{r['error']}[/red]")
+            return 1
+        console.print(f"[green]✓[/green]  {r.get('updated', 0)} notes updated, "
                       f"{r.get('links_added', 0)} links added (by the daemon).")
         return
 
     vault  = VaultManager(cfg)
     result = relink_folder(vault, args.folder, days=days,
                            min_similarity=min_sim, max_links_per_note=max_links)
-    console.print(f"[green]✓[/green]  {result.get('linked_notes', 0)} notes updated, "
+    if result.get("error"):
+        console.print(f"[red]{result['error']}[/red]")
+        return 1
+    console.print(f"[green]✓[/green]  {result.get('updated', 0)} notes updated, "
                   f"{result.get('links_added', 0)} links added.")
     if result.get("errors"):
         for e in result["errors"]:

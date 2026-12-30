@@ -42,6 +42,18 @@ This changelog is derived directly from the canonical versioning recorded across
 - **Saving a setting in the dashboard does not move a running daemon to another vault or embedding model.** With `config.json` changed on disk since the daemon started (`embed-model`, `index-migrate` or an edit by hand), any save made the running daemon take those values without reopening the index. They now apply when the daemon restarts.
 - **The first-open screen and the index quarantine save only their own settings**, so a client token created in between is kept.
 - **`import --map` accepts a trailing slash**, and from Windows to Linux (or back) the rest of the path takes the separator of the destination. Also, `update --check` ignores files left by editors and by the system.
+- **Maintenance does not write to files outside the vault.** A document in `_inbox` that repeated an ingested file was merged into that file, on the user's disk, or a `## Related` list was added to it.
+- **`_processed` and `_failed` keep every original.** A second file with the same name replaced the first; it now gets `-2`, `-3`, and so on, and its `.meta.yaml` follows it.
+- **In agent mode, a note made from `_inbox` keeps the whole text.** The text went through the cleanup meant for model output, where a paragraph starting with "This is" removed the rest of the note, and was cut at 10,000 characters, both without a notice. In the other modes, the note written when the model fails carries the whole text too.
+- **The repair of low-quality notes keeps the frontmatter, the `## Related` list and what comes after it.** Text appended below the list was erased, with `client`, `tags` and `aliases`. In agent mode, where there is no model, notes are left alone. Notes too short or too long for the model no longer take the places of the run, and one that did not improve goes to the end of the queue.
+- **`repair-empty-source --apply` changes only the note with the name of the source.** `plan.html` reached every note with "plan" in its name. When another source of the same name has text, nothing is changed and `ambiguous_sources` lists it. The change goes to the vault history, when that is on.
+- **Notes in `Sessions` and the other never-merge folders do not receive a merge from a file sent to another folder.**
+- **Text files in cp1252 and UTF-16 are read with their accents** in `_inbox`, ingested folders and `convert_to_markdown`.
+- **Text shared by two ingested files stays in the search index when one of them changes or is forgotten.** Files indexed before this version without their repeated text need one `ingest --force` to gain this.
+- **Two configured sources, one inside the other, no longer index the same files again on every run**, and `ingest_configured` lists the files that failed.
+- **A broken link in a notes folder (the lock file of Emacs is one) no longer stops the reindex, `relink` and the note list.**
+- **`relink` says how many notes it changed**, answers with an error when the folder does not exist, and leaves the originals in `_inbox` and `_processed` alone. A `folder_hint` with `..` is ignored.
+- **A Markdown file split into sections gives its `client` and `tags` to every section**, and a spreadsheet cell with `|` or a line break no longer breaks the converted table.
 - **Documentation.** `compress`, `ask_vault` and search summaries are described for each engine mode, the network table includes PyPI and the dashboard download, the token paragraph says which token goes where, and `ocr-setup` is spelled as the command is.
 
 ---

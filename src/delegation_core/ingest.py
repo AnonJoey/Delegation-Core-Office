@@ -214,9 +214,14 @@ def _remove_file_entries(grafias: set) -> int:
                 files = entry.get("files") if isinstance(entry, dict) else None
                 if not isinstance(files, dict):
                     continue
-                for caminho in [c for c in files if _alvo(c)]:
+                alcancados = [c for c in files if _alvo(c)]
+                for caminho in alcancados:
                     del files[caminho]
                     removidos += 1
+                if alcancados:
+                    # O arquivo que ficou sem linha por repetir o esquecido volta a ser lido na proxima ingestao.
+                    for caminho in [c for c, v in files.items() if isinstance(v, (list, tuple)) and len(v) >= 3]:
+                        del files[caminho]
             if removidos:
                 _atomic_write_registry(fresh)
     except Exception as e:
@@ -545,6 +550,20 @@ def _janelas_de_linhas(normas: list[str], janela_chars: int):
         soma -= len(normas[ini]) + 1
 
 
+def _linhas_de(texto: str) -> set[str]:
+    """As linhas do texto como o deduplicador as compara."""
+    return set(DeduplicadorDeTexto._linhas(texto)[2])
+
+
+def _perdeu_linhas(indexado: str, novo: str) -> bool:
+    """Alguma linha que o indice guarda deste arquivo saiu dele? Pedaco de linha (o corte dos trechos) nao conta."""
+    faltam = _linhas_de(indexado) - _linhas_de(novo)
+    if not faltam:
+        return False
+    corrido = " ".join(novo.split()).casefold()
+    return any(linha not in corrido for linha in faltam)
+
+
 class DeduplicadorDeTexto:
     """Tira de um texto as sequencias de linhas que ja apareceram antes na mesma fonte.
 
@@ -621,6 +640,22 @@ class IngestManager:
         except Exception as e:
             logger.warning("Nao consegui conferir o indice para %s (%s); confiando no carimbo", source_key, e)
             return None
+
+    def _tem_linha(self, f_str: str) -> bool:
+        """O indice tem linha deste arquivo, por qualquer fonte (duas fontes, uma dentro da outra)?"""
+        try:
+            return bool(self._vault.collection.get(where={"path": f_str}, include=["metadatas"]).get("ids"))
+        except Exception:  # noqa: BLE001 - na duvida, reindexa
+            return False
+
+    def _texto_no_indice(self, f_str: str) -> str:
+        """O texto que o indice guarda deste arquivo, ou vazio se nao der para ler."""
+        try:
+            linhas = self._vault.collection.get(where={"path": f_str}, include=["documents"])
+            return "\n".join(d for d in (linhas.get("documents") or []) if d)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Dedup: could not read the indexed text of %s: %s", f_str, e)
+            return ""
 
     def _apagar_trechos_que_sobraram(self, f_str: str, manter: set[str]) -> int:
         """Apaga as linhas externas de `f_str` cujo id nao esta em `manter`."""
@@ -802,6 +837,8 @@ class IngestManager:
         # para os que vierem depois. So sao lidos quando algum arquivo de texto
         # precisa ser indexado, para que uma fonte sem mudanca nao custe leitura.
         a_semear: list[Path] = []
+        # Um arquivo ja indexado perdeu linhas: elas podem ter ficado fora de outro por serem repetidas.
+        perdeu_linhas = False
         # A primeira copia de um trecho repetido e a mais antiga: a retomada de
         # sessao grava a copia depois do original.
         def _mtime(f: Path) -> float:
@@ -834,7 +871,8 @@ class IngestManager:
                         skipped_unchanged.append(f_str)
                         new_cached_files[f_str] = list(c_info[:3])
                         continue
-                    if c_info[0] == f_mtime and c_info[1] == f_size and presentes is not None and f_str not in presentes:
+                    if (c_info[0] == f_mtime and c_info[1] == f_size and presentes is not None
+                            and f_str not in presentes and not self._tem_linha(f_str)):
                         reingeridos_sem_linhas.append(f_str)
                     elif c_info[0] == f_mtime and c_info[1] == f_size:
                         # Counted as unchanged, NOT as indexed. Reporting a skip
@@ -843,11 +881,12 @@ class IngestManager:
                         # plausible on a run that embedded nothing at all, which is
                         # the one case where the operator needs to know.
                         skipped_unchanged.append(f_str)
-                        new_cached_files[f_str] = [f_mtime, f_size]
+                        new_cached_files[f_str] = list(c_info[:3])
                         if dedup is not None and f.suffix.lower() in _DEDUP_SUFIXOS:
                             a_semear.append(f)
                         continue
 
+            removidas = 0
             try:
                 content = extract(f)
                 if not content or not content.strip():
@@ -863,10 +902,15 @@ class IngestManager:
                 if dedup is not None and f.suffix.lower() in _DEDUP_SUFIXOS:
                     for anterior in a_semear:
                         try:
-                            dedup.semear(extract(anterior) or "")
+                            # Do arquivo que entrou sem as linhas repetidas, o que vale e o que o indice guarda:
+                            # semear com o texto inteiro dizia "ja indexado" para linha que nao esta la.
+                            parcial = len(new_cached_files.get(str(anterior), ())) >= 3
+                            dedup.semear(self._texto_no_indice(str(anterior)) if parcial else extract(anterior) or "")
                         except Exception as e:  # o arquivo pulado nao e o que esta sendo indexado
                             logger.warning("Dedup: could not read %s: %s", anterior.name, e)
                     a_semear.clear()
+                    if f_str in cached_files and not perdeu_linhas:
+                        perdeu_linhas = _perdeu_linhas(self._texto_no_indice(f_str), content)
                     content, removidas = dedup.filtrar(content)
                     linhas_repetidas += removidas
                     if not content.strip():
@@ -922,7 +966,7 @@ class IngestManager:
                 # um arquivo de 13 trechos reescrito com 1 ficou com 14 linhas.
                 trechos_velhos += self._apagar_trechos_que_sobraram(f_str, ids_gravados)
                 indexed.append(f_str)
-                new_cached_files[f_str] = [f_mtime, f_size]
+                new_cached_files[f_str] = [f_mtime, f_size, "partial"] if removidas else [f_mtime, f_size]
             except DatalessFileError as e:
                 logger.warning("Dataless file %s: %s", f.name, e)
                 skipped_dataless.append(f.name)
@@ -936,6 +980,8 @@ class IngestManager:
                 skipped_unreadable.append(f.name)
                 errors.append(f"{f.name}: {e}")
 
+        dependentes = [k for k, c in {**cached_files, **new_cached_files}.items()
+                       if perdeu_linhas and len(c) >= 3 and k not in indexed]
         if fonte_pai is not None:
             merged_files = dict(cached_files)
             merged_files.update(new_cached_files)
@@ -945,7 +991,10 @@ class IngestManager:
                 "files": merged_files,
             })
         else:
-            merged_files = dict(cached_files) if (not force and not source.is_file()) else {}
+            # Com `force`, so fica o carimbo do arquivo que sumiu do disco: sem ele o `ingest_status` deixava de
+            # avisar que o texto do arquivo apagado ainda responde busca.
+            merged_files = {k: c for k, c in cached_files.items()
+                            if not source.is_file() and (not force or not Path(k).exists())}
             merged_files.update(new_cached_files)
             source_entry = {
                 "last_indexed":           now,
@@ -959,7 +1008,14 @@ class IngestManager:
                 "exclude":                patterns if patterns else None,
                 "files":                  merged_files,
             }
+        for k in dependentes:
+            merged_files.pop(k, None)
         _update_source_entry(source_key, source_entry)
+        if dependentes:
+            # Sem o carimbo, estes voltam a ser lidos agora, contra o que o indice tem depois da mudanca.
+            segunda = self.ingest(source_path, recursive=recursive, exclude=exclude)
+            indexed.extend([k for k in dependentes if k not in indexed][:segunda.get("indexed", 0)])
+            errors.extend(segunda.get("errors", []))
 
         total_skipped = len(skipped_empty) + len(skipped_unreadable) + len(skipped_dataless)
         result = {
@@ -1035,7 +1091,8 @@ class IngestManager:
             "configured_count": len(results),
             "indexed": sum(result.get("indexed", 0) for result in results),
             "skipped": sum(result.get("skipped", 0) for result in results),
-            "errors": [result["error"] for result in results if "error" in result],
+            "errors": [result["error"] for result in results if "error" in result]
+                      + [e for result in results for e in result.get("errors", [])],
         }
 
     def forget(self, source_path: str) -> dict:

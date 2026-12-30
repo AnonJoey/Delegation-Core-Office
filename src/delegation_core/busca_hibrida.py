@@ -199,7 +199,7 @@ def _sincronizar_em_fundo(cfg, idx) -> bool:
 def sincronizar(cfg, idx=None) -> dict:
     """Poe o indice lexico em dia com as notas escritas a mao (gerada fica de fora)."""
     from .listagem_vault import notas_do_vault
-    from .notes import classificar_caminho, pasta_da_nota
+    from .notes import classificar_caminho
 
     # `is None`, e nao `or`: IndiceLexico tem __len__, entao um indice VAZIO e
     # falso, e `idx or _indice(cfg)` recursava _indice -> sincronizar -> _indice

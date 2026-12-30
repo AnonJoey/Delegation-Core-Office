@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .notes import _aliases_em_ordem, frontmatter_aliases, yaml_quote_scalar  # noqa: F401  (mora no notes; reexportada)
-from .notes import gravar_nota
+from .notes import gravar_nota, ler_nota, nota_do_indice
 
 logger = logging.getLogger("linker")
 
@@ -212,10 +212,10 @@ def inject_backlinks(vault_manager, source_stem: str, target_paths: list,
     updated = 0
     for rel_path in target_paths:
         try:
-            f = cfg.vault / rel_path
-            if not f.exists():
+            f = nota_do_indice(cfg.vault, rel_path)
+            if f is None:
                 continue
-            content = f.read_text(encoding="utf-8-sig")
+            content = ler_nota(f)
             if source_stem in existing_targets(content):
                 continue
             updated_content = add_related_links(content, [f"- {format_link(source_stem, source_title)}"])
@@ -255,7 +255,7 @@ def relink_folder(
     """
     cfg = vault_manager.cfg
     target = cfg.vault / folder
-    if not target.exists():
+    if not target.exists() or ".." in Path(folder).parts or Path(folder).is_absolute():
         return {"error": f"Folder not found in vault: {folder}"}
 
     threshold = min_similarity if min_similarity is not None else cfg.search_threshold
@@ -271,9 +271,14 @@ def relink_folder(
 
     md_files = []
     for f in target.rglob("*.md"):
-        if cutoff is not None and f.stat().st_mtime < cutoff:
+        try:
+            if cutoff is not None and f.stat().st_mtime < cutoff:
+                continue
+        except OSError:   # atalho sem alvo (a trava do Emacs, `.#nota.md`) ou nota apagada no meio
             continue
         rel = f.relative_to(cfg.vault).as_posix()
+        if rel.startswith("_"):   # _inbox, _processed e _dump guardam originais, nao notas
+            continue
         if VaultManager.classify_path(rel)[0] == "generated":
             continue
         md_files.append(f)
@@ -292,7 +297,7 @@ def relink_folder(
 
     for f in md_files:
         try:
-            content = f.read_text(encoding="utf-8-sig")
+            content = ler_nota(f)
             results["processed"] += 1
 
             body = strip_frontmatter(content).strip()
@@ -341,7 +346,7 @@ def relink_folder(
 
             # Read again after the search, as in post_write_links: writing the copy from before it erased
             # what entered the note during the search. A link the note gained meanwhile is not added twice.
-            atual = f.read_text(encoding="utf-8-sig")
+            atual = ler_nota(f)
             if atual != content:
                 ja = existing_targets(atual)
                 pares = [(lk, cm) for lk, cm in zip(new_links, new_link_paths) if Path(cm).stem not in ja]

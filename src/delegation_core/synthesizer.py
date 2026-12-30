@@ -372,6 +372,12 @@ async def synthesize(engine, sidecar: dict, content: str, filename: str, fmt: st
     Uses cfg.synthesis_lang to select prompt language.
     Falls back to a minimal raw-content dump on synthesis failure.
     """
+    # Sem modelo, a nota e o proprio texto do usuario. Ele passava por `sanitize_note`, feito para saida de
+    # modelo (um paragrafo comecado por "This is" apagava tudo dali ate o fim), e era cortado em 10.000
+    # caracteres, os dois sem aviso (30/12/2026).
+    if getattr(engine.cfg, "is_agent_mode", False) is True:
+        return content
+
     lang = getattr(engine.cfg, "synthesis_lang", "en")
     prompts = _PROMPTS.get(lang, _PROMPTS["en"])
 
@@ -411,8 +417,9 @@ async def synthesize(engine, sidecar: dict, content: str, filename: str, fmt: st
         client_line = f"\nclient: {yaml_quote_scalar(client)}" if client else ""
         note = (
             f"---\ntitle: {yaml_quote_scalar(title)}\ndate: {today}\nsynthesis: failed{client_line}\n---\n\n"
-            f"## Raw Content\n\n{content[:SYNTHESIS_INPUT_CHAR_LIMIT]}"
+            f"## Raw Content\n\n{content}"
         )
+        truncated = False
 
     if truncated:
         note += (

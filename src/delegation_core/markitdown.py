@@ -7,8 +7,11 @@ Converte PDF, DOCX, XLSX, PPTX, CSV e HTML para Markdown limpo pronto para o Obs
 from __future__ import annotations
 
 import csv
+import io
 from pathlib import Path
 from typing import Optional
+
+from .notes import ler_texto_de_fora
 
 
 class UnsupportedFormatError(ValueError):
@@ -56,7 +59,7 @@ class MarkItDown:
             raise UnsupportedFormatError(f"Formato não suportado: {ext}")
 
     def _convert_text(self, path: Path) -> str:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return ler_texto_de_fora(path)
 
     def _convert_pdf(self, path: Path) -> str:
         try:
@@ -160,7 +163,7 @@ class MarkItDown:
             rows = []
             for row in sheet.iter_rows(values_only=True):
                 if any(v is not None for v in row):
-                    rows.append([str(v) if v is not None else "" for v in row])
+                    rows.append([self._celula(str(v)) if v is not None else "" for v in row])
             if rows:
                 headers = rows[0]
                 lines.append("| " + " | ".join(headers) + " |")
@@ -176,7 +179,7 @@ class MarkItDown:
 
     def _convert_csv(self, path: Path, delimiter: str = ",") -> str:
         lines = [f"# {path.stem}\n"]
-        with open(path, mode="r", encoding="utf-8", errors="replace") as f:
+        with io.StringIO(ler_texto_de_fora(path)) as f:
             reader = csv.reader(f, delimiter=delimiter)
             rows = [r for r in reader if any(cell.strip() for cell in r)]
             if not rows:
@@ -203,7 +206,7 @@ class MarkItDown:
         except ImportError:
             raise RuntimeError("beautifulsoup4 não está instalado.")
 
-        soup = BeautifulSoup(path.read_text(encoding="utf-8", errors="replace"), "html.parser")
+        soup = BeautifulSoup(ler_texto_de_fora(path), "html.parser")
         for tag in soup(["script", "style", "nav", "footer"]):
             tag.decompose()
 
@@ -340,7 +343,7 @@ class MarkItDown:
         lines.append("")
 
     def _convert_code_block(self, path: Path, lang: str) -> str:
-        content = path.read_text(encoding="utf-8", errors="replace")
+        content = ler_texto_de_fora(path)
         return f"# {path.stem}\n\n```{lang}\n{content}\n```"
 
 

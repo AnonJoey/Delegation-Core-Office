@@ -20,7 +20,7 @@ Texto em comum (servidor, 10/12/2026):
 import logging
 import re
 
-from .notes import gravar_nota
+from .notes import gravar_nota, ler_nota, nota_do_indice
 
 logger = logging.getLogger("merger")
 
@@ -104,7 +104,8 @@ def try_merge(
     What was redacted from the incoming text is appended to `cobertura` when given.
 
     Merge is skipped when:
-      - the root folder is in _NEVER_MERGE_FOLDERS
+      - the root folder, of the incoming file or of the target note, is in _NEVER_MERGE_FOLDERS
+      - the target is not a note of this vault (an ingested file is indexed by its absolute path)
       - raw_text exceeds _MAX_INCOMING (this is a standalone artifact)
       - the best matching existing note exceeds _MAX_TARGET
       - less than _MIN_TEXTO_EM_COMUM of the incoming text is already in it
@@ -120,14 +121,17 @@ def try_merge(
     for hit in hits:
         if hit.get("similarity", 0) < cfg.merge_threshold:
             continue
-        existing_path = cfg.vault / hit["path"]
-        if not existing_path.exists():
+        existing_path = nota_do_indice(cfg.vault, hit.get("path"))
+        if existing_path is None:
+            continue
+        # A guarda acima olha a pasta do arquivo que chega; a nota que recebe tambem pode ser registro cronologico.
+        if hit["path"].split("/", 1)[0].lower() in _never_merge(cfg):
             continue
         if existing_path.stat().st_size > _MAX_TARGET:
             logger.debug("Skipping merge into %s — target too large", hit["path"])
             continue
 
-        existing_text = existing_path.read_text(encoding="utf-8-sig")
+        existing_text = ler_nota(existing_path)
         comum = texto_em_comum(raw_text or note_content, existing_text)
         if comum < _MIN_TEXTO_EM_COMUM:
             logger.debug("Skipping merge into %s: %.0f%% of the text in common", hit["path"], 100 * comum)

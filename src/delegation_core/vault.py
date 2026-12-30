@@ -112,6 +112,14 @@ def _load_registry_for_links() -> dict:
     return _load_registry()
 
 
+def _mtime(f: Path) -> float:
+    """O mtime, ou 0 para o arquivo que nao se le: um atalho sem alvo derrubava a listagem inteira."""
+    try:
+        return f.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 class VaultManager:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -1081,7 +1089,11 @@ class VaultManager:
             for f in folder_path.rglob("*.md"):
                 rel = f.relative_to(self.cfg.vault).as_posix()
                 on_disk.add(rel)
-                mtime = f.stat().st_mtime
+                try:
+                    mtime = f.stat().st_mtime
+                except OSError as e:   # atalho sem alvo (a trava do Emacs, `.#nota.md`) ou nota apagada no meio
+                    logger.warning("Could not stat %s: %s", f.name, e)
+                    continue
                 if not force and abs(state.get(rel, 0) - mtime) < 0.001:
                     skipped += 1
                     continue
@@ -1233,7 +1245,7 @@ class VaultManager:
         if not folder_path.exists():
             return []
         from .facetas import data_do_arquivo  # pela data da nota: o mtime muda com o sync e a manutencao
-        files = sorted(folder_path.rglob("*.md"), key=lambda f: (data_do_arquivo(f), f.stat().st_mtime), reverse=True)
+        files = sorted(folder_path.rglob("*.md"), key=lambda f: (data_do_arquivo(f), _mtime(f)), reverse=True)
         return [self._note_row(f) for f in files[:limit]]
 
     def _note_row(self, f: Path) -> dict:
@@ -1291,7 +1303,7 @@ class VaultManager:
         if not target.is_dir():
             return {"error": f"Not a directory: {dir_rel}"}
 
-        files = sorted(target.glob("*.md"), key=lambda f: f.stat().st_mtime, reverse=True)
+        files = sorted(target.glob("*.md"), key=_mtime, reverse=True)
         page = files[offset:offset + limit]
         return {"dir": dir_rel, "total": len(files), "offset": offset,
                 "limit": limit, "has_more": offset + len(page) < len(files),
@@ -1402,7 +1414,7 @@ class VaultManager:
             return {"count": 0, "files": [], "unsupported": [], "inbox_path": str(inbox)}
 
         supported, unsupported = [], []
-        for f in sorted(inbox.iterdir(), key=lambda f: f.stat().st_mtime, reverse=True):
+        for f in sorted(inbox.iterdir(), key=_mtime, reverse=True):
             if not f.is_file():
                 continue
             entry = {

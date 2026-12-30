@@ -24,20 +24,23 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+from .arquivos_json import gravar_json, ler_json
 from .classifier import classify
 from .extractor import SUPPORTED, extract, format_label, is_no_text_stub
 from .junk import is_junk
 from .linker import (  # noqa: F401 — some re-exported
-    clean_display, ensure_aliases, inject_backlinks, relink_folder, wikilinks,
+    add_related_links, clean_display, ensure_aliases, existing_targets, inject_backlinks, relink_folder, wikilinks,
 )
 from .merger import try_merge
 from . import raiz_vault
 from .config import resolve_folder
 from .sidecar import is_sidecar, load as load_sidecar, resolve_folder_hint, sidecar_for
 from .splitter import inject_sibling_links, should_split
-from .synthesizer import synthesize
-from .notes import criar_nota, gravar_nota
-from .vault import safe_filename, yaml_quote_scalar, yaml_unquote_scalar
+from .synthesizer import SYNTHESIS_INPUT_CHAR_LIMIT, synthesize
+from .notes import (
+    criar_nota, gravar_nota, herdar_frontmatter, ler_nota, mover_sem_sobrescrever, partir_frontmatter,
+)
+from .vault import safe_filename, yaml_unquote_scalar
 
 from .config import lang_instruction as _frase_de_idioma, with_lang as _com_idioma
 
@@ -47,6 +50,11 @@ from .config import lang_instruction as _frase_de_idioma, with_lang as _com_idio
 _PASTA_DE_TOCOS = "Reference"
 
 logger = logging.getLogger("organizer")
+
+#: Chaves que a propria sintese escreve: a nota sintetizada de novo nao herda as antigas.
+_SO_DA_ORIGEM = frozenset({"quality_score", "quality_issues", "needs_review", "synthesis"})
+#: Nota sintetizada a partir de menos que isto nao tem o que melhorar.
+_MIN_PARA_HEAL = 50
 
 # ── merge opt-out (ported forward from the 0.1.0 hardening of field deployment A) ───────────────
 # The v5.1 refactor kept automatic size-based merge suppression but dropped the
@@ -192,6 +200,11 @@ def _inject_quality_frontmatter(
     return f"---\n{quality_yaml}\n---\n\n{content}"
 
 
+def _arquivo_das_tentativas() -> Path:
+    from .config import CONFIG_DIR
+    return CONFIG_DIR / "heal_tentativas.json"
+
+
 async def heal(engine, vault_manager) -> dict:
     """Re-synthesize low-quality notes. Bounded by cfg.heal_per_run per call.
 
@@ -201,68 +214,55 @@ async def heal(engine, vault_manager) -> dict:
     cfg = vault_manager.cfg
     all_candidates = vault_manager.get_notes_needing_repair()
     total_needing = len(all_candidates)
-    candidates = all_candidates[:cfg.heal_per_run]
+    if getattr(cfg, "is_agent_mode", False) is True:
+        # Sem modelo nao ha o que melhorar: a "nova" sintese era o proprio corpo, e a nota era regravada com ele.
+        return {"healed": 0, "failed": 0, "remaining": total_needing, "skipped": "agent_mode"}
+
+    # A nota curta demais, ou maior do que o modelo le de uma vez, nao gasta vaga da rodada: dez `.txt` curtos
+    # ocupavam as dez vagas para sempre. A que ja foi tentada sem melhorar vai para o fim da fila.
+    tentadas = ler_json(_arquivo_das_tentativas())
+    fila = []
+    for note in all_candidates:
+        fm, corpo = partir_frontmatter(note["content"])
+        related = re.search(r"\n##+[ \t]*Related[ \t]*\n", corpo)
+        # Do `## Related` em diante nada vai ao modelo nem sai da nota: o texto anexado depois dele sumia.
+        corpo, resto = (corpo[:related.start()], corpo[related.start():]) if related else (corpo, "")
+        if _MIN_PARA_HEAL <= len(corpo.strip()) <= SYNTHESIS_INPUT_CHAR_LIMIT:
+            fila.append((note, fm, corpo.strip(), resto))
+    fila.sort(key=lambda x: tentadas.get(x[0]["path"], ""))
+    candidates = fila[:cfg.heal_per_run]
 
     healed = failed = 0
     today_str = datetime.now().strftime("%Y-%m-%d")
 
-    for note in candidates:
-        note_path = cfg.vault / note["path"]
-        content = note["content"]
-
-        # Preserve original title/date before stripping frontmatter
-        orig_fm: dict = {}
-        body = content
-        if content.startswith("---\n"):
-            close = content.find("\n---\n", 4)
-            if close != -1:
-                for line in content[4:close].splitlines():
-                    if ":" in line:
-                        k, v = line.split(":", 1)
-                        if k.strip() in ("title", "date", "ai_generated"):
-                            orig_fm[k.strip()] = yaml_unquote_scalar(v)
-                body = content[close + 5:]
-
-        related_match = re.search(r"\n## Related\b", body)
-        if related_match:
-            body = body[:related_match.start()]
-        body = body.strip()
-
-        if len(body) < 50:
-            failed += 1
-            continue
-
+    for note, fm, body, resto in candidates:
+        tentadas[note["path"]] = datetime.now().isoformat(timespec="seconds")
         try:
+            note_path = cfg.vault / note["path"]
             folder = note["path"].split("/")[0]
             note_stem = Path(note["path"]).stem
-            title_hint = orig_fm.get("title") or note_stem
-            synthesized = await synthesize(engine, {}, body, title_hint, "md", today_str)
+            titulo = re.search(r"^title:(.*)$", fm, re.M)
+            titulo = yaml_unquote_scalar(titulo.group(1)) if titulo else ""
+            synthesized = await synthesize(engine, {}, body, titulo or note_stem, "md", today_str)
             q_score, q_issues = _synthesis_quality(synthesized, body)
+            sintese_falhou = re.search(r"^synthesis: failed\s*$", partir_frontmatter(synthesized)[0], re.M)
 
-            if q_score >= cfg.quality_threshold:
+            if q_score >= cfg.quality_threshold and not sintese_falhou:
                 healed_content = _inject_quality_frontmatter(
                     synthesized, q_score, q_issues, needs_review=False
                 )
-                # Restore original title/date if the synthesizer didn't produce frontmatter
-                if orig_fm and healed_content.startswith("---\n"):
-                    close = healed_content.find("\n---\n", 4)
-                    if close != -1:
-                        fm_text = healed_content[4:close]
-                        for key in ("title", "date", "ai_generated"):
-                            if key in orig_fm and f"{key}:" not in fm_text:
-                                value = (
-                                    yaml_quote_scalar(orig_fm[key])
-                                    if key == "title"
-                                    else orig_fm[key]
-                                )
-                                fm_text = f"{key}: {value}\n" + fm_text
-                        healed_content = f"---\n{fm_text}\n---\n{healed_content[close + 5:]}"
+                # O frontmatter da nota vale mais que o que o modelo inventou para ela.
+                healed_content = herdar_frontmatter(healed_content, fm, vence=True, fora=_SO_DA_ORIGEM)
+                healed_content = healed_content.rstrip() + "\n" + resto
 
                 # Re-inject wikilinks using search_threshold (not merge_threshold)
-                hits = vault_manager.search(healed_content[:600], limit=5)
-                links = wikilinks(hits, cfg.search_threshold, cfg.vault)
+                hits = [h for h in vault_manager.search(healed_content[:600], limit=5)
+                        if h.get("path") != note["path"]]
+                ja = existing_targets(healed_content)
+                links = [lk for lk in wikilinks(hits, cfg.search_threshold, cfg.vault).splitlines()
+                         if not existing_targets(lk) & ja]
                 if links:
-                    healed_content = healed_content.rstrip() + f"\n\n## Related\n{links}\n"
+                    healed_content = add_related_links(healed_content, links)
                     linked_paths = [h["path"] for h in hits
                                     if h.get("similarity", 0) >= cfg.search_threshold]
                     inject_backlinks(vault_manager, note_stem, linked_paths)
@@ -270,15 +270,23 @@ async def heal(engine, vault_manager) -> dict:
                 gravar_nota(note_path, healed_content)
                 vault_manager.index_note(
                     healed_content,
-                    {"title": orig_fm.get("title") or note_stem, "path": note["path"], "folder": folder},
+                    {"title": titulo or note_stem, "path": note["path"], "folder": folder},
                 )
                 healed += 1
+                tentadas.pop(note["path"], None)
                 logger.info("Healed %s (score: %.2f)", note["path"], q_score)
             else:
                 failed += 1
         except Exception as e:
             logger.warning("Heal failed for %s: %s", note["path"], e)
             failed += 1
+
+    if candidates:
+        precisam = {n["path"] for n in all_candidates}
+        try:
+            gravar_json(_arquivo_das_tentativas(), {k: v for k, v in tentadas.items() if k in precisam})
+        except OSError as e:
+            logger.warning("Could not save the heal attempts: %s", e)
 
     if healed > 0:
         from .config import vault_health_cache
@@ -292,6 +300,7 @@ async def heal(engine, vault_manager) -> dict:
         "healed": healed,
         "failed": failed,
         "remaining": total_needing - len(candidates),
+        "not_healable": total_needing - len(fila),
     }
 
 
@@ -338,7 +347,7 @@ async def run(engine, vault_manager) -> dict:
             # ingest.py has always checked .strip() here; this path had not.
             if not raw_text or not raw_text.strip():
                 results["errors"].append(f"{f.name}: extraction returned no text (scanned or protected?)")
-                shutil.move(str(f), str(failed / f.name))
+                mover_sem_sobrescrever(f, failed)
                 continue
 
             # Um toco de extracao vazia e texto VALIDO: nao-vazio, com mais de
@@ -382,15 +391,14 @@ async def run(engine, vault_manager) -> dict:
                 results.setdefault("stubs", []).append(
                     f"{f.name} → {rel_toco} (no text layer, no synthesis)"
                 )
-                shutil.move(str(f), str(processed / f.name))
-                _archive_sidecar(f, processed, results)
+                _archive_sidecar(f, mover_sem_sobrescrever(f, processed), results)
                 logger.info("No-text stub for %s → %s", f.name, caminho)
                 continue
 
             junk_reason = is_junk(f.name, raw_text)
             if junk_reason:
                 results["junk"].append(f"{f.name}: skipped — {junk_reason}")
-                shutil.move(str(f), str(processed / f.name))
+                mover_sem_sobrescrever(f, processed)
                 continue
 
             sc  = load_sidecar(f)
@@ -408,11 +416,14 @@ async def run(engine, vault_manager) -> dict:
                 folder = await classify(engine, cfg.vault_folders, f.name, raw_text, fmt)
 
             # ── Recursive split path (v0.3) ────────────────────────────────
-            sections = should_split(raw_text, f, cfg)
+            # O frontmatter do arquivo vale para a nota inteira: dividido junto, virava a secao "Introduction", e as
+            # outras secoes ficavam sem `client` e sem `tags`.
+            fm_do_arquivo, corpo_do_arquivo = partir_frontmatter(raw_text)
+            sections = should_split(corpo_do_arquivo, f, cfg)
             if sections:
                 created_paths = await _process_sections(
                     engine, vault_manager, cfg,
-                    sections, sc, fmt, folder, f, today_str, results, no_merge,
+                    sections, sc, fmt, folder, f, today_str, results, no_merge, fm_do_arquivo,
                 )
                 if len(created_paths) > 1:
                     n = inject_sibling_links(vault_manager, created_paths, cfg)
@@ -420,8 +431,7 @@ async def run(engine, vault_manager) -> dict:
                         results.setdefault("linked_recursive", []).append(
                             f"{f.name}: {n} notes cross-linked"
                         )
-                shutil.move(str(f), str(processed / f.name))
-                _archive_sidecar(f, processed, results)
+                _archive_sidecar(f, mover_sem_sobrescrever(f, processed), results)
                 continue
             # ── end recursive split path ───────────────────────────────────
 
@@ -437,6 +447,7 @@ async def run(engine, vault_manager) -> dict:
             else:
                 note_content = raw_text
 
+            note_content = herdar_frontmatter(note_content, fm_do_arquivo, fora=_SO_DA_ORIGEM)
             hits = vault_manager.search(note_content[:600], limit=5)
             cobertos: list = []
 
@@ -471,15 +482,13 @@ async def run(engine, vault_manager) -> dict:
                                     if h.get("similarity", 0) >= cfg.merge_threshold]
                     inject_backlinks(vault_manager, dest.stem, linked_paths)
 
-            shutil.move(str(f), str(processed / f.name))
-
-            _archive_sidecar(f, processed, results)
+            _archive_sidecar(f, mover_sem_sobrescrever(f, processed), results)
 
         except Exception as e:
             logger.error("Failed %s: %s", f.name, e)
             results["errors"].append(f"{f.name}: {e}")
             try:
-                shutil.move(str(f), str(failed / f.name))
+                mover_sem_sobrescrever(f, failed)
             except Exception:
                 pass
 
@@ -488,12 +497,16 @@ async def run(engine, vault_manager) -> dict:
     return results
 
 
-def _archive_sidecar(src: Path, processed: Path, results: dict):
-    """Move the .meta.yaml sidecar (if any) for src into processed/."""
-    sc_path = sidecar_for(processed / src.name) or sidecar_for(src)
+def _archive_sidecar(src: Path, arquivado: Path, results: dict):
+    """Move the .meta.yaml sidecar (if any) for src next to the archived file, under the archived file's name."""
+    sc_path = sidecar_for(src)
     if sc_path and sc_path.exists():
         try:
-            shutil.move(str(sc_path), str(processed / sc_path.name))
+            destino = arquivado.parent / (arquivado.stem + sc_path.name[len(src.stem):])
+            if destino.exists():
+                mover_sem_sobrescrever(sc_path, arquivado.parent)
+            else:
+                shutil.move(str(sc_path), str(destino))
             results["sidecars_archived"].append(sc_path.name)
         except Exception as e:
             logger.warning("Could not archive sidecar %s: %s", sc_path.name, e)
@@ -509,6 +522,7 @@ async def _process_sections(
     today_str: str,
     results: dict,
     no_merge: bool = False,
+    fm_do_arquivo: str = "",
 ) -> list[str]:
     """Synthesize, merge-or-file each section from a recursive split.
 
@@ -538,6 +552,7 @@ async def _process_sections(
             else:
                 note_content = section_text
 
+            note_content = herdar_frontmatter(note_content, fm_do_arquivo, fora=_SO_DA_ORIGEM | {"title", "aliases"})
             hits = vault_manager.search(note_content[:600], limit=5)
             cobertos: list = []
             if no_merge:
@@ -582,7 +597,7 @@ def _archive_sidecars(sidecar_files: list[Path], processed: Path, results: dict)
     for sc in sidecar_files:
         if sc.exists():
             try:
-                shutil.move(str(sc), str(processed / sc.name))
+                mover_sem_sobrescrever(sc, processed)
                 results["sidecars_archived"].append(sc.name)
             except Exception as e:
                 logger.warning("Could not archive orphan sidecar %s: %s", sc.name, e)
@@ -690,7 +705,7 @@ async def _write_summary(engine, cfg, results: dict):
 
     date_str = datetime.now().strftime("%Y-%m-%d %H:%M")
     section  = f"\n\n## Run {date_str}\n\n{body}\n"
-    existing = summary_path.read_text(encoding="utf-8") if summary_path.exists() else ""
+    existing = ler_nota(summary_path) if summary_path.exists() else ""
     if existing:
         gravar_nota(summary_path, existing.rstrip() + section)
     else:

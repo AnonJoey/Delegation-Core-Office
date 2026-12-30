@@ -12,9 +12,11 @@ Recursive split helpers (v0.3):
 """
 
 import csv as _csv
+import io
 import json
 import logging
 from pathlib import Path
+from .notes import ler_texto_de_fora
 from .procs import sem_janela
 
 logger = logging.getLogger("extractor")
@@ -267,11 +269,11 @@ def _imagem(path: Path) -> str:
 
 
 def _text(path: Path) -> str:
-    return path.read_text(encoding="utf-8", errors="replace")
+    return ler_texto_de_fora(path)
 
 
 def _json(path: Path) -> str:
-    raw = path.read_text(encoding="utf-8", errors="replace")
+    raw = ler_texto_de_fora(path)
     try:
         data = json.loads(raw)
         return json.dumps(data, indent=2, ensure_ascii=False)
@@ -281,7 +283,7 @@ def _json(path: Path) -> str:
 
 def _csv_to_md(path: Path) -> str:
     rows = []
-    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
+    with io.StringIO(ler_texto_de_fora(path), newline="") as fh:
         reader = _csv.reader(fh)
         for i, row in enumerate(reader):
             if not any(c.strip() for c in row):
@@ -316,7 +318,7 @@ def _html(path: Path) -> str:
     no inbox em 03/09 eram `.html`.
     """
     from bs4 import BeautifulSoup
-    raw = path.read_text(encoding="utf-8", errors="replace")
+    raw = ler_texto_de_fora(path)
     soup = BeautifulSoup(raw, "html.parser")
     for tag in soup(["script", "style", "head", "nav", "footer", "aside"]):
         tag.decompose()

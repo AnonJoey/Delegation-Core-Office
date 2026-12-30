@@ -70,12 +70,25 @@ def _normalizar(nome: str) -> str:
     return re.sub(r"[\s_-]+", "-", nome.strip().lower()).strip("-")
 
 
+def _sem_data(nome: str) -> str:
+    import re
+    return re.sub(r"^\d{4}-\d{2}-\d{2}-", "", nome)
+
+
+def _familia(origem: Path) -> str:
+    """O nome da origem sem o -2, -3 que `_processed` e a nota ganham quando o nome ja existe."""
+    import re
+    return re.sub(r"-\d+$", "", _normalizar(safe_filename(origem.stem)))
+
+
 def _notas_da_origem(vault: Path, origem: Path) -> list[Path]:
     """As notas que saíram deste arquivo.
 
     O organizer nomeia a nota como `{data}-{safe_filename(stem)}.md` e registra
     o stem original como alias, entao o stem e o elo. Comparado normalizado,
-    porque o separador varia entre os caminhos que ja escreveram aqui.
+    porque o separador varia entre os caminhos que ja escreveram aqui, e inteiro:
+    por "contem", a origem `plano.html` alcancava a nota escrita a mao
+    `Plano de migracao do servidor` e trocava o corpo dela (30/12/2026).
     """
     alvo = _normalizar(safe_filename(origem.stem))
     if not alvo:
@@ -85,7 +98,7 @@ def _notas_da_origem(vault: Path, origem: Path) -> list[Path]:
         partes = nota.relative_to(vault).parts
         if partes and partes[0].startswith("_"):
             continue                      # _inbox, _processed, _dump, _failed
-        if alvo in _normalizar(nota.stem):
+        if _sem_data(_normalizar(nota.stem)) == alvo:
             achadas.append(nota)
     return sorted(achadas)
 
@@ -119,15 +132,26 @@ def encontrar(cfg) -> dict:
     qualquer decisao sobre o que fazer.
     """
     vault = Path(cfg.vault)
-    achados, sem_nota, ilegiveis = [], [], []
+    achados, sem_nota, ilegiveis, ambiguas = [], [], [], []
+    tocos: list[tuple[Path, str]] = []
+    com_texto: set[str] = set()
 
     for origem in _origens(vault):
         try:
             texto = extract(origem)
         except Exception as e:                       # noqa: BLE001
             ilegiveis.append({"source": origem.name, "error": str(e)[:120]})
+            com_texto.add(_familia(origem))
             continue
-        if not is_no_text_stub(texto):
+        if is_no_text_stub(texto):
+            tocos.append((origem, texto))
+        else:
+            com_texto.add(_familia(origem))
+
+    for origem, texto in tocos:
+        if _familia(origem) in com_texto:
+            # Outra origem de mesmo nome tem texto: nao da para saber de qual das duas a nota saiu.
+            ambiguas.append(origem.name)
             continue
 
         notas = [n for n in _notas_da_origem(vault, origem) if not _ja_tratada(n)]
@@ -145,6 +169,7 @@ def encontrar(cfg) -> dict:
         "notes_total": sum(len(a["notes"]) for a in achados),
         "sources_without_note": sem_nota,
         "unreadable": ilegiveis,
+        "ambiguous_sources": ambiguas,
     }
 
 
@@ -184,6 +209,12 @@ def aplicar(cfg, *, arquivar: bool = False) -> dict:
     `arquivar=True` move a nota para `_dump/_archive/`, tirando-a da busca. E a
     escolha de quem prefere que aquilo simplesmente nao apareca.
     """
+    from .historico_vault import sob_historico
+    with sob_historico(cfg, "repair_empty_source"):
+        return _aplicar(cfg, arquivar)
+
+
+def _aplicar(cfg, arquivar: bool) -> dict:
     vault = Path(cfg.vault)
     relatorio = encontrar(cfg)
     tratadas, falhas = [], []
