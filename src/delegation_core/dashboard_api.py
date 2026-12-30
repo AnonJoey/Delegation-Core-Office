@@ -1103,7 +1103,17 @@ class _Handler(BaseHTTPRequestHandler):
         # Only the fields this request changed: a full save would write back what the CLI
         # changed on disk since the daemon started (a revoked client token came back).
         depois = asdict(_cfg)
-        _cfg.save_changed([k for k in depois if depois[k] != antes.get(k)])
+        mudou = [k for k in depois if depois[k] != antes.get(k)]
+        from .config import ConfigIlegivel
+        try:
+            _cfg.save_changed(mudou)
+        except ConfigIlegivel as e:
+            # Back to what it was: otherwise the same request, repeated after the file is
+            # fixed, would see no difference and save nothing.
+            for k in mudou:
+                setattr(_cfg, k, antes[k])
+            self._send_json({"error": str(e)}, 409)
+            return
         # A mesma config publica do GET: ate 17/11/2026 esta resposta era `asdict(_cfg)`, com o
         # token mestre e os tokens de todos os clientes dentro.
         self._send_json({"ok": True, "config": _config_publico(_cfg)})

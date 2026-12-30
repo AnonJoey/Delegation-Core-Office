@@ -5,6 +5,21 @@ This changelog is derived directly from the canonical versioning recorded across
 
 ---
 
+## Unreleased
+
+### Security
+
+- **`config revert` no longer brings credentials back.** It wrote the whole older revision, so a client token revoked after that revision was valid again (measured on 29/12/2026). The master token, the client tokens and any other secret key now keep their current value, and the command says which ones. With `config.json` unreadable the revert is refused, because the current credentials cannot be read: fix the file, or move it aside and revert, and the settings come back without credentials.
+- **`tool_policies` stays in force when `config.json` becomes unreadable.** With the daemon running, one extra comma in the file released every blocked tool, with nothing in the log. The last policy read now stays in force and the log says so; a daemon that never read a valid policy from that file allows only read tools until it is fixed.
+- **Secrets that span several lines are covered in the `logs` tool and in the dashboard log view.** A change made after v0.18.0 covered each line on its own, so the body of a private key and a bearer value on the next line were returned in clear. A key whose first line falls outside the part of the file that is read is still not recognized.
+- **The configuration folder is readable by its owner only.** It was created with the default umask (0755 on most systems). It is now created with 0700, and the daemon removes group and other access from an existing one when it starts. Files inside keep their mode. Windows is not changed.
+
+### Fixed
+
+- **A setting changed in the dashboard no longer overwrites a `config.json` that is being edited by hand.** With the file unreadable, the save used the copy loaded when the daemon started and the edit was lost from the file. The dashboard now answers 409 with the reason and keeps the previous value, and `config_history` also keeps a copy of a file that is not text.
+
+---
+
 ## v0.18.1 (2026-12-29) - Maintenance: note writes, locks, schedule, secrets, update notices and the fixes since v0.18.0
 
 ### Fixed
