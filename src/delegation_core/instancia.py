@@ -7,6 +7,7 @@ parent watchdog stops this daemon so it does not hold ports or GPU memory as an 
 
 from __future__ import annotations
 
+import _thread
 import logging
 import os
 import signal
@@ -127,10 +128,23 @@ def vigiar_pai(pid: int, ao_sumir: Callable[[], None], intervalo: float = 2.0) -
     return t
 
 
+def _e_windows() -> bool:
+    return os.name == "nt"
+
+
 def encerrar_este_processo(espera_s: float = 15.0) -> None:
-    """Send SIGTERM to self for graceful shutdown, then force exit after `espera_s`."""
+    """Ask this process for a graceful shutdown (SIGTERM), then force exit after `espera_s`.
+
+    On Windows `os.kill(pid, SIGTERM)` is TerminateProcess: the daemon's handler would not run, nor the
+    index checkpoint it does. There the interpreter is asked to run the handler in the main thread
+    (`interrupt_main`). It does nothing without a Python handler, so in that case `os.kill` stays. On
+    POSIX the real signal is kept: it also wakes a main thread blocked in a system call.
+    """
     try:
-        os.kill(os.getpid(), signal.SIGTERM)
+        if _e_windows() and callable(signal.getsignal(signal.SIGTERM)):
+            _thread.interrupt_main(signal.SIGTERM)
+        else:
+            os.kill(os.getpid(), signal.SIGTERM)
     finally:
         time.sleep(espera_s)
         sys.stderr.flush()

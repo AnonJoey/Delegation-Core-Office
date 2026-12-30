@@ -215,7 +215,7 @@ def inject_backlinks(vault_manager, source_stem: str, target_paths: list,
             f = cfg.vault / rel_path
             if not f.exists():
                 continue
-            content = f.read_text(encoding="utf-8")
+            content = f.read_text(encoding="utf-8-sig")
             if source_stem in existing_targets(content):
                 continue
             updated_content = add_related_links(content, [f"- {format_link(source_stem, source_title)}"])
@@ -292,7 +292,7 @@ def relink_folder(
 
     for f in md_files:
         try:
-            content = f.read_text(encoding="utf-8")
+            content = f.read_text(encoding="utf-8-sig")
             results["processed"] += 1
 
             body = strip_frontmatter(content).strip()
@@ -341,7 +341,7 @@ def relink_folder(
 
             # Read again after the search, as in post_write_links: writing the copy from before it erased
             # what entered the note during the search. A link the note gained meanwhile is not added twice.
-            atual = f.read_text(encoding="utf-8")
+            atual = f.read_text(encoding="utf-8-sig")
             if atual != content:
                 ja = existing_targets(atual)
                 pares = [(lk, cm) for lk, cm in zip(new_links, new_link_paths) if Path(cm).stem not in ja]

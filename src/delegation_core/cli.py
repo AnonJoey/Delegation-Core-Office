@@ -652,7 +652,7 @@ def cmd_token(args):
         tok = _secrets.token_urlsafe(32)
         tokens[nome] = {"token": tok, "scope": "write" if args.write else "read"}
         cfg.client_tokens = tokens
-        cfg.save()
+        cfg.save_changed(["client_tokens"])
         console.print(f"{nome} ({tokens[nome]['scope']}): {tok}")
         console.print("Shown once. The daemon picks it up without a restart.")
         return 0
@@ -668,7 +668,7 @@ def cmd_token(args):
             return 1
         del tokens[args.name]
         cfg.client_tokens = tokens
-        cfg.save()
+        cfg.save_changed(["client_tokens"])
         console.print(f"{args.name} revoked")
         return 0
     return 1
@@ -955,14 +955,14 @@ def cmd_index_migrate(args):
                   "(pode apagar depois de validar). O indice do Chroma nao foi tocado.")
     if args.ativar:
         cfg.index_backend = "sqlite"
-        cfg.save()
+        cfg.save_changed(["index_backend"])
         console.print("[green]✓[/green]  index_backend = sqlite. Reinicie o daemon.")
     else:
         # Com index_backend vazio o indice SQLite recem-criado passaria a ser o
         # usado na proxima partida. Quem nao pediu para trocar fica onde estava.
         if not str(cfg.index_backend or "").strip():
             cfg.index_backend = "chroma"
-            cfg.save()
+            cfg.save_changed(["index_backend"])
         console.print('O daemon continua no Chroma ate voce ativar: rode de novo com --ativar '
                       'ou defina "index_backend": "sqlite" no config e reinicie o daemon. '
                       'Para voltar: "chroma".')
@@ -1120,12 +1120,10 @@ def cmd_ingest(args):
 def cmd_session(args):
     """Manage the capture policy for raw Claude Code and Codex session transcripts."""
     from .config import CONFIG_DIR, Config, criar_pasta_de_config
+    from .hooks.session_export import _load_config, transcript_mode
 
     cfg = Config.load()
-    section = cfg.session_transcripts if isinstance(cfg.session_transcripts, dict) else {}
-    mode = section.get("mode", "automatic")
-    if mode not in {"automatic", "manual", "off"}:
-        mode = "automatic"
+    mode = transcript_mode(_load_config())  # o que o hook vai usar
     marker_base = CONFIG_DIR / "capture_next_session"
     pending = [client for client in ("claude", "codex", "any")
                if marker_base.with_name(f"{marker_base.name}.{client}").exists()]
@@ -1137,7 +1135,7 @@ def cmd_session(args):
         return
     if args.session_command == "mode":
         cfg.session_transcripts = {"mode": args.mode}
-        cfg.save()
+        cfg.save_changed(["session_transcripts"])
         if args.mode != "manual":
             for client in ("claude", "codex", "any"):
                 marker_base.with_name(f"{marker_base.name}.{client}").unlink(missing_ok=True)
@@ -1278,7 +1276,7 @@ def _inject_related_links(vault, note_path, rel_path: str, folder: str, stem: st
     from .linker import inject_backlinks, wikilinks
     from .notes import gravar_nota
     try:
-        content = note_path.read_text(encoding="utf-8")
+        content = note_path.read_text(encoding="utf-8-sig")
         hits = [h for h in vault.search(content[:600], limit=6) if h.get("path") != rel_path][:5]
         links = wikilinks(hits, vault.cfg.merge_threshold, vault.cfg.vault)
         if links:
@@ -1688,7 +1686,7 @@ def cmd_embed_model(args):
     previous, previous_threshold = cfg.bge_model, cfg.search_threshold
     cfg.bge_model = target
     cfg.search_threshold = profile["search_threshold"]
-    cfg.save()
+    cfg.save_changed(["bge_model", "search_threshold"])
     console.print(f"[green]✓[/green]  {previous} → [bold]{target}[/bold]")
     console.print(f"  coleção: {collection}  ·  search_threshold: "
                   f"{previous_threshold} → {cfg.search_threshold}")

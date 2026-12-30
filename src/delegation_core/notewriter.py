@@ -52,7 +52,7 @@ def post_write_links(vault, note_path: Path, rel_path: str, folder: str, stem: s
     the vault_health.json cache so heartbeat() stops reporting pre-write numbers.
     """
     try:
-        content = note_path.read_text(encoding="utf-8")
+        content = note_path.read_text(encoding="utf-8-sig")
         hits = [h for h in vault.search(content[:600], limit=6)
                 if h.get("path") != rel_path][:5]
         links = wikilinks(hits, vault.cfg.merge_threshold, vault.cfg.vault)
@@ -60,7 +60,7 @@ def post_write_links(vault, note_path: Path, rel_path: str, folder: str, stem: s
             # Read again here, not the copy from before the search: the search (BGE and Chroma) takes tenths
             # of a second to seconds, and whatever entered the note meanwhile (another vault_update_note,
             # which FastMCP runs in a pool thread, Obsidian, the sync) was written over (measured 13/12/2026).
-            atual = note_path.read_text(encoding="utf-8")
+            atual = note_path.read_text(encoding="utf-8-sig")
             # Only the links the note does not have yet, inside the `## Related` it already has: each
             # vault_update_note added a new section with the same links, and with the re-read above two
             # updates at once came to leave two (review of fork PR 311).
@@ -371,7 +371,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     # Stage every file this touches before writing any of them.
     staged: list[tuple[Path, str, str]] = []          # (path, before, after)
     try:
-        own = src.read_text(encoding="utf-8")
+        own = src.read_text(encoding="utf-8-sig")
     except OSError as e:
         return {"error": f"Could not read {rel_path}: {e}"}
     # The frontmatter title is what readers see; leaving the old one normally
@@ -395,7 +395,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
             if f == src:
                 continue
             try:
-                text = f.read_text(encoding="utf-8")
+                text = f.read_text(encoding="utf-8-sig")
             except OSError:
                 continue
             except UnicodeDecodeError:
@@ -442,7 +442,7 @@ def rename_note(vault, rel_path: str, new_title: str, retitle: bool = True) -> d
     # como ate 11/12/2026, ela era reembutida inteira. No lote de 15 renomeacoes
     # do gss de 10/12 (150,7 s), esse primeiro embutimento de cada uma somou
     # 18,0 s, com o BGE-m3 na CPU.
-    if vault.index_note(dest.read_text(encoding="utf-8"),
+    if vault.index_note(dest.read_text(encoding="utf-8-sig"),
                         {"title": new_title, "path": new_rel, "folder": folder},
                         reaproveitar_de=src_rel):
         carimbar.append(new_rel)

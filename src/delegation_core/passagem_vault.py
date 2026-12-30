@@ -42,7 +42,10 @@ def _flag(cfg, nome: str, padrao):
 
 
 def ligado(cfg) -> bool:
-    return bool(_flag(cfg, "passagem_enabled", False))
+    valor = _flag(cfg, "passagem_enabled", False)
+    if isinstance(valor, str):  # o hook le o config.json direto: "false" como texto desliga, como no Config
+        return valor.strip().lower() in ("true", "yes", "on", "1")
+    return bool(valor)
 
 
 def caminho_do_banco(cfg) -> Path:

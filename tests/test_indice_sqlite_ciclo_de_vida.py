@@ -152,7 +152,8 @@ def _rodar_migrate(tmp_path, monkeypatch, ativar, backend_inicial=""):
     salvos = []
     monkeypatch.setattr(Config, "load", classmethod(lambda c: cfg))
     monkeypatch.setattr(Config, "is_configured", lambda self: True)
-    monkeypatch.setattr(Config, "save", lambda self: salvos.append(self.index_backend))
+    monkeypatch.setattr(Config, "save_changed", lambda self, campos: salvos.append(
+        self.index_backend if list(campos) == ["index_backend"] else campos))
     monkeypatch.setattr(migracao_indice, "migrar", lambda *a, **k: {
         "verificacao": {"colecoes": {"c": {"linhas_destino": 3}}}, "exportacao": "/x"})
     cli.cmd_index_migrate(SimpleNamespace(origem=None, amostra=5, force=False, ativar=ativar))

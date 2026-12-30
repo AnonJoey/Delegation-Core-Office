@@ -156,7 +156,8 @@ def test_nao_deixa_arquivo_temporario_para_tras(dir_limpo, monkeypatch):
 
     Config(vault_path="/v").save()
 
-    restos = [p.name for p in dir_limpo.iterdir() if p.name != "config.json"]
+    # config.json.lock e a trava entre processos: fica ali de proposito (locking.py).
+    restos = [p.name for p in dir_limpo.iterdir() if p.name not in ("config.json", "config.json.lock")]
     assert restos == []
 
 

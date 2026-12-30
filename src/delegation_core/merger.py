@@ -127,7 +127,7 @@ def try_merge(
             logger.debug("Skipping merge into %s — target too large", hit["path"])
             continue
 
-        existing_text = existing_path.read_text(encoding="utf-8")
+        existing_text = existing_path.read_text(encoding="utf-8-sig")
         comum = texto_em_comum(raw_text or note_content, existing_text)
         if comum < _MIN_TEXTO_EM_COMUM:
             logger.debug("Skipping merge into %s: %.0f%% of the text in common", hit["path"], 100 * comum)

@@ -85,16 +85,23 @@ def _detached_popen_kwargs() -> dict:
 
 def _load_config() -> dict:
     try:
-        return json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+        dados = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
     except Exception:
         return {}
+    return dados if isinstance(dados, dict) else {}
 
 
 def transcript_mode(config: dict) -> str:
     """Read a safe mode from hand-edited JSON, preserving the old default."""
     section = config.get("session_transcripts", {}) if isinstance(config, dict) else {}
-    mode = section.get("mode", "automatic") if isinstance(section, dict) else "automatic"
-    return mode if mode in {"automatic", "manual", "off"} else "automatic"
+    if section is False or (isinstance(section, dict) and section.get("enabled") is False):
+        return "off"
+    # "off" direto na chave, ou "Off" com maiuscula: quem escreveu isso quis desligar a captura.
+    mode = section.get("mode", "automatic") if isinstance(section, dict) else section
+    if mode is False:
+        return "off"
+    mode = mode.strip().lower() if isinstance(mode, str) else mode
+    return mode if isinstance(mode, str) and mode in {"automatic", "manual", "off"} else "automatic"
 
 
 def _manual_capture_requested(client: str = "claude") -> bool:

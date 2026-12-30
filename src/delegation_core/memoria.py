@@ -111,7 +111,7 @@ def corrigir(vault, nota: str, trecho_antigo: str, trecho_novo: str, motivo: str
         return conflito
     if not trecho_antigo:
         return erros.entrada_invalida("old_text is required")
-    texto = p.read_text(encoding="utf-8")
+    texto = p.read_text(encoding="utf-8-sig")
     n = texto.count(trecho_antigo)
     if n != 1:
         return erros.entrada_invalida(
@@ -162,7 +162,7 @@ class Propostas:
             return erro
         if not texto_novo.strip():
             return erros.entrada_invalida("new_text is required")
-        atual = p.read_text(encoding="utf-8")
+        atual = p.read_text(encoding="utf-8-sig")
         if trecho_antigo and atual.count(trecho_antigo) != 1:
             return erros.entrada_invalida("old_text must appear exactly once in the note")
         item = {
@@ -214,7 +214,7 @@ class Propostas:
             p = resolve_in_vault(Path(cfg.vault), i["path"])
             if p is None or not p.is_file():
                 return {"error": f"note {i['path']} no longer exists"}
-            atual = p.read_text(encoding="utf-8")
+            atual = p.read_text(encoding="utf-8-sig")
             if hash_texto(atual) != i["base_hash"] and not forcar:
                 i["status"] = "stale"
                 self._gravar(itens)

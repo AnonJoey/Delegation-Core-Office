@@ -616,7 +616,7 @@ REMOVE_FILES = (
 )
 
 #: Glob patterns removed from CONFIG_DIR.
-REMOVE_GLOBS = ("*.log", "backups_pre_upgrade_*")
+REMOVE_GLOBS = ("*.log", "backups_pre_upgrade_*", "config.json.*.tmp")
 
 #: Never removed, by anything, for any reason. The vault is the other one, and
 #: it is not listed here only because it does not live under CONFIG_DIR.
@@ -653,7 +653,9 @@ def configured_vault_path() -> str:
     """
     try:
         dados = json.loads((CONFIG_DIR / "config.json").read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(dados, dict):
         return ""
     valor = dados.get("vault_path", "")
     return valor if isinstance(valor, str) else ""
@@ -705,10 +707,9 @@ def config_is_unreadable() -> bool:
     if not p.exists():
         return False
     try:
-        json.loads(p.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError):
+        return not isinstance(json.loads(p.read_text(encoding="utf-8-sig")), dict)
+    except (OSError, ValueError):
         return True
-    return False
 
 
 def _running_from(directory: Path) -> bool:

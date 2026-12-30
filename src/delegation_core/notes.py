@@ -913,7 +913,7 @@ def alias_link_targets(vault_root, folders) -> dict[str, "Path"]:
             continue
         for f in raiz.rglob("*.md"):
             try:
-                conteudo = f.read_text(encoding="utf-8")
+                conteudo = f.read_text(encoding="utf-8-sig")
             except OSError:
                 continue
             for alias in frontmatter_aliases(conteudo):

@@ -225,7 +225,7 @@ def _build_vault_graph(cfg, include_generated: bool = False,
                 generated_skipped += 1
                 continue
             try:
-                content = f.read_text(encoding="utf-8")
+                content = f.read_text(encoding="utf-8-sig")
             except OSError:
                 continue
             title = _titulo_da_nota(content, f.stem)

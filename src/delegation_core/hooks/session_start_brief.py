@@ -107,9 +107,17 @@ def _detached_popen_kwargs() -> dict:
 
 def _load_json(path: Path) -> dict:
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"))
+        dados = json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception:
         return {}
+    return dados if isinstance(dados, dict) else {}
+
+
+def _ligado(valor) -> bool:
+    """Um liga/desliga do config.json, lido como o Config le: "false" escrito como texto desliga."""
+    if isinstance(valor, str):
+        return valor.strip().lower() not in ("false", "no", "off", "0", "")
+    return bool(valor)
 
 
 def _trigger_maintenance() -> bool:
@@ -345,7 +353,7 @@ def _processos_abertos(config: dict | None = None, agora: datetime | None = None
     """
     config = config or {}
     # Mesma leitura do Config, do disponibilidade e da CLI: valor falso (false, 0, null) desliga.
-    if not config.get("processos_enabled", True):
+    if not _ligado(config.get("processos_enabled", True)):
         return []
     remoto = _daemon_remoto()
     if remoto:
@@ -443,7 +451,7 @@ def _separar_parados(ativos: list[dict], config: dict, agora: datetime | None) -
 
 def _resumo_em_niveis(config: dict, vault, soltas) -> str:
     """O trecho de cada nota recente, em vez do caminho so, quando `resumo_niveis_enabled`. "" se desligado ou se falhar."""
-    if not config.get("resumo_niveis_enabled") or not soltas:
+    if not _ligado(config.get("resumo_niveis_enabled")) or not soltas:
         return ""
     try:
         from delegation_core.resumo_vault import ORCAMENTO_PADRAO, renderizar
@@ -499,7 +507,7 @@ def main():
             state["last_maintenance_trigger"] = now
 
     # Notes added/updated since the last Code session
-    folders = config.get("vault_folders", [])
+    folders = config.get("vault_folders") or []
     new_notes = []
     if not first_run:
         for folder in folders:
