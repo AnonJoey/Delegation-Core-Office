@@ -168,8 +168,11 @@ def codex_session_end(raw: str) -> None:
             payload = Path(fh.name)
             created.append(payload)
             json.dump(data, fh)
+        # `-m` poe a pasta corrente na frente dos modulos, e o gancho nasce na pasta do projeto aberto: um
+        # json.py de la rodaria no lugar do da biblioteca padrao. `-P` tira essa pasta da busca.
         subprocess.Popen(
-            [sys.executable, "-m", "delegation_core.hooks.entrada", "session-end-file", str(payload)],
+            [sys.executable, "-P", "-m", "delegation_core.hooks.entrada", "session-end-file", str(payload)],
+            cwd=payload_dir.parent,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             **_detached_popen_kwargs(),
         )

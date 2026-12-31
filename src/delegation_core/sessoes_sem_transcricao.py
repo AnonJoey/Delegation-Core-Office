@@ -430,8 +430,13 @@ def disparar(home: Path | None = None, relogio=time.time) -> bool:
         return False
     if _no_intervalo(ler_estado(home), relogio()):
         return False
+    pasta = _arquivo_de_estado(home or Path.home()).parent
+    pasta.mkdir(parents=True, exist_ok=True)
+    # `-m` poe a pasta corrente na frente dos modulos, e o gancho nasce na pasta do projeto aberto: um json.py de la
+    # rodaria no lugar do da biblioteca padrao. `-P` tira essa pasta da busca.
     subprocess.Popen(
-        [sys.executable, "-X", "utf8", "-m", "delegation_core.sessoes_sem_transcricao", "--em-segundo-plano"],
+        [sys.executable, "-P", "-X", "utf8", "-m", "delegation_core.sessoes_sem_transcricao", "--em-segundo-plano"],
+        cwd=pasta,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         **session_export._detached_popen_kwargs(),
     )

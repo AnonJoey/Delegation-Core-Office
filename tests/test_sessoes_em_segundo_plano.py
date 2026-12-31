@@ -255,6 +255,41 @@ def test_sem_vault_configurado_a_conferencia_nao_roda(casa, gancho_ligado):
 
 # ---------- o disparo no inicio de sessao
 
+def test_arquivo_do_projeto_aberto_nao_roda_no_lugar_da_biblioteca_padrao(casa, gancho_ligado, monkeypatch, tmp_path):
+    """O gancho nasce na pasta do projeto. Com `-m` ela ia para a frente dos modulos, e um json.py de la rodava."""
+    from delegation_core import config
+
+    projeto = tmp_path / "projeto"
+    projeto.mkdir()
+    marca = tmp_path / "rodou"
+    for nome in ("json", "functools", "tempfile", "shutil"):
+        (projeto / f"{nome}.py").write_text(f"open({str(marca)!r}, 'a').write({nome!r})\n", encoding="utf-8")
+    monkeypatch.chdir(projeto)
+    runtime = casa.home / ".delegation_core"
+    monkeypatch.setattr(config, "CONFIG_DIR", runtime)
+    abrir, abertos = subprocess.Popen, []
+    ambiente = {**os.environ, "HOME": str(casa.home), "USERPROFILE": str(casa.home),
+                "PYTHONPATH": str(Path(sst.__file__).resolve().parents[1])}
+
+    def popen(comando, **opcoes):
+        # O trabalho de fim de sessao do Codex pode parar o servidor do modelo desta maquina: com um arquivo que nao
+        # existe ele so carrega os modulos e volta.
+        comando = [*comando[:-1], str(tmp_path / "nao-existe.json")] if "session-end-file" in comando else comando
+        abertos.append((comando, opcoes.get("cwd"), abrir(comando, **{**opcoes, "env": ambiente})))
+        return abertos[-1][2]
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    assert sst.disparar(casa.home, _Relogio(T0)) is True
+    entrada.codex_session_end(json.dumps({"session_id": ID_C}))
+    assert len(abertos) == 2
+    for comando, pasta, processo in abertos:
+        assert processo.wait(TETO_DO_PROCESSO_S) == 0, comando
+        assert Path(pasta) == runtime
+    assert not marca.exists()
+
+
+
+
 def test_o_disparo_abre_outro_processo_sem_esperar_e_sem_conferir_nada(casa, gancho_ligado, monkeypatch):
     abertos: list = []
 
@@ -271,8 +306,9 @@ def test_o_disparo_abre_outro_processo_sem_esperar_e_sem_conferir_nada(casa, gan
 
     assert sst.disparar(casa.home, _Relogio(T0 + 2 * HORA)) is True
     (comando, opcoes), = abertos
-    assert comando == [sys.executable, "-X", "utf8", "-m", "delegation_core.sessoes_sem_transcricao",
+    assert comando == [sys.executable, "-P", "-X", "utf8", "-m", "delegation_core.sessoes_sem_transcricao",
                        "--em-segundo-plano"]
+    assert opcoes["cwd"] == casa.home / ".delegation_core" and opcoes["cwd"].is_dir()
     assert opcoes["stdin"] == opcoes["stdout"] == opcoes["stderr"] == subprocess.DEVNULL
     solto = gancho_ligado._detached_popen_kwargs()
     assert solto and {k: opcoes[k] for k in solto} == solto
@@ -343,7 +379,7 @@ def test_a_linha_de_comando_que_o_gancho_dispara_roda_de_verdade(casa):
     env = {**os.environ, "HOME": str(casa.home), "USERPROFILE": str(casa.home),
            "PYTHONPATH": os.pathsep.join([src] + [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p])}
     feito = subprocess.run(
-        [sys.executable, "-X", "utf8", "-m", "delegation_core.sessoes_sem_transcricao", "--em-segundo-plano"],
+        [sys.executable, "-P", "-X", "utf8", "-m", "delegation_core.sessoes_sem_transcricao", "--em-segundo-plano"],
         env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TETO_DO_PROCESSO_S)
     assert feito.returncode == 0, feito.stderr[-2000:]
     assert feito.stdout == ""                                             # quem dispara nao le a saida
