@@ -171,7 +171,8 @@ def _resumo_velho(p: Path, cabecalho: str, resumo: Path, assinatura: str | None)
     Resumo de versao anterior nao tem assinatura, e refazer todos seria resumir o vault inteiro de novo.
     Para eles vale o `exported_at` da transcricao: so e refeito o que o gancho exportou de novo depois de o
     resumo ser escrito, e o resumo novo ja sai com assinatura. A data do arquivo nao serve: numa instalacao
-    medida em 22/12/2026, de 443 transcricoes com resumo, 85 tinham o arquivo mais novo que o resumo e nenhuma tinha sido exportada de novo depois do resumo. Transcricao sem `exported_at` e resumo sem
+    medida em 22/12/2026, de 443 transcricoes com resumo, 85 tinham o arquivo mais novo que o resumo e
+    nenhuma tinha sido exportada de novo depois do resumo. Transcricao sem `exported_at` e resumo sem
     assinatura ficam como estao.
     """
     if assinatura is not None:

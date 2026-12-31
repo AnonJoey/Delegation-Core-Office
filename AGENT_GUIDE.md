@@ -207,6 +207,20 @@ cooldown has elapsed. In practice the transcript is searchable within a couple o
 seconds — but if `search_vault()` runs in that narrow window right after export, a very
 recent transcript may not appear yet.
 
+**A session that is missing from the vault** is checked, not exported by hand under another
+name. The session-end hook only runs when a session closes normally, so the session-start
+hook also starts a check in another process (at most once every 10 minutes, and nothing with
+capture in `manual` or `off`): it exports the Claude Code and Codex sessions that have been
+idle for more than one hour and have no current transcript, and the session brief shows one
+line when something is left. To look yourself, on the machine where the sessions ran:
+`delegation-core doctor` (check `session_transcripts`), or, with the Python of the install,
+`python -m delegation_core.sessoes_sem_transcricao`, which lists each session and, with
+`--exportar`, exports the stopped ones now. The check goes by the note's name,
+`transcript-<first 8 of the session id>.md` (the whole id when those 8 belong to another
+session), so a copy written under another name stays listed as missing and becomes a duplicate
+when the session is exported. A transcript deleted or moved out of the sessions folder is
+exported again for as long as the client keeps the conversation.
+
 ---
 
 ### `run_maintenance()`
@@ -1198,7 +1212,11 @@ Summarize raw session transcripts from days with no curated session, with the
 local model (map-reduce over the turns). The summary goes to Sessions/ with the
 session's own date and a link to the transcript. Runs nightly at 02:37
 (`digestao-noturna`) and at minute 27 of every hour from 19:00 to 07:59
-(`digestao-continua`).
+(`digestao-continua`). A session resumed after its summary has the summary
+rewritten in the same file; `refeito: true` in the result marks it. Only one run
+works at a time: another one answers `em_andamento: true` with `andamento` (which
+transcript, which step, seconds without a signal), and a run without a signal for
+30 minutes loses its turn to the next one and writes nothing after that.
 
 ### `logs(source='server', lines=100, grep='', level='', include_noise=False)`
 Read delegation-core's own logs, request noise removed, secrets covered.

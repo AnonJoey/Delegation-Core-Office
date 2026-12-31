@@ -249,6 +249,30 @@ saves only a session explicitly requested before it ends. `off` writes no raw
 transcripts. Changing the mode never interrupts the local-model shutdown that
 runs at session end.
 
+### Sessions that did not close normally
+
+The session-end hook does not run when the client crashes or the machine loses
+power, and a session that is resumed after its export goes on past its
+transcript. In `automatic` mode, the session-start hook of either client also
+starts a check in a separate process and does not wait for it. The check compares
+the Claude Code conversations (`~/.claude/projects`) and the Codex ones
+(`~/.codex/sessions`) of this machine with the notes in `Sessions`, and exports,
+through the same function and the same redaction as the session-end hook, the ones
+idle for more than one hour that have no transcript, or have more messages than
+their transcript.
+
+- It runs at most once every 10 minutes, one at a time, and spends up to 120
+  seconds exporting; what did not fit is left for the next session start.
+- **The first check exports the stored history**: every conversation the clients
+  still keep on this machine, including those from before the install and those
+  held while capture was in `manual` or `off`. Set the mode to `manual` or `off`
+  before the next session start if you do not want that.
+- A transcript deleted or moved out of `Sessions` is exported again for as long
+  as the client keeps the conversation. With `manual` or `off` it is not.
+- What could not be exported appears in one line of the session brief (when the
+  set changes, otherwise once a day) and in `delegation-core doctor`, check
+  `session_transcripts`.
+
 To set the policy directly in `config.json`, keep the same structure and
 replace the mode value as needed:
 
