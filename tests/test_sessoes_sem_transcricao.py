@@ -12,6 +12,7 @@ import inspect
 import json
 import os
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -103,12 +104,102 @@ def test_conversa_que_seguiu_depois_da_transcricao_e_listada_com_o_atraso(casa):
 
 
 def test_o_que_o_cliente_escreve_logo_depois_do_gancho_nao_e_atraso(casa):
-    _nota(casa, "transcript-1a2b3c4d.md", exportada=T0)
-    _conversa(casa, escrita=T0 + sst.TOLERANCIA_S)
+    _nota(casa, "transcript-1a2b3c4d.md", exportada=T0, falas=2)
+    _conversa(casa, linhas=[FALA, RESPOSTA] + METADADOS, escrita=T0 + sst.TOLERANCIA_S)
     c = _conferir(casa, T0 + 10 * HORA)["claude"]
     assert c["em_dia"] == 1 and c["nota_velha"] == []
+    # nota sem `messages`: so resta a data, e ai vale a tolerancia
+    _nota(casa, "transcript-1a2b3c4d.md", exportada=T0, falas=None)
+    assert _conferir(casa, T0 + 10 * HORA)["claude"]["em_dia"] == 1
     _conversa(casa, escrita=T0 + sst.TOLERANCIA_S + 1)
     assert len(_conferir(casa, T0 + 10 * HORA)["claude"]["nota_velha"]) == 1
+
+
+def test_fala_escrita_dentro_da_tolerancia_e_vista_quando_a_conversa_para(casa, monkeypatch):
+    """Duas falas na nota e quatro na conversa, 90 s depois da exportacao: ninguem mais voltaria a ela."""
+    _nota(casa, "transcript-1a2b3c4d.md", exportada=T0, falas=2)
+    _conversa(casa, linhas=[FALA, RESPOSTA] * 2, escrita=T0 + 90)
+    velha = _conferir(casa, T0 + 90 + sst.EM_USO_S)["claude"]["nota_velha"]
+    assert [(i["falas_na_nota"], i["falas_na_conversa"], i["atraso_s"]) for i in velha] == [(2, 4, 90)]
+    # em uso, ou sem nada escrito depois da nota, ela nao e aberta
+    monkeypatch.setattr(sst, "_falas", lambda p: pytest.fail("abriu a conversa"))
+    assert _conferir(casa, T0 + 89 + sst.EM_USO_S)["claude"]["em_dia"] == 1
+    _conversa(casa, linhas=[FALA, RESPOSTA] * 2, escrita=T0)
+    assert _conferir(casa, T0 + 10 * HORA)["claude"]["em_dia"] == 1
+
+
+def test_a_conversa_que_nao_mudou_nao_e_lida_de_novo_na_conferencia_seguinte(casa, gancho_ligado, monkeypatch):
+    lidas: list = []
+    contar = sst._falas
+    monkeypatch.setattr(sst, "_falas", lambda p: lidas.append(p.stem) or contar(p))
+    _nota(casa, "transcript-1a2b3c4d.md", exportada=T0, falas=2)
+    _conversa(casa, linhas=[FALA, RESPOSTA] + METADADOS, escrita=T0 + 60)
+    _conversa(casa, ident=ID_B, linhas=[SEM_FALA])                  # nada a exportar
+    memoria = casa.home / ".delegation_core" / sst.CONTAGENS
+
+    _conferir(casa, T0 + 10 * HORA)
+    assert len(lidas) == 2 and not memoria.exists()                 # listar nao grava
+    for _ in range(2):
+        assert sst.exportar_pendentes(casa.sessoes, casa.home, T0 + 10 * HORA) == []
+    assert len(lidas) == 4
+    # a que cresceu e lida, e so ela; o mesmo tamanho com outra data tambem
+    _conversa(casa, linhas=[FALA, RESPOSTA] * 2, escrita=T0 + 60)
+    assert len(_conferir(casa, T0 + 10 * HORA)["claude"]["nota_velha"]) == 1 and len(lidas) == 5
+    _conversa(casa, linhas=[FALA, RESPOSTA] + METADADOS, escrita=T0 + 61)
+    _conferir(casa, T0 + 10 * HORA)
+    assert lidas[5:] == [ID_A]
+    _conversa(casa, linhas=[FALA, RESPOSTA] + METADADOS, escrita=T0 + 60)
+
+    guardada = json.loads(memoria.read_text(encoding="utf-8"))
+    for estragada in ("{cortado", "[]", json.dumps({**guardada, "versao": "0"}),
+                      json.dumps({**guardada, "conversas": [1]}),
+                      json.dumps({**guardada, "conversas": {k: ["x"] for k in guardada["conversas"]}})):
+        memoria.write_text(estragada, encoding="utf-8")
+        del lidas[:]
+        assert _conferir(casa, T0 + 10 * HORA)["claude"]["em_dia"] == 1 and len(lidas) == 2
+
+
+def test_a_hora_da_exportacao_e_a_de_antes_de_ler_a_conversa(casa, gancho_ligado, monkeypatch):
+    """Tirada depois, a fala escrita durante a leitura ficava antes da hora da nota e nunca era contada."""
+    ordem: list = []
+
+    class _Hora(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            ordem.append("hora")
+            return cls(2027, 1, 15, 10, 0, tzinfo=tz)
+
+    ler = gancho_ligado._parse_transcript
+    monkeypatch.setattr(gancho_ligado, "datetime", _Hora)
+    monkeypatch.setattr(gancho_ligado, "_parse_transcript", lambda p: ordem.append("leitura") or ler(p))
+    gancho_ligado.exportar(json.dumps({"transcript_path": str(_conversa(casa)), "session_id": ID_A}))
+    assert ordem == ["hora", "leitura"]
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
+def test_o_instante_da_exportacao_vale_em_outro_fuso(casa, gancho_ligado, monkeypatch):
+    """A nota gravada num fuso e lida noutro: sem o deslocamento, 40 falas novas passavam por ja exportadas."""
+    from delegation_core import digestao_vault
+
+    try:
+        monkeypatch.setenv("TZ", "America/Sao_Paulo")
+        time.tzset()
+        _conversa(casa)
+        antes = time.time()
+        assert sst.exportar_pendentes(casa.sessoes, casa.home, T0 + 2 * HORA) == ["transcript-1a2b3c4d.md"]
+        nota = casa.sessoes / "transcript-1a2b3c4d.md"
+        cab = nota.read_text(encoding="utf-8")
+        monkeypatch.setenv("TZ", "Asia/Tokyo")
+        time.tzset()
+        for quando in (sst._da_nota(nota)[0], digestao_vault._exportada_em(cab)):
+            assert antes - 1 <= quando <= time.time()
+        # a de versao anterior, sem deslocamento, segue lida como hora local
+        nota.write_text("---\nexported_at: 2026-12-22T12:53:00\n---\n", encoding="utf-8")
+        local = datetime(2026, 12, 22, 12, 53).timestamp()
+        assert sst._da_nota(nota)[0] == digestao_vault._exportada_em(nota.read_text(encoding="utf-8")) == local
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 METADADOS = [{"type": "ai-title", "title": "organizar"}, {"type": "cost-state", "user": 1, "assistant": 2},
@@ -253,7 +344,7 @@ def test_a_linha_de_comando_so_lista_e_com_exportar_exporta(casa, gancho_ligado,
     assert "1 without a transcript" in capsys.readouterr().out and list(casa.sessoes.glob("*.md")) == []
     assert sst._main(["--qualquer"]) == 2
     sst._main(["--exportar"])
-    assert "asked the session-end hook to export 1 stopped session(s): transcript-1a2b3c4d.md" in (
+    assert "exported 1 stopped session(s): transcript-1a2b3c4d.md" in (
         capsys.readouterr().out)
     assert [p.name for p in casa.sessoes.glob("*.md")] == ["transcript-1a2b3c4d.md"]
 

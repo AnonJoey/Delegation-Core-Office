@@ -90,18 +90,89 @@ def test_a_nota_que_volta_a_pasta_e_acompanhada_de_novo(casa, conferencia):
     assert conferencia()["exportadas"] == [NOTA_A]
 
 
-def test_a_memoria_e_de_cada_pasta_de_sessoes(casa, conferencia, gancho_ligado, tmp_path):
-    """Trocar de vault nao e apagar: a pasta nova recebe as sessoes."""
+def _configurar(gancho, vault, **mais):
+    gancho.CONFIG_PATH.write_text(json.dumps({"vault_path": str(vault), "vault_folders": ["Sessions"], **mais}),
+                                  encoding="utf-8")
+
+
+def test_a_apagada_nao_volta_quando_o_vault_muda_de_nome_ou_de_lugar(casa, conferencia, gancho_ligado, tmp_path):
     _conversa(casa)
     conferencia()
-    (tmp_path / "outro" / "Sessions").mkdir(parents=True)
-    gancho_ligado.CONFIG_PATH.write_text(
-        json.dumps({"vault_path": str(tmp_path / "outro"), "vault_folders": ["Sessions"]}), encoding="utf-8")
-    assert conferencia()["exportadas"] == [NOTA_A]
-    assert (tmp_path / "outro" / "Sessions" / NOTA_A).exists()
+    (casa.sessoes / NOTA_A).unlink()
+    novo = tmp_path / "outro lugar" / "vault novo"
+    novo.parent.mkdir()
+    casa.vault.rename(novo)
+    _configurar(gancho_ligado, novo)
+    _conversa(casa, ident=ID_B)
+    assert conferencia()["exportadas"] == [NOTA_B]
+    assert [p.name for p in (novo / "Sessions").glob("*.md")] == [NOTA_B]
+
+
+def test_a_memoria_e_de_cada_vault(casa, conferencia, gancho_ligado, tmp_path):
+    """Trocar de vault nao e apagar: o outro recebe as sessoes, e o que se apaga nele nao volta. Vale com o
+    primeiro ainda no lugar e com ele desmontado."""
+    _conversa(casa)
+    conferencia()
+    for nome in ("outro", "terceiro"):
+        (tmp_path / nome / "Sessions").mkdir(parents=True)
+        _configurar(gancho_ligado, tmp_path / nome)
+        assert conferencia()["exportadas"] == [NOTA_A]
+        (tmp_path / nome / "Sessions" / NOTA_A).unlink()
+        assert conferencia()["exportadas"] == []
+        if casa.vault.exists():
+            casa.vault.rename(tmp_path / "desmontado")
+
+
+def test_indo_e_voltando_entre_dois_vaults_cada_um_recebe_o_que_so_o_outro_viu(
+        casa, conferencia, gancho_ligado, tmp_path):
+    """Os dois ja tem id: a sessao apagada num deles, que o outro nunca viu, vai para o outro."""
+    outro = tmp_path / "outro"
+    (outro / "Sessions").mkdir(parents=True)
+    _conversa(casa)
+    for vault in (outro, casa.vault):
+        _configurar(gancho_ligado, vault)
+        assert conferencia()["exportadas"] == [NOTA_A]
+    _conversa(casa, ident=ID_B)
+    assert conferencia()["exportadas"] == [NOTA_B]
+    (casa.sessoes / NOTA_B).unlink()
+    _configurar(gancho_ligado, outro)
+    assert conferencia()["exportadas"] == [NOTA_B]
+    _configurar(gancho_ligado, casa.vault)
+    assert conferencia()["exportadas"] == [] and not (casa.sessoes / NOTA_B).exists()
+
+
+def test_registro_sem_o_id_do_vault_vale_pelo_caminho_e_ganha_o_id(casa, conferencia, gancho_ligado, tmp_path):
+    """O id do vault apagado (a pasta oculta limpa a mao): o caminho segura a apagada, e o id novo passa a valer."""
+    _conversa(casa)
+    conferencia()
+    (casa.sessoes / NOTA_A).unlink()
+    (casa.vault / gancho_ligado.ID_DO_VAULT).unlink()
+    assert conferencia()["exportadas"] == []
+    casa.vault.rename(tmp_path / "novo")
+    _configurar(gancho_ligado, tmp_path / "novo")
+    assert conferencia()["exportadas"] == []
 
 
 # ---------- 2: a nota noutra pasta
+
+@pytest.mark.parametrize("nome", ["2026-12-01-" + NOTA_A, "Reuniao de ontem.md"])
+def test_nota_com_outro_nome_na_pasta_de_sessoes_nao_ganha_copia(casa, conferencia, gancho_ligado, nome):
+    _conversa(casa)
+    _conversa(casa, ident=ID_B)
+    conferencia()
+    (casa.sessoes / NOTA_A).rename(casa.sessoes / nome)
+    _vistas(gancho_ligado).unlink()                      # nada a lembrar: vale o que esta na nota
+    assert conferencia()["exportadas"] == []
+    c = _claude(casa)
+    assert [i["id"] for i in c["removidas"]] == [ID_A] and (c["em_dia"], c["sem_nota"]) == (1, [])
+
+
+def test_nota_que_so_cita_a_sessao_nao_passa_por_transcricao_dela(casa, conferencia):
+    _conversa(casa)
+    (casa.sessoes / "2026-12-22-Resumo.md").write_text(
+        f"---\ntype: note\nsession_id: {ID_A}\n---\n\ntype: session-transcript\n", encoding="utf-8")
+    assert conferencia()["exportadas"] == [NOTA_A]
+
 
 @pytest.mark.parametrize("pasta", ["Reference", "Sessions/2026", ".lixeira/2026-12-22/Sessions"])
 def test_nota_movida_nao_ganha_copia_mesmo_sem_registro(casa, conferencia, gancho_ligado, pasta):
@@ -198,14 +269,14 @@ def test_nota_que_nao_se_le_nao_e_regravada_nem_cobrada(casa, conferencia, monke
 def test_pasta_que_some_no_meio_do_lote_para_a_exportacao(casa, conferencia, gancho_ligado, monkeypatch):
     _conversa(casa)
     _conversa(casa, ident=ID_B)
-    exportar, longe = gancho_ligado.main, casa.vault.with_name("desmontado")
+    exportar, longe = gancho_ligado.exportar, casa.vault.with_name("desmontado")
 
-    def main(*a, **k):
+    def some(*a, **k):
         exportar(*a, **k)
         casa.vault.rename(longe)
         casa.vault.mkdir()                               # o ponto de montagem vazio
 
-    monkeypatch.setattr(gancho_ligado, "main", main)
+    monkeypatch.setattr(gancho_ligado, "exportar", some)
     assert conferencia() is None
     assert list(casa.vault.iterdir()) == [] and len(list((longe / "Sessions").glob("*.md"))) == 1
 
@@ -247,17 +318,49 @@ def test_sem_o_registro_a_conferencia_roda_e_a_nota_apagada_volta_uma_vez(casa, 
     assert conferencia()["exportadas"] == []
 
 
-def test_registro_que_nao_se_grava_nao_para_a_exportacao(casa, conferencia, gancho_ligado, monkeypatch, capsys):
+def test_registro_que_nao_se_grava_para_a_exportacao_e_aparece_no_estado_e_no_doctor(
+        casa, conferencia, gancho_ligado, monkeypatch, linha_de_comando):
+    """Exportar sem poder anotar traria de volta a nota apagada, a cada inicio de sessao e sem aviso."""
     _conversa(casa)
+    conferencia()
 
-    def sem_espaco(caminho, modo="r", **k):
+    def negado(caminho, modo="r", **k):
         if modo == "a":
-            raise OSError(28, "No space left on device")
+            raise PermissionError(13, "Permission denied")
         return open(caminho, modo, **k)
 
-    monkeypatch.setattr(gancho_ligado, "open", sem_espaco, raising=False)
-    assert conferencia()["exportadas"] == [NOTA_A]
-    assert "could not record the exported session" in capsys.readouterr().err
+    (casa.sessoes / NOTA_A).unlink()
+    _conversa(casa, ident=ID_B)
+    with monkeypatch.context() as m:
+        m.setattr(gancho_ligado, "open", negado, raising=False)
+        estado = conferencia()
+        assert (estado["exportadas"], estado["sem_registro"]) == ([], "PermissionError")
+        assert [i["nota"] for i in estado["faltam"]["claude"]] == [NOTA_B]
+        assert list(casa.sessoes.glob("*.md")) == []
+        r = doctor.check_session_transcripts(_cfg(casa), home=casa.home, agora=T0 + 48 * HORA)
+        assert r["status"] == "warn" and "PermissionError" in r["detail"] and gancho_ligado.VISTAS in r["detail"]
+        codigo, saida = linha_de_comando("--exportar")
+        assert codigo == 2 and "nothing was exported: PermissionError" in saida
+    # a permissao voltou: o doctor ainda diz o que a ultima conferencia achou, ate a seguinte
+    r = doctor.check_session_transcripts(_cfg(casa), home=casa.home, agora=T0 + 48 * HORA)
+    assert "PermissionError" in r["detail"]
+    estado = conferencia()
+    assert estado["exportadas"] == [NOTA_B] and "sem_registro" not in estado
+    assert doctor.check_session_transcripts(_cfg(casa), home=casa.home, agora=T0 + 48 * HORA)["status"] == "ok"
+
+
+@pytest.mark.skipif(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, reason="needs POSIX permissions")
+def test_registro_so_leitura_de_verdade_e_visto_pelo_doctor_antes_de_qualquer_conferencia(
+        casa, conferencia, gancho_ligado):
+    _conversa(casa)
+    conferencia()
+    _vistas(gancho_ligado).chmod(0o444)
+    try:
+        r = doctor.check_session_transcripts(_cfg(casa), home=casa.home, agora=T0 + 48 * HORA)
+        assert r["status"] == "warn" and "PermissionError" in r["detail"]
+        assert conferencia()["sem_registro"] == "PermissionError"      # tambem sem id novo a anotar
+    finally:
+        _vistas(gancho_ligado).chmod(0o644)
 
 
 def test_a_mesma_nota_e_anotada_uma_vez(casa, conferencia, gancho_ligado):
@@ -293,11 +396,11 @@ def test_exportar_com_o_id_grava_a_apagada_e_so_ela(casa, conferencia, linha_de_
         (casa.sessoes / nota).unlink()
 
     codigo, saida = linha_de_comando("--exportar")        # sem id, as apagadas ficam de fora e a saida diz como pedir
-    assert codigo == 0 and "export 0 stopped session(s)" in saida and "2 deleted or moved" in saida
+    assert codigo == 0 and "exported 0 stopped session(s)" in saida and "2 deleted, moved or renamed" in saida
     assert f"--exportar {ID_A}" in saida and list(casa.sessoes.glob("*.md")) == []
 
     codigo, saida = linha_de_comando("--exportar", pedido)
-    assert codigo == 0 and f"export 1 session(s): {ID_A}" in saida
+    assert codigo == 0 and f"exported 1 session(s): {ID_A}" in saida
     assert [p.name for p in casa.sessoes.glob("*.md")] == [NOTA_A]
 
 
@@ -341,7 +444,7 @@ def test_resumo_e_doctor_nao_cobram_a_apagada(casa, conferencia, monkeypatch):
     assert session_start_brief._sessoes_sem_transcricao({}, AGORA, {}) == []
     r = doctor.check_session_transcripts(_cfg(casa), home=casa.home, agora=T0 + 48 * HORA)
     assert r["status"] == "ok" and "0 without a transcript" in r["detail"]
-    assert "1 deleted or moved (not exported again)" in r["detail"]
+    assert "1 deleted, moved or renamed (not exported again)" in r["detail"]
 
 
 def test_doctor_avisa_quando_nao_le_a_pasta(casa):
@@ -361,3 +464,90 @@ def test_pasta_sem_permissao_de_verdade_para_a_conferencia(casa, conferencia, ga
     finally:
         casa.sessoes.chmod(0o755)
     assert _claude(casa)["em_dia"] == 1
+
+
+# ---------- 7: o que muda com o lote em andamento
+
+def _durante_o_lote(gancho, monkeypatch, fazer):
+    """`fazer()` roda logo depois da primeira nota gravada."""
+    exportar, feito = gancho.exportar, []
+
+    def depois(*a, **k):
+        r = exportar(*a, **k)
+        if not feito:
+            feito.append(1)
+            fazer()
+        return r
+
+    monkeypatch.setattr(gancho, "exportar", depois)
+
+
+def test_captura_que_passa_a_manual_no_meio_do_lote_para_e_nao_gasta_a_autorizacao(
+        casa, conferencia, gancho_ligado, monkeypatch):
+    autorizacao = casa.home / "capture_next_session"
+    monkeypatch.setattr(gancho_ligado, "MANUAL_CAPTURE_FILE", autorizacao)
+    _conversa(casa)
+    _conversa(casa, ident=ID_B)
+
+    def manual():
+        _configurar(gancho_ligado, casa.vault, session_transcripts={"mode": "manual"})
+        autorizacao.write_text("", encoding="utf-8")
+
+    _durante_o_lote(gancho_ligado, monkeypatch, manual)
+    estado = conferencia()
+    assert len(estado["exportadas"]) == len(list(casa.sessoes.glob("*.md"))) == 1 and autorizacao.exists()
+    assert (estado["modo"], estado["faltam"]) == ("manual", {})
+
+
+def test_nota_apagada_com_o_lote_em_andamento_nao_e_recriada(casa, conferencia, gancho_ligado, monkeypatch):
+    _conversa(casa)
+    _conversa(casa, ident=ID_B)
+    conferencia()
+    for ident in (ID_A, ID_B):
+        _conversa(casa, ident=ident, linhas=[FALA, RESPOSTA, FALA], escrita=T0 + 24 * 365 * 100 * HORA)
+    _durante_o_lote(gancho_ligado, monkeypatch, lambda: (casa.sessoes / NOTA_B).unlink())
+    monkeypatch.setattr(sst, "EM_USO_S", -1e12)
+    assert conferencia()["exportadas"] == [NOTA_A]
+    assert [p.name for p in casa.sessoes.glob("*.md")] == [NOTA_A]
+
+
+def test_nota_gravada_pelo_gancho_e_apagada_com_o_lote_em_andamento_nao_e_recriada(
+        casa, conferencia, gancho_ligado, monkeypatch):
+    """A sessao nao tinha nota quando o lote comecou; o gancho de outra janela a gravou e a pessoa a apagou."""
+    _conversa(casa)
+    outra = _conversa(casa, ident=ID_B)
+
+    def grava_e_apaga():
+        gancho_ligado.main(json.dumps({"transcript_path": str(outra), "session_id": ID_B, "cwd": "/tmp/x"}))
+        (casa.sessoes / NOTA_B).unlink()
+
+    _durante_o_lote(gancho_ligado, monkeypatch, grava_e_apaga)
+    assert conferencia()["exportadas"] == [NOTA_A] and not (casa.sessoes / NOTA_B).exists()
+
+
+def test_sessao_em_dois_projetos_apagada_entre_uma_copia_e_outra_nao_volta(
+        casa, conferencia, gancho_ligado, monkeypatch):
+    _conversa(casa)
+    _conversa(casa, linhas=[FALA, RESPOSTA, FALA, RESPOSTA], projeto="-tmp-y")
+    _durante_o_lote(gancho_ligado, monkeypatch, lambda: (casa.sessoes / NOTA_A).unlink())
+    assert conferencia()["exportadas"] == [NOTA_A] and list(casa.sessoes.glob("*.md")) == []
+
+
+# ---------- 8: a nota que nao foi gravada
+
+def test_falha_de_gravacao_nao_conta_como_exportada_nem_pede_reindexacao(
+        casa, conferencia, gancho_ligado, monkeypatch, linha_de_comando):
+    pedidos: list = []
+    monkeypatch.setattr(gancho_ligado, "_trigger_reindex", lambda: pedidos.append(1) or True)
+    conversa = _conversa(casa)
+    (casa.sessoes / NOTA_A).with_suffix(".tmp").mkdir()  # o nome provisorio esta ocupado: nao da para gravar
+    estado = conferencia()
+    assert estado["exportadas"] == [] and [i["nota"] for i in estado["faltam"]["claude"]] == [NOTA_A]
+    (falhou,) = estado["falharam"]
+    assert falhou["nota"] == NOTA_A and falhou["erro"].endswith("Error")          # o erro do sistema, e nao o nosso
+    for args, qual in ((["--exportar"], NOTA_A), (["--exportar", ID_A], ID_A)):
+        codigo, saida = linha_de_comando(*args)
+        assert codigo == 1 and "exported 0 " in saida and f"could not export {qual}: NaoExportada: write failed" in saida
+    assert pedidos == []
+    # o gancho de fim de sessao segue sem falhar
+    assert gancho_ligado.main(json.dumps({"transcript_path": str(conversa), "session_id": ID_A})) == 0

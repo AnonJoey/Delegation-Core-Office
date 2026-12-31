@@ -23,7 +23,8 @@ mais de EM_USO_S tem a transcricao em dia a partir do inicio de sessao seguinte 
 em `off` ou `manual` nada e exportado nem avisado.
 
 Transcricao que alguem apagou ou moveu nao volta sozinha: `~/.delegation_core/sessoes-vistas.jsonl` guarda os
-ids das notas ja vistas ou gravadas em cada pasta de sessoes, e a que sumiu dela fica de fora.
+ids das notas ja vistas ou gravadas em cada vault, e a que sumiu da pasta de sessoes fica de fora. O vault e
+reconhecido por um id gravado dentro dele (`.digestao/id-do-vault`), que o acompanha quando muda de nome ou de lugar.
 
 So biblioteca padrao e modulos deste pacote que tambem so usam ela, como os ganchos.
 """
@@ -39,11 +40,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import __version__
+
 #: Quanto o arquivo da conversa pode ser mais novo que a exportacao sem que valha a pena abri-lo: o
 #: cliente ainda escreve nele depois que o gancho roda. Medido em 22/12/2026 em 65 sessoes do Claude Code
 #: com nota: 39 sem diferenca, 22 ate 5 s, 3 ate 60 s e 1 com 216 min. Essa ultima nao tinha fala nova
 #: (31 na nota, 31 na conversa): o cliente acrescenta registros que nao sao fala (titulo, custo, ponte)
-#: horas depois. Por isso, passada a tolerancia, o que decide e o numero de falas.
+#: horas depois. Por isso, passada a tolerancia, o que decide e o numero de falas. Dentro dela a conversa
+#: ainda em uso e dada como em dia sem abrir; a parada tem as falas contadas, porque ninguem mais voltaria a ela.
 TOLERANCIA_S = 120.0
 
 #: Conversa escrita ha menos que isto esta em uso: a transcricao dela ainda vai ser gravada no fim.
@@ -60,6 +64,9 @@ PRAZO_S = 120.0
 #: O que a ultima conferencia em segundo plano achou, em ~/.delegation_core. Lido pelo resumo de inicio de sessao.
 ESTADO = "sessoes-sem-transcricao.json"
 
+#: As falas ja contadas de cada conversa, em ~/.delegation_core: so e lida de novo a que mudou de tamanho ou data.
+CONTAGENS = "sessoes-falas.json"
+
 #: Os clientes cujas sessoes o gancho de fim de sessao exporta, com o nome que o usuario le.
 CLIENTES = {"claude": "Claude Code", "codex": "Codex"}
 
@@ -69,6 +76,7 @@ _EXPORTADA_EM = re.compile(r"^exported_at:\s*[\"']?(\S+?)[\"']?\s*$", re.M)
 _NOME_DE_TRANSCRICAO = re.compile(r"transcript-([0-9a-f]{8}).*\.md$")
 _ID_NA_NOTA = re.compile(r"^session_id:[ \t]*[\"']?(.+?)[\"']?[ \t]*$", re.M)
 _FALAS_NA_NOTA = re.compile(r"^messages:\s*(\d+)\s*$", re.M)
+_E_TRANSCRICAO = re.compile(r"^type:[ \t]*[\"']?session-transcript\b", re.M)
 
 
 def pasta_de_sessoes(vault: Path, pastas: list | None) -> Path:
@@ -83,10 +91,14 @@ class SemAcesso(Exception):
     """A pasta de sessoes, ou o registro das notas ja vistas, nao pode ser lida: nao da para dizer o que falta."""
 
 
+class SemRegistro(Exception):
+    """O registro das notas ja vistas nao pode ser gravado. Exportar assim traria de volta a nota que alguem apagar."""
+
+
 def _da_nota(nota: Path) -> tuple[float, int | None]:
     """(quando a nota foi exportada, quantas falas ela tem), do frontmatter que o gancho escreve.
 
-    Sem `exported_at` (hora local), vale a data do arquivo; sem `messages`, None. Nota ilegivel: OSError.
+    Sem `exported_at`, vale a data do arquivo; o de versao anterior nao tem fuso e e lido no desta maquina; sem `messages`, None. Nota ilegivel: OSError.
     """
     with nota.open(encoding="utf-8", errors="ignore") as f:
         cab = f.read(2000)
@@ -119,18 +131,36 @@ def _nota_de(sessoes: Path, nomes: set[str], ident: str) -> tuple[Path, bool]:
     return (sessoes / inteiro, True) if inteiro in nomes else (sessoes / curto, False)
 
 
-def _transcricoes_noutras_pastas(sessoes: Path) -> dict[str, list[Path]]:
-    """{8 primeiros do id: notas} das transcricoes do vault fora da pasta de sessoes, com as pastas ocultas:
-    a lixeira guarda a nota esquecida com o nome que ela tinha."""
+def _transcricoes_noutro_lugar(sessoes: Path) -> dict[str, list[Path]]:
+    """{8 primeiros do id: notas} das transcricoes do vault que nao estao onde o gancho as grava.
+
+    Fora da pasta de sessoes valem pelo nome, com as pastas ocultas: a lixeira guarda a nota esquecida com o nome
+    que ela tinha. Na propria pasta, com qualquer outro nome, valem pelo `session_id` do cabecalho."""
     achadas: dict[str, list[Path]] = {}
     for raiz, _, arquivos in os.walk(sessoes.parent):
         if Path(raiz) == sessoes:
+            for nome in arquivos:
+                dono = _dono_da_transcricao(sessoes / nome) if nome.endswith(".md") else None
+                if dono:
+                    achadas.setdefault(dono[:8], []).append(sessoes / nome)
             continue
         for nome in arquivos:
             m = _NOME_DE_TRANSCRICAO.search(nome)
             if m:
                 achadas.setdefault(m.group(1), []).append(Path(raiz) / nome)
     return achadas
+
+
+def _dono_da_transcricao(nota: Path) -> str | None:
+    """O `session_id` da nota, se ela e uma transcricao que o gancho gravou (o `type` ou a contagem `messages`), e
+    nao uma nota que so cita a sessao."""
+    try:
+        with nota.open(encoding="utf-8", errors="ignore") as f:
+            cab = f.read(4000).partition("\n---")[0]
+    except OSError:
+        return None
+    m = _ID_NA_NOTA.search(cab)
+    return m.group(1) if m and (_E_TRANSCRICAO.search(cab) or _FALAS_NA_NOTA.search(cab)) else None
 
 
 def _e_da_sessao(nota: Path, ident: str) -> bool:
@@ -152,6 +182,42 @@ def _falas(conversa: Path) -> int:
     return len(session_export._parse_transcript(str(conversa)))
 
 
+class _Contagens:
+    """`_falas` com memoria em CONTAGENS: contar e ler a conversa inteira, e a parada nao muda mais."""
+
+    def __init__(self, home: Path):
+        self.arq = home / ".delegation_core" / CONTAGENS
+        self.usadas: dict[str, list] = {}
+        self.novas = False
+        try:
+            dados = json.loads(self.arq.read_text(encoding="utf-8"))
+            # Outra versao pode contar de outro jeito.
+            self.antes = dados["conversas"] if dados["versao"] == __version__ else {}
+        except (OSError, ValueError, KeyError, TypeError):
+            self.antes = {}
+        if not isinstance(self.antes, dict):
+            self.antes = {}
+
+    def __call__(self, conversa: Path) -> int:
+        st = conversa.stat()  # antes de ler: a que crescer durante a leitura e contada de novo na proxima
+        chave, marca = str(conversa), [st.st_size, st.st_mtime_ns]
+        visto = self.usadas.get(chave) or self.antes.get(chave)
+        if not (isinstance(visto, list) and visto[:2] == marca and len(visto) == 3 and type(visto[2]) is int):
+            visto, self.novas = marca + [_falas(conversa)], True
+        self.usadas[chave] = visto
+        return visto[2]
+
+    def gravar(self) -> None:
+        from .arquivos_json import gravar_json
+
+        if not self.novas:
+            return
+        try:
+            gravar_json(self.arq, {"versao": __version__, "conversas": self.usadas})
+        except OSError:
+            pass  # sem ela, a conferencia seguinte conta de novo
+
+
 def _conversas_do_claude(home: Path):
     """(id, arquivo) de cada `.jsonl` de topo em ~/.claude/projects/*/. Subagentes ficam em subpastas."""
     raiz = home / ".claude" / "projects"
@@ -160,8 +226,24 @@ def _conversas_do_claude(home: Path):
     return [(p.stem, p) for p in sorted(raiz.glob("*/*.jsonl")) if _ID_DE_SESSAO.match(p.stem)]
 
 
+def _e_de_subagente(rollout: Path) -> bool:
+    """Se o Codex abriu esta conversa sozinho: subagente, revisao, compactacao ou consolidacao de memoria.
+
+    O Codex grava um rollout para cada uma, ao lado dos da pessoa. O `session_meta` da primeira linha diz a origem:
+    `source` e um texto ("cli", "exec") na conversa da pessoa e `{"subagent": ...}` ou `{"internal": ...}` nessas,
+    e `thread_source` traz o mesmo nas versoes que o gravam (protocol.rs do Codex, lido em 31/12/2026)."""
+    try:
+        with rollout.open(encoding="utf-8", errors="ignore") as f:
+            meta = json.loads(f.readline())["payload"]
+        origem = meta.get("source")
+        return (isinstance(origem, dict) and bool({"subagent", "internal"} & set(origem))
+                or meta.get("thread_source") in ("subagent", "guardian_review", "memory_consolidation"))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return False
+
+
 def _conversas_do_codex(home: Path):
-    """(id, arquivo) de cada sessao em ~/.codex/sessions/AAAA/MM/DD/rollout-<data>-<id>.jsonl.
+    """(id, arquivo) de cada sessao em ~/.codex/sessions/AAAA/MM/DD/rollout-<data>-<id>.jsonl, sem as de subagente.
 
     O id e o do fim do nome, o mesmo do `session_meta` e o que o gancho recebe: a nota e
     `transcript-<8 do id>.md`, como a do Claude Code.
@@ -172,12 +254,13 @@ def _conversas_do_codex(home: Path):
     achadas = []
     for p in sorted(raiz.rglob("rollout-*.jsonl")):
         m = _ID_DO_CODEX.search(p.stem)
-        if m:
+        if m and not _e_de_subagente(p):
             achadas.append((m.group(1), p))
     return achadas
 
 
-def _conferir(conversas, sessoes: Path, nomes: set[str], vistas: set[str], noutras, agora: float) -> dict:
+def _conferir(conversas, sessoes: Path, nomes: set[str], vistas: set[str], noutras, agora: float,
+              falas=_falas) -> dict:
     saida = {"conversas": 0, "em_dia": 0, "em_uso": 0, "sem_leitura": 0, "sem_nota": [], "nota_velha": [],
              "removidas": [], "com_nota": []}
     for ident, arquivo in conversas:
@@ -199,23 +282,30 @@ def _conferir(conversas, sessoes: Path, nomes: set[str], vistas: set[str], noutr
             saida["conversas"] += 1
             saida["com_nota"].append(ident)
             atraso = escrita - exportada
-            if atraso <= TOLERANCIA_S:
+            parada = agora - escrita >= EM_USO_S
+            if atraso <= 0 or atraso <= TOLERANCIA_S and (na_nota is None or not parada):
                 saida["em_dia"] += 1
                 continue
             if na_nota is not None:
                 # O arquivo mudou depois da nota. So e atraso se ha fala que a nota nao tem.
-                na_conversa = _falas(arquivo)
+                try:
+                    na_conversa = falas(arquivo)
+                except OSError:
+                    continue
                 if na_conversa <= na_nota:
                     saida["em_dia"] += 1
                     continue
                 item = {**item, "falas_na_nota": na_nota, "falas_na_conversa": na_conversa}
-            if agora - escrita < EM_USO_S:
+            if not parada:
                 saida["em_uso"] += 1
             else:
                 saida["nota_velha"].append({**item, "atraso_s": round(atraso)})
             continue
-        if ident not in vistas and not _falas(arquivo):
-            continue  # nada a exportar: nao e conversa que falta
+        try:
+            if ident not in vistas and not falas(arquivo):
+                continue  # nada a exportar: nao e conversa que falta
+        except OSError:
+            continue  # sumiu ou nao se le: nao ha o que exportar dela
         saida["conversas"] += 1
         if ident in vistas or any(_e_da_sessao(p, ident) for p in noutras().get(ident[:8], ())):
             saida["removidas"].append(item)
@@ -226,7 +316,7 @@ def _conferir(conversas, sessoes: Path, nomes: set[str], vistas: set[str], noutr
     return saida
 
 
-def conferir(sessoes: Path, home: Path | None = None, agora: float | None = None) -> dict:
+def conferir(sessoes: Path, home: Path | None = None, agora: float | None = None, guardar: bool = False) -> dict:
     """Confere as conversas do Claude Code e do Codex desta maquina contra as notas em `sessoes`.
 
     Por cliente, `None` se ele nao tem conversas aqui, ou: `conversas` (as que tem o que exportar),
@@ -235,11 +325,13 @@ def conferir(sessoes: Path, home: Path | None = None, agora: float | None = None
     falas_na_nota, falas_na_conversa]}`) e `com_nota` (ids). A nota esta atrasada quando a conversa tem mais
     falas que o `messages` dela; sem `messages`, decide a data.
 
-    `removidas` sao as que alguem tirou da pasta: a nota ja foi vista ou gravada aqui e nao esta mais, ou esta
-    noutra pasta do vault (a lixeira entre elas). Nada e gravado sobre elas: a nota que volta e contada de novo.
+    `removidas` sao as que alguem tirou do lugar: a nota ja foi vista ou gravada aqui e nao esta mais, esta
+    noutra pasta do vault (a lixeira entre elas), ou segue na pasta de sessoes com outro nome. Nada e gravado sobre elas: a nota que volta e contada de novo.
 
     Com a pasta de sessoes ausente ou ilegivel, levanta SemAcesso: uma pasta que nao montou nao pode ser lida
     como uma pasta em que tudo foi apagado.
+
+    `guardar` grava as falas contadas (CONTAGENS), para a conferencia seguinte nao reler as mesmas conversas.
     """
     from .hooks.session_export import notas_vistas
 
@@ -253,11 +345,13 @@ def conferir(sessoes: Path, home: Path | None = None, agora: float | None = None
         vistas = notas_vistas(sessoes)
     except OSError as e:
         raise SemAcesso(f"{type(e).__name__}: {e}") from e
-    noutras = functools.cache(lambda: _transcricoes_noutras_pastas(sessoes))  # so varre o vault se precisar
-    return {
-        "claude": None if claude is None else _conferir(claude, sessoes, nomes, vistas, noutras, agora),
-        "codex": None if codex is None else _conferir(codex, sessoes, nomes, vistas, noutras, agora),
-    }
+    noutras = functools.cache(lambda: _transcricoes_noutro_lugar(sessoes))  # so varre o vault se precisar
+    falas = _Contagens(home)
+    r = {cliente: None if c is None else _conferir(c, sessoes, nomes, vistas, noutras, agora, falas)
+         for cliente, c in (("claude", claude), ("codex", codex))}
+    if guardar:
+        falas.gravar()
+    return r
 
 
 def pedido_de_exportacao(item: dict) -> str:
@@ -285,6 +379,18 @@ def pedido_de_exportacao(item: dict) -> str:
     return json.dumps({"transcript_path": item["conversa"], "session_id": item["id"], "cwd": cwd})
 
 
+def _tirada_agora(item: dict, sessoes: Path, gravadas: set[str]) -> bool:
+    """Se alguem apagou ou moveu a nota desta sessao depois que o lote comecou.
+
+    A nota que a sessao tinha, ou que este lote gravou, nao esta mais na pasta; ou a sessao, que nao tinha nota,
+    ganhou uma pelo gancho de fim de sessao e ja a perdeu."""
+    from .hooks.session_export import notas_vistas
+
+    if _nota_de(sessoes, set(os.listdir(sessoes)), item["id"])[1]:
+        return False
+    return "atraso_s" in item or item["id"] in gravadas or item["id"] in notas_vistas(sessoes)
+
+
 def _mais_completa_por_ultimo(itens: list[dict]) -> list[dict]:
     """A mesma sessao em duas pastas de projeto vai para a mesma nota, e a ultima exportada e a que fica: a de mais
     falas vai por ultimo. A mais curta nao sai da lista, porque vale se a exportacao da outra falhar."""
@@ -299,47 +405,57 @@ def exportar_pendentes(sessoes: Path, home: Path | None = None, agora: float | N
                        parar=None, falhas: list | None = None) -> list[str]:
     """Exporta as sessoes paradas do Claude Code e do Codex que estao sem nota ou com a nota atrasada.
 
-    Chama `session_export.main`, a funcao do gancho de fim de sessao, e so ela: a nota e reescrita
-    inteira, com o filtro de segredos, e nenhum outro passo do fim de sessao roda. O gancho grava no
-    vault do config.json dele. Sessao em uso fica para o gancho. Devolve os nomes das notas pedidas; quem
-    confere se foram gravadas e uma nova `conferir`. `parar()` verdadeiro interrompe o lote entre uma sessao
-    e outra. A reindexacao e pedida uma vez, no fim, e so se algo foi exportado (o gancho a pediria a cada
-    sessao).
+    Chama `session_export.exportar`, a funcao do gancho de fim de sessao, e so ela: a nota e reescrita inteira,
+    com o filtro de segredos, e nenhum outro passo do fim de sessao roda. O gancho grava no vault do config.json
+    dele. Sessao em uso fica para o gancho. Devolve os nomes das notas gravadas. `parar()` verdadeiro interrompe o
+    lote entre uma sessao e outra. A reindexacao e pedida uma vez, no fim, e so se algo foi gravado.
 
-    A sessao em que o gancho levanta excecao nao para o lote: fica fora das pedidas, entra em `falhas`
-    como `(nota, excecao)` quando a lista e passada, e as seguintes sao exportadas. Sem isso, uma conversa
-    que o gancho nao le parava todas as outras em toda conferencia, e o estado nem era gravado.
+    A sessao que o gancho nao grava, ou em que ele levanta excecao, nao para o lote: fica fora das gravadas, entra
+    em `falhas` como `(nota, excecao)` quando a lista e passada, e as seguintes sao exportadas.
 
-    A transcricao que alguem apagou ou moveu (`removidas`) fica de fora. Com a pasta de sessoes sem acesso,
-    `conferir` levanta SemAcesso; se ela some no meio do lote, o lote para, porque o gancho criaria outra.
+    A transcricao que alguem apagou, moveu ou renomeou (`removidas`) fica de fora, tambem quando isso acontece com
+    o lote em andamento. Com a pasta de sessoes sem acesso, `conferir` levanta SemAcesso; se ela some no meio do
+    lote, o lote para, porque o gancho criaria outra. Sem poder gravar o registro das notas vistas, levanta
+    SemRegistro antes da primeira: a nota gravada sem registro voltaria depois de apagada.
 
-    So com a captura em `automatic`. Em `off` o gancho nao grava nada. Em `manual` ele grava uma sessao
-    por autorizacao de uso unico (`capture_next_session`): chamado aqui, gastaria com uma sessao parada
-    qualquer a autorizacao que o usuario deixou para a proxima que fechar.
+    So com a captura em `automatic`, lida de novo antes de cada sessao. Em `off` o gancho nao grava nada. Em
+    `manual` ele grava uma sessao por autorizacao de uso unico (`capture_next_session`): chamado aqui, gastaria com
+    uma sessao parada qualquer a autorizacao que o usuario deixou para a proxima que fechar.
     """
     from .hooks import session_export
 
-    if session_export.transcript_mode(session_export._load_config()) != "automatic":
+    def automatica() -> bool:
+        return session_export.transcript_mode(session_export._load_config()) == "automatic"
+
+    if not automatica():
         return []
-    achado = conferir(sessoes, home, agora)
-    session_export.lembrar_notas(sessoes, [i for c in achado.values() if c is not None
-                                           for i in c["com_nota"] + [r["id"] for r in c["removidas"]]])
-    pedidas = []
-    for cliente in CLIENTES:
-        do_cliente = achado[cliente] or {"sem_nota": [], "nota_velha": []}
-        for item in _mais_completa_por_ultimo(do_cliente["sem_nota"] + do_cliente["nota_velha"]):
-            if (parar is not None and parar()) or not sessoes.is_dir():
-                break
-            try:
-                session_export.main(pedido_de_exportacao(item), client=cliente, reindexar=False)
-            except Exception as e:  # noqa: BLE001 - uma conversa que o gancho nao le nao para as outras
-                if falhas is not None:
-                    falhas.append((item["nota"], e))
+    achado = conferir(sessoes, home, agora, guardar=True)
+    erro = session_export.lembrar_notas(sessoes, [i for c in achado.values() if c is not None
+                                                  for i in c["com_nota"] + [r["id"] for r in c["removidas"]]])
+    if erro is not None:
+        raise SemRegistro(f"{type(erro).__name__}: {erro}") from erro
+    fila = [(cliente, item) for cliente in CLIENTES if achado[cliente]
+            for item in _mais_completa_por_ultimo(achado[cliente]["sem_nota"] + achado[cliente]["nota_velha"])]
+    notas, gravadas = [], set()
+    for cliente, item in fila:
+        if (parar is not None and parar()) or not automatica():
+            break
+        try:
+            if _tirada_agora(item, sessoes, gravadas):
                 continue
-            pedidas.append(item["nota"])
-    if pedidas:
+        except OSError:
+            break  # a pasta de sessoes ou o registro sumiu no meio do lote
+        try:
+            session_export.exportar(pedido_de_exportacao(item), client=cliente, reindexar=False)
+        except Exception as e:  # noqa: BLE001 - uma conversa que o gancho nao le nao para as outras
+            if falhas is not None:
+                falhas.append((item["nota"], e))
+            continue
+        notas.append(item["nota"])
+        gravadas.add(item["id"])
+    if notas:
         session_export._trigger_reindex()
-    return pedidas
+    return notas
 
 
 def _arquivo_de_estado(home: Path) -> Path:
@@ -376,8 +492,9 @@ def em_segundo_plano(home: Path | None = None, relogio=time.time) -> dict | None
 
     `faltam` e o que continua sem nota em dia depois da exportacao: por cliente, `[{nota, parada_ha_s}]`.
     So sobra o que o gancho nao conseguiu exportar ou o que nao coube no prazo. `falharam`, quando ha, traz
-    `[{nota, erro}]` das sessoes em que o gancho levantou excecao, com o tipo dela: este processo roda
-    solto, sem saida de erro, e e so aqui que o motivo fica.
+    `[{nota, erro}]` das sessoes que o gancho nao gravou, com o tipo do erro: este processo roda solto, sem saida de
+    erro, e e so aqui que o motivo fica. `sem_registro`, quando ha, e o tipo do erro que impediu gravar o registro
+    das notas ja vistas: nada foi exportado por isso.
     """
     from .hooks import session_export
     from .arquivos_json import gravar_json
@@ -400,10 +517,16 @@ def em_segundo_plano(home: Path | None = None, relogio=time.time) -> dict | None
             if estado["modo"] == "automatic":
                 fim = agora + PRAZO_S
                 falhas: list = []
-                estado["exportadas"] = exportar_pendentes(sessoes, home, agora, parar=lambda: relogio() >= fim,
-                                                          falhas=falhas)
+                try:
+                    estado["exportadas"] = exportar_pendentes(sessoes, home, agora, parar=lambda: relogio() >= fim,
+                                                              falhas=falhas)
+                except SemRegistro as e:
+                    estado["sem_registro"] = type(e.__cause__ or e).__name__
                 if falhas:
-                    estado["falharam"] = [{"nota": nota, "erro": type(e).__name__} for nota, e in falhas]
+                    estado["falharam"] = [{"nota": nota, "erro": type(e.__cause__ or e).__name__}
+                                          for nota, e in falhas]
+                estado["modo"] = session_export.transcript_mode(session_export._load_config())
+            if estado["modo"] == "automatic":
                 if relogio() >= fim:
                     estado["interrompida"] = True
                 for cliente, c in conferir(sessoes, home, relogio()).items():
@@ -443,8 +566,9 @@ def disparar(home: Path | None = None, relogio=time.time) -> bool:
     return True
 
 
-def exportar_pedidas(ids: list[str], home: Path | None = None) -> tuple[list[str], list[str]]:
-    """Exporta estas sessoes porque alguem pediu, tambem as removidas: (ids pedidos, ids que nao apontam uma conversa daqui).
+def exportar_pedidas(ids: list[str], home: Path | None = None) -> tuple[list[str], list[str], list]:
+    """Exporta estas sessoes porque alguem pediu, tambem as removidas: (ids gravados, ids que nao apontam uma conversa
+    daqui, falhas como `(id, excecao)`).
 
     Cada id pode vir inteiro ou so com os primeiros caracteres (8 ou mais). As conversas de uma mesma sessao vao
     da mais curta para a mais completa.
@@ -452,7 +576,7 @@ def exportar_pedidas(ids: list[str], home: Path | None = None) -> tuple[list[str
     from .hooks import session_export
 
     home = home or Path.home()
-    pedidas, sem_conversa = [], []
+    gravadas, sem_conversa, falhas = [], [], []
     for pedido in dict.fromkeys(ids):
         achadas = [(cliente, ident, arquivo)
                    for cliente, conversas in (("claude", _conversas_do_claude(home)),
@@ -463,12 +587,16 @@ def exportar_pedidas(ids: list[str], home: Path | None = None) -> tuple[list[str
             sem_conversa.append(pedido)
             continue
         for cliente, ident, arquivo in sorted(achadas, key=lambda a: _falas(a[2])):
-            session_export.main(pedido_de_exportacao({"id": ident, "conversa": str(arquivo)}),
-                                client=cliente, reindexar=False)
-            pedidas.append(ident)
-    if pedidas:
+            try:
+                session_export.exportar(pedido_de_exportacao({"id": ident, "conversa": str(arquivo)}),
+                                        client=cliente, reindexar=False)
+            except Exception as e:  # noqa: BLE001 - uma conversa que o gancho nao le nao para as outras
+                falhas.append((ident, e))
+                continue
+            gravadas.append(ident)
+    if gravadas:
         session_export._trigger_reindex()
-    return pedidas, sem_conversa
+    return list(dict.fromkeys(gravadas)), sem_conversa, falhas
 
 
 def _main(argv: list[str] | None = None) -> int:
@@ -493,6 +621,7 @@ def _main(argv: list[str] | None = None) -> int:
         print(f"vault folder not found: {vault}")
         return 2
     sessoes = pasta_de_sessoes(vault, cfg.get("vault_folders"))
+    falhas: list = []
     try:
         if args:
             from .hooks import session_export
@@ -501,21 +630,22 @@ def _main(argv: list[str] | None = None) -> int:
             if modo != "automatic":
                 print(f"transcript capture is '{modo}' in {cfg_path}: nothing was exported")
             elif args[1:]:
-                pedidas, sem_conversa = exportar_pedidas(args[1:])
-                print(f"asked the session-end hook to export {len(pedidas)} session(s)"
-                      + (": " + ", ".join(pedidas) if pedidas else ""))
+                gravadas, sem_conversa, falhas = exportar_pedidas(args[1:])
+                print(f"exported {len(gravadas)} session(s)" + (": " + ", ".join(gravadas) if gravadas else ""))
                 for i in sem_conversa:
                     print(f"no single conversation on this machine for {i}")
             else:
-                falhas: list = []
-                pedidas = exportar_pendentes(sessoes, falhas=falhas)
-                print(f"asked the session-end hook to export {len(pedidas)} stopped session(s)"
-                      + (": " + ", ".join(pedidas) if pedidas else ""))
-                for nota, e in falhas:
-                    print(f"could not export {nota}: {type(e).__name__}: {e}")
+                gravadas = exportar_pendentes(sessoes, falhas=falhas)
+                print(f"exported {len(gravadas)} stopped session(s)"
+                      + (": " + ", ".join(gravadas) if gravadas else ""))
+            for qual, e in falhas:
+                print(f"could not export {qual}: {type(e).__name__}: {e}")
         r = conferir(sessoes)
     except SemAcesso as e:
         print(f"could not read {sessoes}, so nothing was checked or exported: {e}")
+        return 2
+    except SemRegistro as e:
+        print(f"could not write the record of the transcripts already seen, so nothing was exported: {e}")
         return 2
     faltam = 0
     for cliente, nome in CLIENTES.items():
@@ -525,7 +655,7 @@ def _main(argv: list[str] | None = None) -> int:
             continue
         print(f"{nome}: {c['conversas']} conversations, {c['em_dia']} with a current transcript, "
               f"{c['em_uso']} in use, {len(c['sem_nota'])} without a transcript, "
-              f"{len(c['nota_velha'])} newer than their transcript, {len(c['removidas'])} deleted or moved, "
+              f"{len(c['nota_velha'])} newer than their transcript, {len(c['removidas'])} deleted, moved or renamed, "
               f"{c['sem_leitura']} with a transcript that could not be read")
         for item in c["sem_nota"] + c["nota_velha"]:
             faltam += 1
@@ -535,8 +665,8 @@ def _main(argv: list[str] | None = None) -> int:
                      else f", written {item['atraso_s'] // 60} min after the transcript" if "atraso_s" in item
                      else ", no transcript"))
         for item in c["removidas"]:
-            print(f"  {item['nota']}: deleted or moved, not exported again; to export it: --exportar {item['id']}")
-    return 1 if faltam else 0
+            print(f"  {item['nota']}: deleted, moved or renamed, not exported again; to export it: --exportar {item['id']}")
+    return 1 if faltam or falhas else 0
 
 
 if __name__ == "__main__":

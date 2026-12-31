@@ -103,6 +103,20 @@ def test_sessao_do_codex_que_seguiu_depois_da_nota_e_listada_pelas_falas(casa):
     assert (c["em_dia"], c["nota_velha"]) == (1, [])
 
 
+@pytest.mark.parametrize("origem, e_da_pessoa", [
+    ({"source": "cli"}, True),
+    ({"source": "exec", "thread_source": "user"}, True),
+    ({"source": {"custom": "x"}}, True),
+    ({"source": {"subagent": "review"}}, False),
+    ({"source": {"subagent": {"thread_spawn": {"parent_thread_id": ID_D, "depth": 1}}}}, False),
+    ({"source": {"internal": "memory_consolidation"}}, False),
+    ({"source": "cli", "thread_source": "subagent"}, False),
+])
+def test_conversa_que_o_codex_abre_sozinho_para_um_subagente_nao_e_da_pessoa(casa, gancho_ligado, origem, e_da_pessoa):
+    _codex(casa, linhas=[{**META, "payload": {**META["payload"], **origem}}, C_FALA, C_RESPOSTA])
+    assert sst.exportar_pendentes(casa.sessoes, casa.home, T0 + 2 * HORA) == ["transcript-0c0d0e0f.md"] * e_da_pessoa
+
+
 def test_maquina_sem_codex_nao_tem_o_que_conferir_dele(casa):
     _conversa(casa)
     assert sst.conferir(casa.sessoes, casa.home, T0)["codex"] is None
@@ -128,14 +142,14 @@ def test_a_conferencia_exporta_o_que_parou_anota_o_que_sobrou_e_reindexa_uma_vez
 
 def _gancho_que_nao_le(gancho_ligado, monkeypatch, ident: str) -> None:
     """O gancho de verdade, menos para a sessao `ident`: nela levanta o que um registro torto levanta."""
-    exportar = gancho_ligado.main
+    exportar = gancho_ligado.exportar
 
-    def main(raw=None, client="claude", reindexar=True):
+    def falha(raw=None, client="claude", reindexar=True):
         if ident in (raw or ""):
             raise TypeError("'<' not supported between instances of 'int' and 'str'")
         return exportar(raw, client=client, reindexar=reindexar)
 
-    monkeypatch.setattr(gancho_ligado, "main", main)
+    monkeypatch.setattr(gancho_ligado, "exportar", falha)
 
 
 def test_uma_sessao_que_o_gancho_nao_le_nao_para_as_outras_e_fica_anotada(
@@ -169,7 +183,7 @@ def test_a_exportacao_pela_linha_de_comando_diz_qual_sessao_falhou_e_por_que(
 
     assert sst._main(["--exportar"]) == 1                                    # sobrou uma sem nota
     saida = capsys.readouterr().out
-    assert "asked the session-end hook to export 1 stopped session(s): transcript-0c0d0e0f.md" in saida
+    assert "exported 1 stopped session(s): transcript-0c0d0e0f.md" in saida
     assert "could not export transcript-1a2b3c4d.md: TypeError: '<' not supported" in saida
     assert _notas(casa) == ["transcript-0c0d0e0f.md"]
 
@@ -286,7 +300,6 @@ def test_arquivo_do_projeto_aberto_nao_roda_no_lugar_da_biblioteca_padrao(casa, 
         assert processo.wait(TETO_DO_PROCESSO_S) == 0, comando
         assert Path(pasta) == runtime
     assert not marca.exists()
-
 
 
 
