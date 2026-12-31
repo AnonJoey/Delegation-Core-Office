@@ -80,10 +80,12 @@ def _hook_script(repo_root: Path, graph_name: str | None) -> str:
     name_arg = f" {shlex.quote(graph_name)}" if graph_name else ""
     log_path = shlex.quote(str(Path.home() / ".delegation_core" / "graph_rebuild.log"))
     python = shlex.quote(str(_VENV_PYTHON))
+    # O git roda o gancho na raiz do repositorio, e `-m` a poria na frente dos modulos: um json.py dela rodaria no
+    # lugar do da biblioteca padrao a cada commit. `-P` a tira da busca.
     return (
         f"{_HOOK_MARKER}\n"
         f"if [ -x {python} ]; then\n"
-        f"  ( {python} -m delegation_core.graph_hook_rebuild {shlex.quote(str(repo_root))}{name_arg} "
+        f"  ( {python} -P -m delegation_core.graph_hook_rebuild {shlex.quote(str(repo_root))}{name_arg} "
         f">> {log_path} 2>&1 & ) >/dev/null 2>&1 &\n"
         f"fi\n"
         f"{_HOOK_MARKER_END}\n"

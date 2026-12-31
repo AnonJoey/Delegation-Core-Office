@@ -125,6 +125,29 @@ def _tamanho_mtime(p: Path) -> str:
     return f"{st.st_size}:{st.st_mtime_ns}"
 
 
+def _assinatura_da_fala(p: Path) -> str:
+    """tamanho:mtime:hash:s, a das vazias e das falhas: o hash e do que a transcricao diz, sem as linhas da ligacao.
+
+    Com elas dentro, a transcricao fora da fila por falhar sempre voltava para ela quando ganhava um link. O `:s` diz
+    que o hash e desta regra. O progresso do map segue com `_assinatura`: um link no meio do texto muda os cortes."""
+    return f"{_tamanho_mtime(p)}:{_hash_da_fala(p.read_text(encoding='utf-8', errors='ignore'))}:s"
+
+
+def _iguais(guardada, atual: str) -> bool:
+    """Se as duas sao da mesma transcricao: o mesmo arquivo, ou outro com o mesmo hash. Sem hash, so o arquivo intocado."""
+    a, b = guardada.split(":"), atual.split(":")
+    return a[:2] == b[:2] or a[2:3] == b[2:3] != []
+
+
+def _mesma_fala(guardada, p: Path) -> bool:
+    """Se `p` ainda diz o que dizia na assinatura guardada, com a regra de agora ou com a de `_assinatura`.
+
+    So le o arquivo quando tamanho ou mtime mudaram."""
+    if not isinstance(guardada, str):
+        return False
+    return _mesmo_corpo(guardada, p) or guardada.endswith(":s") and _iguais(guardada, _assinatura_da_fala(p))
+
+
 def _sem_ligacoes(texto: str) -> str:
     """O texto sem as linhas que `linker.add_related_links` pos nele, na secao em que ela as poe.
 
@@ -157,11 +180,19 @@ def assinatura_do_conteudo(texto: str) -> str:
     exporta, mesmo sem fala nova. Ficam de fora tambem as linhas que a ligacao de notas escreve na transcricao
     (`_sem_ligacoes`): num vault medido em 31/12/2026, 12 de 64 resumos com assinatura seriam refeitos so por elas.
     """
+    return _carimbo(_miolo(texto))
+
+
+def _miolo(texto: str) -> str:
+    """O que a transcricao diz: sem o frontmatter, a linha da exportacao e as linhas da ligacao."""
     from .digestao.resumo import corpo
 
     # Com o cabecalho: a ligacao le a nota inteira, e uma crase no titulo muda o que e bloco de codigo.
-    miolo = _EXPORTADO.sub("", corpo(_sem_ligacoes(texto)), count=1).rstrip() + "\n"
-    return _carimbo(miolo)
+    return _EXPORTADO.sub("", corpo(_sem_ligacoes(texto)), count=1).rstrip() + "\n"
+
+
+def _hash_da_fala(texto: str) -> str:
+    return hashlib.sha256(_miolo(texto).encode("utf-8", "replace")).hexdigest()
 
 
 def _carimbo(miolo: str) -> str:
@@ -276,7 +307,7 @@ def _arquivo_de_falhas(cfg) -> Path:
 
 
 def _falhas_conhecidas(cfg) -> dict:
-    """{nome: {"assinatura": a de `_assinatura`, "n": falhas seguidas, "erro": ultimo erro}}."""
+    """{nome: {"assinatura": a de `_assinatura_da_fala`, "n": falhas seguidas, "erro": ultimo erro}}."""
     try:
         dados = json.loads(_arquivo_de_falhas(cfg).read_text(encoding="utf-8"))
         return dados if isinstance(dados, dict) else {}
@@ -297,7 +328,7 @@ def _lembrar_falhas(cfg, falhas: dict) -> None:
 
 def _travada(falhas: dict, p: Path) -> bool:
     f = falhas.get(p.name)
-    return bool(f) and f.get("n", 0) >= LIMITE_FALHAS and _mesmo_corpo(f.get("assinatura"), p)
+    return bool(f) and f.get("n", 0) >= LIMITE_FALHAS and _mesma_fala(f.get("assinatura"), p)
 
 
 def travadas(cfg) -> list[str]:
@@ -313,6 +344,34 @@ def travadas(cfg) -> list[str]:
         except OSError:
             continue
     return sorted(fora)
+
+
+def _renovar_assinaturas(cfg) -> None:
+    """Regrava a assinatura das vazias e das falhas que ainda valem e sao da regra anterior, ou de antes de o arquivo mudar.
+
+    Sem isto, a primeira passada da ligacao sobre a pasta devolveria todas a fila de uma vez. Com tamanho e data de
+    agora, a que foi ligada depois tambem nao e relida a cada conta da fila."""
+    vazias, falhas = _vazias_conhecidas(cfg), _falhas_conhecidas(cfg)
+    if not vazias and not falhas:
+        return
+    base = _sessoes(cfg)
+
+    def renovada(nome: str, guardada) -> str | None:
+        try:
+            p = base / nome
+            if guardada.endswith(":s") and guardada.startswith(_tamanho_mtime(p) + ":"):
+                return None
+            return _assinatura_da_fala(p) if _mesma_fala(guardada, p) else None
+        except (OSError, AttributeError):
+            return None
+
+    novas = {n: s for n, g in vazias.items() if (s := renovada(n, g))}
+    if novas:
+        _lembrar_vazias(cfg, {**vazias, **novas})
+    novas = {n: {**f, "assinatura": s} for n, f in falhas.items()
+             if isinstance(f, dict) and (s := renovada(n, f.get("assinatura")))}
+    if novas:
+        _lembrar_falhas(cfg, {**falhas, **novas})
 
 
 # Progresso do map, por transcricao. No Mac com mlx_lm.server de 11/12/2026 a primeira da fila tinha
@@ -457,7 +516,7 @@ def pendentes(cfg) -> list[Path]:
         if p in compactadas or p.stem in indices:
             continue
         try:
-            if _mesmo_corpo(vazias.get(p.name), p) or _travada(falhas, p):
+            if _mesma_fala(vazias.get(p.name), p) or _travada(falhas, p):
                 continue
             chave = p.stem if p.stem in resumos else _como_gravado(cfg, p.stem)
             if chave in resumos:
@@ -632,6 +691,7 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None, vez=None) -> 
     cfg = vault.cfg
     if not getattr(cfg, "digestao_enabled", True):
         return {"desligado": True}
+    _renovar_assinaturas(cfg)
     fila = pendentes(cfg)
     if perguntar is None:
         from .engine import modelo_local_liberado, resultado_adiado
@@ -708,8 +768,8 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None, vez=None) -> 
             falhas.append({"transcricao": p.name, "erro": str(e)[:200]})
             try:
                 ant = falhas_antes.get(p.name) or {}
-                n = ant.get("n", 0) + 1 if _mesmo_corpo(ant.get("assinatura"), p) else 1
-                novas_falhas[p.name] = {"assinatura": _assinatura(p), "n": n, "erro": str(e)[:200]}
+                n = ant.get("n", 0) + 1 if _mesma_fala(ant.get("assinatura"), p) else 1
+                novas_falhas[p.name] = {"assinatura": _assinatura_da_fala(p), "n": n, "erro": str(e)[:200]}
             except OSError:
                 pass
             continue
@@ -724,7 +784,7 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None, vez=None) -> 
                 falhas_mudaram = True
             vazias.append(p.name)
             try:
-                conhecidas[p.name] = _assinatura(p)
+                conhecidas[p.name] = _assinatura_da_fala(p)
             except OSError:
                 pass
             continue
