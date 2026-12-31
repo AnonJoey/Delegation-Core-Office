@@ -219,6 +219,47 @@ def test_fala_nova_numa_transcricao_ligada_refaz_o_resumo(vault):
     assert _pendentes(vault) == [bruta.name]
 
 
+@pytest.mark.parametrize("dita", [
+    "## Related\n- ver o contrato",                       # lista comum
+    "## Related\n- ver o contrato  \n  com o anexo  ",     # espaco no fim da linha, que a ligacao corta
+    "falta a secao\n\n## Related",                        # so o titulo
+    "### Related\n\ntexto corrido abaixo",                # linha vazia e texto
+    "## Related\n1. primeiro\n2. segundo",
+    "## Related\n- [[Alfa]]",                             # wikilink dito
+    "veja:\n```\n## Related\n- [[exemplo]]\n```",         # exemplo em codigo: a ligacao cria outra no fim
+])
+def test_ligar_a_transcricao_em_que_related_foi_dito_nao_muda_a_assinatura(dita):
+    from delegation_core.linker import add_related_links
+
+    a = digestao_vault.assinatura_do_conteudo
+    for falas in (["mostre a nota", dita], ["mostre a nota", dita, "certo"]):
+        crua = texto = transcricao(falas)
+        for link in LINKS + ["- [[transcript-bbbb2222]] _(sim: 0.7)_"]:
+            texto = add_related_links(texto, [link])
+            assert link in texto and a(texto) == a(crua)
+        # a conversa que segue conta, mesmo quando a fala nova e so uma lista de wikilinks
+        for nova in ("mais uma pergunta", "## Related\n- [[Beta]]"):
+            assert a(transcricao(falas + [nova])) != a(crua)
+
+
+def test_crase_no_titulo_da_nota_nao_troca_a_secao_que_a_ligacao_usa():
+    """A ligacao procura a secao na nota inteira: o bloco de codigo que o titulo abre esconde a primeira."""
+    from delegation_core.linker import add_related_links
+
+    crua = transcricao(["mostre", "## Related\n```\n## Related"]).replace("organizar as pastas da maquina", "x ```")
+    ligada = add_related_links(crua, LINKS)
+    assert ligada != crua
+    assert digestao_vault.assinatura_do_conteudo(ligada) == digestao_vault.assinatura_do_conteudo(crua)
+
+
+def test_texto_da_lista_related_que_a_ligacao_nao_escreve_segue_contando():
+    a = digestao_vault.assinatura_do_conteudo
+    base = transcricao(["mostre", "## Related\n- ver o contrato"])
+    for outra in ("## Related\n- ver a proposta", "## Related\n- ver o contrato\n- [[Alfa]] decidida ontem",
+                  "## Related\n- ver o contrato\n\n[[Alfa]]", "- ver o contrato"):
+        assert a(transcricao(["mostre", outra])) != a(base), outra
+
+
 def test_related_dito_na_conversa_segue_contando():
     a = digestao_vault.assinatura_do_conteudo
     base = transcricao(["mostre a nota", "## Related\nnada ligado ainda"])

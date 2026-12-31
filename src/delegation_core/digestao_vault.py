@@ -39,9 +39,9 @@ _DIGERE_ASSINATURA = re.compile(r"^digere_assinatura:\s*[\"']?(.+?)[\"']?\s*$", 
 _EXPORTADA_EM = re.compile(r"^exported_at:\s*[\"']?(\S+?)[\"']?\s*$", re.M)
 # A unica linha do corpo que muda a cada exportacao da mesma sessao (hooks/session_export.py), com a quebra.
 _EXPORTADO = re.compile(r"^\*Exported automatically at [^\n]*\n?", re.M)
-# A lista que a ligacao de notas (linker.py) escreve na propria transcricao: o titulo, uma linha vazia ou nenhuma,
-# e as linhas de wikilink. So essas linhas: um "## Related" dito na conversa segue contando.
-_RELACIONADAS = re.compile(r"^##+[ \t]*Related[ \t]*\n(?:[ \t]*\n)?(?:[ \t]*[-*][ \t]*\[\[[^\n]*(?:\n|\Z))+", re.M)
+# Uma linha como a ligacao de notas (linker.py) a escreve: o wikilink e, quando ha, a semelhanca.
+_LINHA_LIGADA = re.compile(r"^[ \t]*[-*+][ \t]+\[\[[^\]\n]+\]\](?:[ \t]*_\(sim: [\d.]+\)_)?[^\S\n]*(?:\n|\Z)", re.M)
+_FIM_DE_LINHA = re.compile(r"[^\S\n]+$", re.M)
 _COMPACTADA = re.compile(r"^compacted:[ \t]*true\b", re.M)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
 _PARTE = re.compile(r"^(.+)-parte-\d+$")
@@ -125,18 +125,42 @@ def _tamanho_mtime(p: Path) -> str:
     return f"{st.st_size}:{st.st_mtime_ns}"
 
 
+def _sem_ligacoes(texto: str) -> str:
+    """O texto sem as linhas que `linker.add_related_links` pos nele, na secao em que ela as poe.
+
+    E a primeira `## Related` fora de bloco de codigo, dita na conversa ou nao: os links entram no fim da lista
+    dela, ou logo abaixo do titulo sem lista. Sem secao nenhuma, a ligacao cria uma no fim do texto, e essa sai
+    com o titulo. O link dito nessa lista e igual ao que a ligacao escreve e tambem sai. Isso nao esconde a
+    continuacao da conversa: cada fala nova traz o proprio cabecalho (`### `), que segue contando.
+    """
+    if "Related" not in texto:
+        return texto
+    from .linker import _CODE_SPAN_RE, _RELATED_LIST_RE
+
+    titulo = re.search(r"\n##+\s*Related\s*\n", _CODE_SPAN_RE.sub(lambda m: " " * len(m.group()), texto))
+    if not titulo:
+        return texto
+    fim = _RELATED_LIST_RE.match(texto, titulo.end()).end()
+    lista = _LINHA_LIGADA.sub("", texto[titulo.end():fim])
+    if not (lista + texto[fim:]).strip():
+        return texto[:titulo.start()].rstrip() + "\n"
+    # A ligacao corta o espaco do fim da linha em que entra: dali em diante ele nao conta.
+    return texto[:titulo.start()] + _FIM_DE_LINHA.sub("", texto[titulo.start():titulo.end()] + lista + texto[fim:])
+
+
 def assinatura_do_conteudo(texto: str) -> str:
     """`<caracteres>:<16 hex do sha256>` do que a transcricao diz, sem o que muda a cada exportacao.
 
     Vai no cabecalho do resumo, que pode ser lido em outra maquina, entao nao leva a data do arquivo: ela
     muda numa copia, numa restauracao e em alguns clientes de sincronia. Ficam de fora o frontmatter
     (`exported_at`, `messages`) e a linha "Exported automatically at": o gancho os reescreve toda vez que
-    exporta, mesmo sem fala nova. Fica de fora tambem a lista `## Related`, que a ligacao de notas escreve na
-    transcricao: num vault medido em 31/12/2026, 12 de 64 resumos com assinatura seriam refeitos so por ela.
+    exporta, mesmo sem fala nova. Ficam de fora tambem as linhas que a ligacao de notas escreve na transcricao
+    (`_sem_ligacoes`): num vault medido em 31/12/2026, 12 de 64 resumos com assinatura seriam refeitos so por elas.
     """
     from .digestao.resumo import corpo
 
-    miolo = _RELACIONADAS.sub("", _EXPORTADO.sub("", corpo(texto), count=1)).rstrip() + "\n"
+    # Com o cabecalho: a ligacao le a nota inteira, e uma crase no titulo muda o que e bloco de codigo.
+    miolo = _EXPORTADO.sub("", corpo(_sem_ligacoes(texto)), count=1).rstrip() + "\n"
     return _carimbo(miolo)
 
 
