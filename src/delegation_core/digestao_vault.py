@@ -515,15 +515,31 @@ def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
     return saida
 
 
+def _com_sinal(guardar, vez, nome: str, partes: int):
+    """O `guardar` do resumir com o sinal de andamento na frente: a execucao superada nao guarda o pedaco."""
+    if vez is None:
+        return guardar
+
+    def guardar_e_avisar(i: int, resposta: str) -> None:
+        vez.sinal(nome, f"pedaco {i + 1} de {partes}")
+        guardar(i, resposta)
+
+    return guardar_e_avisar
+
+
 def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None) -> dict:
     """Resume ate `maximo` transcricoes pendentes. Uma digestao por vez nesta maquina.
 
     A trava e de arquivo, nao de thread: a tarefa horaria, a ferramenta MCP
     `digest_transcripts` e um laco externo podem chamar ao mesmo tempo, cada um
     calculava a mesma fila e a mesma transcricao ganhava duas notas de resumo.
-    Quem chega com outra em andamento volta na hora com `em_andamento`.
+    Quem chega com outra em andamento volta na hora com `em_andamento` e o quadro dela em `andamento`.
+
+    "Em andamento" tem teto (digestao_andamento.TETO_SEM_SINAL_S): a trava so diz que alguem a segura.
+    Uma digestao que parou de dar sinal perde a vez para a proxima que chegar, mesmo com a trava ainda
+    presa a ela, e para sem gravar quando acordar (`superada` no resultado dela).
     """
-    from . import config
+    from . import config, digestao_andamento
     from .locking import TravaIndisponivel, arquivo_travado
 
     # fora do vault (que pode estar numa pasta sincronizada) e pega a parte, para
@@ -531,16 +547,29 @@ def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None
     trava = arquivo_travado(Path(config.CONFIG_DIR) / "digestao", espera=0)
     try:
         trava.__enter__()
+        com_trava = True
     except TravaIndisponivel:
-        return {"em_andamento": True, "feitos": [], "falhas": [], "vazias": []}
+        com_trava = False
     try:
-        return _digerir(vault, maximo, perguntar, prazo_s)
+        vez, quadro = digestao_andamento.entrar(com_trava)
+        if vez is None:
+            return {"em_andamento": True, "feitos": [], "falhas": [], "vazias": [], "andamento": quadro}
+        try:
+            saida = _digerir(vault, maximo, perguntar, prazo_s, vez)
+        finally:
+            vez.sair()
+        if quadro is not None:
+            saida["assumiu_a_vez_de"] = quadro
+        digestao_andamento.registrar_execucao(saida)
+        return saida
     finally:
-        trava.__exit__(None, None, None)
+        if com_trava:
+            trava.__exit__(None, None, None)
 
 
-def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
+def _digerir(vault, maximo: int, perguntar, prazo_s: float | None, vez=None) -> dict:
     from .digestao import pedacos, resumir
+    from .digestao_andamento import Superada
     from .engine import ServidorTravado, perguntar_local
 
     cfg = vault.cfg
@@ -559,9 +588,19 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     mapa = perguntar or perguntar_local(cfg, max_tokens=500, tarefa="digestao")
     reduzir = perguntar or perguntar_local(cfg, max_tokens=1200, tarefa="digestao")
 
+    em = {"nome": None, "reduce": 0}  # a transcricao da vez e quantos pedidos de reduce ela ja fez
+
     def pergunta(system, prompt):
         from .digestao.resumo import REDUZIR
-        return (reduzir if system == REDUZIR else mapa)(system, prompt)
+        if system != REDUZIR:
+            return mapa(system, prompt)
+        # O reduce em etapas faz um pedido por grupo e mais o final. Cada um leva o seu sinal: com um
+        # sinal so antes do primeiro, o reduce de uma transcricao grande passava do teto trabalhando e
+        # perdia a vez para a execucao seguinte.
+        if vez is not None and em["nome"] is not None:
+            em["reduce"] += 1
+            vez.sinal(em["nome"], f"reduce, pedido {em['reduce']}")
+        return reduzir(system, prompt)
 
     # So feito e erro real gastam a cota de `maximo`. Nota sem o que resumir custa uma resposta
     # curta do modelo e fica lembrada; o teto de tentativas evita que uma fila toda de vazias
@@ -574,6 +613,7 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     parar = (lambda: time.monotonic() >= fim) if fim is not None else None
     travado = ""
     interrompida = None
+    superada = None
     for tentativa, p in enumerate(fila):
         if len(feitos) + len(falhas) >= maximo or tentativa >= maximo * 5:
             break
@@ -581,14 +621,25 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
             break
         partes, antes = 0, 0
         try:
+            # Um sinal antes de cada pedido ao modelo: no comeco da transcricao, a cada pedaco respondido,
+            # antes de cada pedido do reduce (em `pergunta`) e com o resumo pronto. O sinal tambem e onde
+            # a execucao descobre que perdeu a vez.
+            em["nome"], em["reduce"] = p.name, 0
+            if vez is not None:
+                vez.sinal(p.name, "comecou")
             texto = p.read_text(encoding="utf-8", errors="ignore")
             assinatura = _assinatura(p)
             feitas = _progresso(p)
             partes, antes = len(pedacos(texto, ALVO)), len(feitas)
             logger.info("digestao: comeca %s (%d KB, %d pedacos%s)", p.name, len(texto) // 1024, partes,
                         f", {antes} ja feitos numa execucao anterior" if antes else "")
-            r = resumir(texto, pergunta, ALVO, feitas=feitas, guardar=_guardador(p, assinatura, partes),
-                        parar=parar)
+            r = resumir(texto, pergunta, ALVO, feitas=feitas,
+                        guardar=_com_sinal(_guardador(p, assinatura, partes), vez, p.name, partes), parar=parar)
+            if vez is not None:
+                vez.sinal(p.name, "resumo pronto")
+        except Superada:
+            superada = p.name
+            break
         except ServidorTravado as e:
             # O servidor do modelo parou, nao a transcricao: a proxima esperaria o mesmo
             # prazo no mesmo servidor, e a falha nao conta contra esta.
@@ -653,6 +704,31 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
         logger.info("digestao: %s %s (%d pedacos) em %s", p.name,
                     "mudou depois do resumo, resumo refeito" if nota.get("substituiu") else "resumida",
                     r["partes"], feito["resumo"])
+
+    def perdeu_a_vez() -> bool:
+        if vez is None:
+            return False
+        try:
+            vez.sinal(passo="fechando")
+        except Superada:
+            return True
+        return False
+
+    def saida_de_superada(parou_em: str) -> dict:
+        # A vez ja e de outra execucao, que calculou a fila dela e mantem os registros de vazias e de
+        # falhas: esta nao grava resumo, progresso nem registro a partir daqui.
+        logger.warning("digestao: outra execucao assumiu a vez enquanto esta estava em %s; esta para sem "
+                       "gravar mais nada", parou_em or "nenhuma transcricao")
+        return {"superada": True, "parou_em": parou_em, "pendentes_antes": len(fila), "feitos": feitos,
+                "falhas": falhas, "vazias": vazias}
+
+    # Quem sai do laco por erro do pedido (servidor travado, ou falha na ultima da fila) nao passou por
+    # sinal depois de acordar. A vez e conferida aqui, antes do pedido de prova e dos registros de vazias
+    # e de falhas: perdida a vez, eles ja sao de quem a assumiu.
+    if superada is None and perdeu_a_vez():
+        superada = em["nome"] or ""
+    if superada is not None:
+        return saida_de_superada(superada)
     if vazias:
         _lembrar_vazias(cfg, conhecidas)
     # A falha so conta contra a transcricao se o modelo esta no ar: com ele fora, todas falham, e
@@ -660,7 +736,14 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     # a primeira prova, uma fila feita apenas das que falham nunca se esvaziava: 4 transcricoes de um Mac
     # foram tentadas de hora em hora em 15/12/2026, das 09h29 as 13h27, sem o falhas.json mudar desde as
     # 09h36. Servidor travado nao recebe a prova: ela esperaria o mesmo prazo.
-    if novas_falhas and (feitos or (not travado and _modelo_responde(pergunta))):
+    conta = bool(feitos)
+    if novas_falhas and not conta and not travado:
+        conta = _modelo_responde(pergunta)
+        # O pedido de prova e um pedido ao modelo como os outros e pode ficar preso igual: quem acorda
+        # dele sem a vez nao conta falha contra a transcricao que a outra execucao ja resumiu.
+        if perdeu_a_vez():
+            return saida_de_superada(em["nome"] or "")
+    if novas_falhas and conta:
         falhas_antes.update(novas_falhas)
         falhas_mudaram = True
     if falhas_mudaram:

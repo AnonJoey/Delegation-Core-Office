@@ -90,7 +90,9 @@ def _preparar(monkeypatch, tmp_path, n):
 def test_prazo_esgotado_para_o_laco(monkeypatch, tmp_path):
     vault, chamadas = _preparar(monkeypatch, tmp_path, 5)
     relogio = iter([0.0, 10.0, 20.0, 31.0, 40.0, 50.0, 60.0])
-    monkeypatch.setattr(digestao_vault.time, "monotonic", lambda: next(relogio))
+    # So o relogio do digestao_vault: trocar o `time.monotonic` de todo mundo fazia cada trava de arquivo
+    # pega no caminho gastar um valor da lista.
+    monkeypatch.setattr(digestao_vault, "time", SimpleNamespace(monotonic=lambda: next(relogio)))
     r = digestao_vault.digerir(vault, maximo=6, perguntar=lambda s, p: "", prazo_s=30)
     # inicio em 0 (fim 30); as checagens em 10 e 20 passam, a de 31 para
     assert len(chamadas) == 2
