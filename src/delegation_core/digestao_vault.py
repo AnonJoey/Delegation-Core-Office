@@ -4,8 +4,16 @@ Resume so transcricao bruta de dia sem NENHUMA sessao curada (ou sem data no
 nome), que e onde o bruto e o unico registro: 60 + 18 em 27/09. Da mais nova
 para a mais antiga, no maximo `maximo` por execucao, para o modelo local nao
 passar a noite inteira nisso. O resumo vai para `Sessions/` com
-`gerado_por: digestao` (o sonho nao o compara) e `digere: <transcricao>`, que e
-como a proxima execucao sabe que aquela ja foi feita.
+`gerado_por: digestao` (o sonho nao o compara), `digere: <transcricao>` e
+`digere_assinatura: <assinatura do conteudo resumido>`, que e como a proxima
+execucao sabe que aquela ja foi feita e que o resumo cobre a transcricao como
+ela esta hoje.
+
+Sessao retomada depois do resumo: o gancho de fim de sessao reescreve a
+transcricao inteira, a assinatura deixa de bater e o resumo e refeito no mesmo
+arquivo (a versao anterior entra no historico das notas). Ate 31/12/2026 bastava
+existir um resumo com `digere:` para a transcricao sair da fila para sempre, e o
+resumo da sessao retomada ficava parcial.
 
 Medido numa transcricao real de 35 KB (Palworld, 18/06): 4 pedacos, 61 s,
 nenhuma citacao sem lastro, e o conteudo bate com a correcao registrada na
@@ -27,6 +35,10 @@ _BRUTA = re.compile(r"transcript|transcri[cç][aã]o", re.IGNORECASE)
 _DATA = re.compile(r"(\d{4}-\d{2}-\d{2})")
 _DATA_NO_CABECALHO = re.compile(r"^date:\s*[\"']?(\d{4}-\d{2}-\d{2})", re.M)
 _DIGERE = re.compile(r"^digere:[ \t]*(\S.*?)[ \t]*$", re.M)
+_DIGERE_ASSINATURA = re.compile(r"^digere_assinatura:\s*[\"']?(.+?)[\"']?\s*$", re.M)
+_EXPORTADA_EM = re.compile(r"^exported_at:\s*[\"']?(\S+?)[\"']?\s*$", re.M)
+# A unica linha do corpo que muda a cada exportacao da mesma sessao (hooks/session_export.py), com a quebra.
+_EXPORTADO = re.compile(r"^\*Exported automatically at [^\n]*\n?", re.M)
 _COMPACTADA = re.compile(r"^compacted:[ \t]*true\b", re.M)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
 _PARTE = re.compile(r"^(.+)-parte-\d+$")
@@ -103,6 +115,69 @@ def _mesmo_corpo(guardada, p: Path) -> bool:
     if tamanho_mtime == [str(st.st_size), str(st.st_mtime_ns)]:
         return True
     return bool(hash_guardado) and hash_guardado[0] == _assinatura(p).split(":")[2]
+
+
+def _tamanho_mtime(p: Path) -> str:
+    st = p.stat()
+    return f"{st.st_size}:{st.st_mtime_ns}"
+
+
+def assinatura_do_conteudo(texto: str) -> str:
+    """`<caracteres>:<16 hex do sha256>` do que a transcricao diz, sem o que muda a cada exportacao.
+
+    Vai no cabecalho do resumo, que pode ser lido em outra maquina, entao nao leva a data do arquivo: ela
+    muda numa copia, numa restauracao e em alguns clientes de sincronia. Ficam de fora o frontmatter (`exported_at`, `messages`) e a linha "Exported automatically
+    at": o gancho os reescreve toda vez que exporta, mesmo sem fala nova.
+    """
+    from .digestao.resumo import corpo
+
+    miolo = _EXPORTADO.sub("", corpo(texto), count=1)
+    return f"{len(miolo)}:{hashlib.sha256(miolo.encode('utf-8', 'replace')).hexdigest()[:16]}"
+
+
+# {caminho: (tamanho:mtime, assinatura do conteudo)}: o daemon calcula a fila de hora em hora, e so rele a
+# transcricao cujo arquivo mudou desde a ultima vez.
+_CONTEUDO_VISTO: dict[str, tuple[str, str]] = {}
+
+
+def _assinatura_da_transcricao(p: Path) -> str:
+    rapida = _tamanho_mtime(p)
+    visto = _CONTEUDO_VISTO.get(str(p))
+    if visto and visto[0] == rapida:
+        return visto[1]
+    a = assinatura_do_conteudo(p.read_text(encoding="utf-8", errors="ignore"))
+    _CONTEUDO_VISTO[str(p)] = (rapida, a)
+    return a
+
+
+def _exportada_em(cabecalho: str) -> float | None:
+    """Quando o gancho de fim de sessao exportou a transcricao pela ultima vez (`exported_at`), em epoch.
+
+    O gancho grava a hora local da maquina dele, sem fuso; aqui ela e lida no fuso desta maquina."""
+    from datetime import datetime
+
+    m = _EXPORTADA_EM.search(cabecalho)
+    if not m:
+        return None
+    try:
+        return datetime.fromisoformat(m.group(1)).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _resumo_velho(p: Path, cabecalho: str, resumo: Path, assinatura: str | None) -> bool:
+    """Se o resumo ja nao cobre a transcricao `p` como ela esta. `cabecalho`: o comeco do texto de `p`.
+
+    Resumo de versao anterior nao tem assinatura, e refazer todos seria resumir o vault inteiro de novo.
+    Para eles vale o `exported_at` da transcricao: so e refeito o que o gancho exportou de novo depois de o
+    resumo ser escrito, e o resumo novo ja sai com assinatura. A data do arquivo nao serve: numa instalacao
+    medida em 22/12/2026, de 443 transcricoes com resumo, 85 tinham o arquivo mais novo que o resumo e nenhuma tinha sido exportada de novo depois do resumo. Transcricao sem `exported_at` e resumo sem
+    assinatura ficam como estao.
+    """
+    if assinatura is not None:
+        return assinatura != _assinatura_da_transcricao(p)
+    exportada = _exportada_em(cabecalho)
+    return exportada is not None and exportada > resumo.stat().st_mtime
 
 
 def _vazias_conhecidas(cfg) -> dict:
@@ -257,7 +332,28 @@ def _sessoes(cfg) -> Path:
     return Path(cfg.vault) / "Sessions"
 
 
+def _resumo_anterior(cfg, stem: str) -> Path | None:
+    """O resumo mais novo que ja existe da transcricao `stem`, lido na hora de gravar o proximo."""
+    base = _sessoes(cfg)
+    gravado = _como_gravado(cfg, stem)
+    achados = []
+    try:
+        notas = [p for p in base.iterdir() if p.suffix == ".md" and p.is_file()]
+    except OSError:
+        return None
+    for p in notas:
+        try:
+            with p.open(encoding="utf-8", errors="ignore") as fh:
+                achado = _digere(fh.read(800))
+            if achado is not None and achado in (stem, gravado):
+                achados.append((p.stat().st_mtime_ns, p))
+        except OSError:
+            continue
+    return max(achados)[1] if achados else None
+
+
 def pendentes(cfg) -> list[Path]:
+    """As transcricoes a resumir: as que nao tem resumo e as que mudaram depois do resumo."""
     base = _sessoes(cfg)
     if not base.is_dir():
         return []
@@ -266,10 +362,12 @@ def pendentes(cfg) -> list[Path]:
     datas = {}
     dias_curados = set()
     compactadas = set()  # so restou o esqueleto: resumi-lo gravaria um resumo sem o conteudo
-    ja_digeridas = set()
+    resumos: dict[str, list[tuple[Path, str | None]]] = {}
+    cabecalhos: dict[Path, str] = {}
     for p in notas:
         try:
-            cab = p.open(encoding="utf-8", errors="ignore").read(800)
+            with p.open(encoding="utf-8", errors="ignore") as fh:
+                cab = fh.read(800)
         except OSError:
             continue
         # Resumo se reconhece pelo cabecalho, nunca pelo nome. O nome do resumo herda o titulo da
@@ -278,13 +376,15 @@ def pendentes(cfg) -> list[Path]:
         # tres resumos da mesma transcricao e dois de resumo, medidos em 2026-11-04.
         digerida = _digere(cab)
         if digerida:
-            ja_digeridas.add(digerida)
+            a = _DIGERE_ASSINATURA.search(cab)
+            resumos.setdefault(digerida, []).append((p, a.group(1) if a else None))
             continue  # resumo gerado nao e transcricao nem conta como sessao curada do dia
         if _COMPACTADA.search(cab):
             compactadas.add(p)  # conta para o dia curado e para o indice das partes, e so nao entra na fila
         if _BRUTA.search(p.name):
             brutas.append(p)
             datas[p] = _data_da_sessao(p.name, cab)
+            cabecalhos[p] = cab
             continue
         curadas.append(p)
         d = _DATA.match(p.name)
@@ -297,11 +397,17 @@ def pendentes(cfg) -> list[Path]:
     falhas = _falhas_conhecidas(cfg)
     saida = []
     for p in brutas:
-        if p in compactadas or p.stem in ja_digeridas or p.stem in indices or _como_gravado(cfg, p.stem) in ja_digeridas:
+        if p in compactadas or p.stem in indices:
             continue
         try:
             if _mesmo_corpo(vazias.get(p.name), p) or _travada(falhas, p):
                 continue
+            chave = p.stem if p.stem in resumos else _como_gravado(cfg, p.stem)
+            if chave in resumos:
+                # Mais de um resumo da mesma transcricao: vale o mais novo.
+                atual = max(resumos[chave], key=lambda r: r[0].stat().st_mtime_ns)
+                if not _resumo_velho(p, cabecalhos[p], *atual):
+                    continue
         except OSError:
             continue
         # So a data do nome decide o "dia ja curado", como antes: a do frontmatter muda o nome do
@@ -367,13 +473,19 @@ def _data_da_sessao(nome: str, cabecalho: str = "") -> str | None:
 def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
     """Grava com a data DA SESSAO no nome, e nao a de hoje.
 
+    Se a transcricao do `digere:` do corpo ja tem resumo, o novo entra no arquivo dele, com o mesmo nome
+    (os links para a nota continuam valendo), e a versao anterior fica no historico das notas. O anterior e
+    procurado aqui, na hora de gravar, e nao quando a fila foi montada: resumir leva minutos, e outra
+    execucao pode ter gravado o dela nesse meio tempo. O retorno traz `substituiu` quando houve troca.
+
     O create_note sempre prefixa a data do dia; um resumo de 18/06 escrito em
     27/09 sairia como nota de 27/09, e as facetas de data e o boletim leem a
     data pelo nome. Visto no primeiro teste: `2026-09-27-Resumo da sessao
     2026-06-18...`. Segredo coberto, indexado e carimbado como no create_note.
     """
     from datetime import datetime
-    from .notes import compose_note, criar_nota, safe_filename
+    from . import historico_vault
+    from .notes import compose_note, criar_nota, gravar_nota, safe_filename
     from .notewriter import _proteger
 
     cfg = vault.cfg
@@ -381,15 +493,26 @@ def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
     pasta = _sessoes(cfg)
     titulo, _ = _proteger(cfg, titulo)  # vem da primeira fala da sessao, e vira nome de arquivo
     texto, _ = _proteger(cfg, compose_note(titulo, corpo, dia))
+    digerida = _digere(corpo[:800])
+    anterior = _resumo_anterior(cfg, digerida) if digerida else None
     try:
-        # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
-        dest = criar_nota(pasta / f"{dia}-{safe_filename(titulo)}.md", texto)
+        if anterior is not None:
+            dest = anterior
+            historico_vault.guardar_versao(cfg, dest.relative_to(cfg.vault).as_posix(), dest.read_bytes(),
+                                           "antes de refazer o resumo")
+            gravar_nota(dest, texto)
+        else:
+            # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
+            dest = criar_nota(pasta / f"{dia}-{safe_filename(titulo)}.md", texto)
     except OSError as e:
         return {"error": f"Write failed: {e}"}
     rel = dest.relative_to(cfg.vault).as_posix()
     if vault.index_note(texto, {"title": titulo, "path": rel, "folder": pasta.name}):
         vault.stamp_indexed([rel])
-    return {"status": "ok", "path": rel}
+    saida = {"status": "ok", "path": rel}
+    if anterior is not None:
+        saida["substituiu"] = True
+    return saida
 
 
 def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None) -> dict:
@@ -507,8 +630,10 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
         # adulterava `digere:` e o wikilink de um stem que tivesse travessao, e a transcricao voltava
         # a ser resumida.
         resumo = r["resumo"].replace(chr(0x2014), ",").replace(chr(0x2013), "-")
+        # A assinatura e a do texto que foi resumido, e nao a do arquivo agora: se a transcricao mudou
+        # durante o resumo, a proxima execucao ve a diferenca e refaz.
         corpo = ("---\ngerado_por: digestao\ntype: session\n"
-                 f"{_linha_digere(p.stem)}\n---\n\n" + resumo + "\n\n" + "\n".join(rodape) + "\n")
+                 f"{_linha_digere(p.stem)}\ndigere_assinatura: {assinatura_do_conteudo(texto)}\n---\n\n" + resumo + "\n\n" + "\n".join(rodape) + "\n")
         nota = _gravar(vault, titulo, corpo, _data_da_sessao(p.name, texto))
         if nota.get("error"):
             # O resumo nao foi para o disco: os pedacos ficam guardados, e a proxima execucao so junta e grava. A
@@ -522,8 +647,12 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
                  "partes": r["partes"], "sem_lastro": len(r["sem_lastro"])}
         if antes:
             feito["pedacos_de_execucao_anterior"] = antes
+        if nota.get("substituiu"):
+            feito["refeito"] = True
         feitos.append(feito)
-        logger.info("digestao: %s resumida (%d pedacos) em %s", p.name, r["partes"], feito["resumo"])
+        logger.info("digestao: %s %s (%d pedacos) em %s", p.name,
+                    "mudou depois do resumo, resumo refeito" if nota.get("substituiu") else "resumida",
+                    r["partes"], feito["resumo"])
     if vazias:
         _lembrar_vazias(cfg, conhecidas)
     # A falha so conta contra a transcricao se o modelo esta no ar: com ele fora, todas falham, e
