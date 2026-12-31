@@ -138,7 +138,9 @@ processo. A CLI que escreve no índice entrega o trabalho ao daemon
   stopped and writes what is left to
   `~/.delegation_core/sessoes-sem-transcricao.json`, which the brief reads.
   `~/.delegation_core/sessoes-vistas.jsonl` remembers the notes already seen or
-  written, so one that was deleted or moved is not exported again.
+  written, per vault, so one that was deleted, moved or renamed is not exported
+  again; `sessoes-falas.json` keeps the message counts, so a conversation that did
+  not change is not read again.
 - For Codex, `entrada.py` dispatches export to a detached worker because its
   `SessionEnd` event has a short execution limit.
 - The Codex registration includes both SessionStart and SessionEnd; its bundled

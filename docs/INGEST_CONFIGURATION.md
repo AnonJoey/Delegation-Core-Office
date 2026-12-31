@@ -261,17 +261,31 @@ through the same function and the same redaction as the session-end hook, the on
 idle for more than one hour that have no transcript, or have more messages than
 their transcript.
 
-- It runs at most once every 10 minutes, one at a time, and spends up to 120
-  seconds exporting; what did not fit is left for the next session start.
+- Only one runs at a time, and it starts no new export after 120 seconds; what
+  did not fit is left for the next session start. Two checks are at least 10
+  minutes apart, except after one stopped by that limit: the next session start
+  continues it right away.
+- The mode is read again before each export: changed to `manual` or `off`, the
+  check stops there and does not use a manual authorization.
+- Conversations that Codex opens by itself, for a subagent or a review, are left
+  out.
 - **The first check exports the stored history**: every conversation the clients
   still keep on this machine, including those from before the install and those
   held while capture was in `manual` or `off`. Set the mode to `manual` or `off`
   before the next session start if you do not want that.
-- **A transcript you delete or move out of `Sessions` is not exported again by
-  the check**, even if the conversation grew. The ids of the sessions whose note
-  was already seen or written are kept in
-  `~/.delegation_core/sessoes-vistas.jsonl`, per sessions folder; a note found in
-  another folder of the vault, the `.lixeira` trash included, counts as moved.
+- **A transcript you delete, move out of `Sessions` or rename is not exported
+  again by the check**, even if the conversation grew. The ids of the sessions
+  whose note was already seen or written are kept in
+  `~/.delegation_core/sessoes-vistas.jsonl`. A note found in another folder of the
+  vault, the `.lixeira` trash included, counts as moved, and one in `Sessions`
+  under another name is recognized by the `session_id` in its frontmatter.
+- That record is kept per vault. The vault is known by its path and by an id
+  written inside it (`.digestao/id-do-vault`), so renaming or moving the vault
+  keeps the record as long as that file goes along. Another vault starts without
+  a record and receives the sessions; a copy of a vault has the same id and shares
+  the record.
+- If the record cannot be written, the check exports nothing, because a transcript
+  you delete later would come back, and `doctor` says why.
   To have it back, use the Python of the install:
   `python -m delegation_core.sessoes_sem_transcricao --exportar <session id>`.
 - If you resume a conversation whose transcript you deleted, the session-end hook

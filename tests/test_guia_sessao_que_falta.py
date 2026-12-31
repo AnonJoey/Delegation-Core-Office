@@ -1,8 +1,8 @@
 """Os guias dizem o que fazer com uma sessao que falta no vault, e o guia curto segue cabendo.
 
-A conferencia vai pelo nome da nota (`transcript-<8 do id>.md`): a copia com outro nome nao e vista, a sessao
-segue listada como faltando e o gancho grava a segunda copia quando exporta. Os dois guias dizem
-isso, e o que eles citam tem que existir.
+A conferencia reconhece a nota pelo nome (`transcript-<8 do id>.md`) ou pelo cabecalho que o gancho grava: a copia
+escrita a mao, sem ele, nao e vista, a sessao segue listada como faltando e o gancho grava a segunda. Os dois guias
+dizem isso, e o que eles citam tem que existir.
 
 O guia curto e carregado inteiro em toda sessao, ao lado das regras da propria pessoa, e o doctor
 avisa acima de 16.000 bytes.
@@ -56,15 +56,17 @@ def test_o_que_os_guias_citam_existe_e_os_numeros_sao_os_do_codigo(tmp_path, mon
     assert sst._main(["--nao-existe"]) == 2 and capsys.readouterr().out.startswith("usage: ")
     assert sst._main(["--exportar"]) == 2 and capsys.readouterr().out.startswith("could not read ")
     paragrafo = _corrido(LONGO.split("**A session that is missing from the vault**", 1)[1].split("\n---\n", 1)[0])
-    assert f"at most once every {int(sst.INTERVALO_S // 60)} minutes" in paragrafo
+    assert (f"at least {int(sst.INTERVALO_S // 60)} minutes after the last one, unless that one was stopped by its "
+            f"{int(sst.PRAZO_S)}-second limit") in paragrafo
     assert sst.EM_USO_S == 3600 and "idle for more than one hour" in paragrafo
     assert list(sst.CLIENTES.values()) == ["Claude Code", "Codex"]
 
 
 def test_a_pagina_de_configuracao_diz_os_numeros_do_codigo_e_o_que_a_primeira_conferencia_leva():
     pagina = _corrido((RAIZ / "docs" / "INGEST_CONFIGURATION.md").read_text(encoding="utf-8"))
-    assert f"at most once every {int(sst.INTERVALO_S // 60)} minutes" in pagina
-    assert f"spends up to {int(sst.PRAZO_S)} seconds exporting" in pagina
+    assert f"at least {int(sst.INTERVALO_S // 60)} minutes apart, except after one stopped by that limit" in pagina
+    assert f"starts no new export after {int(sst.PRAZO_S)} seconds" in pagina
+    assert f"`{session_export.ID_DO_VAULT.as_posix()}`" in pagina
     assert "The first check exports the stored history" in pagina
     assert f"`~/.delegation_core/{session_export.VISTAS}`" in pagina and "is not exported again by the check" in pagina
 
@@ -74,6 +76,7 @@ def test_os_guias_nao_dizem_que_a_transcricao_apagada_volta():
     mudancas = _corrido((RAIZ / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ", 2)[1])
     for texto in (pagina, mudancas, _corrido(LONGO)):
         assert "--exportar <session id>`" in texto
+        assert "at most once every" not in texto             # nao vale depois da parada pelo prazo
         assert "exported again for as long as" not in texto and "is exported again while" not in texto
 
 

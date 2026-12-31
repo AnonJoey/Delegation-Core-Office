@@ -63,8 +63,8 @@ Do not repeat today's date in the title.
   go away.
 - A session that is missing from the vault is checked, not exported by hand
   under another name: `delegation-core doctor` (check `session_transcripts`)
-  on the machine where it ran. The check goes by the note's name, so a copy
-  under another name stays listed as missing.
+  on the machine where it ran. The export writes that note itself; a copy
+  made by hand stays listed as missing.
 
 ## End of session
 
