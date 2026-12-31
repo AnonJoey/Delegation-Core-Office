@@ -48,6 +48,8 @@ def _ler() -> dict:
     try:
         texto = arq.read_text(encoding="utf-8")
         d = json.loads(texto) if texto.strip() else {}
+        if not isinstance(d, dict) or not all(isinstance(d.get(k, {}), dict) for k in ("cards", "seen")):
+            raise ValueError("expected a JSON object with cards and seen")
     except FileNotFoundError:
         return {"cards": {}, "seen": {}}
     except (OSError, ValueError) as e:
@@ -56,8 +58,6 @@ def _ler() -> dict:
             f"status cards store at {arq} exists but could not be read ({e}); nothing was written. "
             + ("Try again." if transitorio else "Fix the file or move it aside, then try again."),
             transitorio) from e
-    if not isinstance(d, dict):
-        return {"cards": {}, "seen": {}}
     d.setdefault("cards", {})
     d.setdefault("seen", {})
     return d
@@ -105,14 +105,29 @@ def atualizar(buscar, raiz: Path, leitor: str, nome: str = "") -> dict:
     """
     with _TRAVA:
         d = _ler()
-        if nome and nome not in d["cards"]:
-            from . import erros
-            return erros.nao_encontrado(f"card not found: {nome}")
-        cards = {nome: d["cards"][nome]} if nome else dict(d["cards"])
+    if nome and nome not in d["cards"]:
+        from . import erros
+        return erros.nao_encontrado(f"card not found: {nome}")
+    cards = {nome: d["cards"][nome]} if nome else dict(d["cards"])
+    # As buscas correm fora da trava: um cartao lento segurava salvar e apagar.
+    achados: dict[str, list[str]] = {}
+    falhas: dict[str, str] = {}
+    for n, card in cards.items():
+        try:
+            achados[n] = buscar(card)
+        except Exception as e:  # noqa: BLE001 - um cartao que falha nao derruba os outros, e nao conta como lido
+            falhas[n] = str(e) or type(e).__name__
+    with _TRAVA:
+        d = _ler()
         visto = d["seen"].setdefault(leitor or "unknown", {})
         saida = []
         for n, card in sorted(cards.items()):
-            caminhos = buscar(card)
+            if n in falhas:
+                saida.append({"name": n, "changed": False, "error": falhas[n]})
+                continue
+            if d["cards"].get(n) != card:
+                continue  # apagado ou trocado durante a busca
+            caminhos = achados[n]
             pares = []
             for c in caminhos:
                 try:

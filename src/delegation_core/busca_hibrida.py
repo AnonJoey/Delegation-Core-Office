@@ -66,9 +66,13 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .notes import ler_nota as _texto_da_nota
+from .notes import pasta_da_nota
+
 logger = logging.getLogger("busca_hibrida")
 
 _FM = re.compile(r"^---\n.*?\n---\n?", re.S)
+_CLIENTE = re.compile(r"^client:[ \t]*[\"']?(.*?)[\"']?[ \t]*$", re.M)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
 # So o titulo e as linhas de lista e em branco logo abaixo dele. Ate 29/12/2026 ia ate o proximo `## ` ou o
 # fim do arquivo, e o texto anexado depois do bloco (vault_update_note) saia do indice lexico e do texto do
@@ -91,7 +95,7 @@ def ler_nota(caminho: Path, tirar_related: bool = True) -> tuple[str, str]:
     o topo denso de uma pergunta sobre contencao de GPU foi uma nota cujo trecho
     casado era so o Related apontando para a nota certa.
     """
-    t = caminho.read_text(encoding="utf-8-sig", errors="ignore")
+    t = _texto_da_nota(caminho)
     fm = _FM.match(t)
     titulo = caminho.stem
     if fm:
@@ -104,6 +108,19 @@ def ler_nota(caminho: Path, tirar_related: bool = True) -> tuple[str, str]:
     return titulo, t
 
 
+def _ficha(cfg, rel: str, raiz: Path) -> dict:
+    """`subkind` e `client` de um acerto so lexico, da nota: saia sempre "curated" e sem cliente."""
+    from .notes import classificar_subtipo, client_slug
+    try:
+        texto = _texto_da_nota(raiz / rel)
+    except OSError:
+        texto = ""
+    fm = _FM.match(texto)
+    m = _CLIENTE.search(fm.group(0)) if fm else None
+    return {"subkind": classificar_subtipo(rel, texto),
+            "client": client_slug(m.group(1), getattr(cfg, "client_aliases", None)) if m else ""}
+
+
 def ligado(cfg) -> bool:
     return bool(getattr(cfg, "busca_hibrida", True))
 
@@ -112,12 +129,25 @@ def aplicavel(cfg, scope: str, graph: str, client: str) -> bool:
     return ligado(cfg) and not graph and not client and (scope or "all") in ("all", "notes", "external", "notes+external")
 
 
+_FONTE_GRAFO = re.compile(r"^source:[ \t]*[\"']?graph_build[\"']?[ \t]*$", re.M)
+
+
 def _e_gerada(caminho: Path) -> bool:
+    """Nota gerada pelo graph_build: `source: graph_build` no frontmatter, lido nos primeiros 600 caracteres.
+
+    A marca, e nao a palavra: ate 22/12/2026 bastava `graph_build` aparecer nesses 600 caracteres, e a nota
+    escrita a mao SOBRE o graph_build entrava vazia no indice lexico (achado I15 de 19/12/2026). O artigo de
+    grafo sem carimbo sai pela pasta, em `sincronizar`.
+    """
     try:
         with caminho.open(encoding="utf-8", errors="ignore") as f:
-            return "graph_build" in f.read(600)
+            cabeca = f.read(600)
     except OSError:
         return False
+    if not cabeca.startswith("---\n"):
+        return False
+    fim = cabeca.find("\n---", 3)
+    return bool(_FONTE_GRAFO.search(cabeca if fim == -1 else cabeca[:fim]))
 
 
 def _abrir(cfg):
@@ -631,7 +661,7 @@ def buscar_com_modo(vault, query: str, limit: int = 5, scope: str = "all", snipp
             idx = _indice(cfg)
             pontuados = idx.buscar(query, 30 if not folder else 200)
             if folder:
-                pontuados = [(p, sc) for p, sc in pontuados if p.split("/", 1)[0] == folder][:30]
+                pontuados = [(p, sc) for p, sc in pontuados if pasta_da_nota(p, cfg.vault_folders) == folder][:30]
         lexicos = [p for p, _ in pontuados]
     except Exception as e:  # noqa: BLE001
         logger.warning("busca hibrida caiu para densa: %s", e)
@@ -692,8 +722,8 @@ def buscar_com_modo(vault, query: str, limit: int = 5, scope: str = "all", snipp
             except OSError:
                 esquecer_caminho(cfg, rel)
                 continue
-            h = {"title": titulo, "path": rel, "folder": rel.split("/")[0],
-                 "kind": "note", "subkind": "curated", "client": "",
+            h = {"title": titulo, "path": rel, "folder": pasta_da_nota(rel, cfg.vault_folders),
+                 "kind": "note", **_ficha(cfg, rel, raiz),
                  "snippet": corpo.strip()[:max(snippet_chars, 0)],
                  # sem similaridade densa: nao inventar uma. 0,0 deixa a
                  # confianca do search_vault vir so de evidencia densa.

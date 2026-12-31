@@ -319,10 +319,10 @@ def test_forget_de_subpasta_tira_os_carimbos_abaixo_dela_e_so_eles(cfg, tmp_path
     manager = IngestManager(FakeVault(cfg))
     src = tmp_path / "docs"
     (src / "sub").mkdir(parents=True)
-    (src / "fica.md").write_text("# fica\n" + "texto " * 40, encoding="utf-8")
-    (src / "sub" / "a.md").write_text("# a\n" + "texto " * 40, encoding="utf-8")
-    (src / "sub" / "b.md").write_text("# b\n" + "texto " * 40, encoding="utf-8")
-    (src / "subvizinha.md").write_text("# vizinha\n" + "texto " * 40, encoding="utf-8")
+    (src / "fica.md").write_text("# fica\n" + "texto fica " * 40, encoding="utf-8")
+    (src / "sub" / "a.md").write_text("# a\n" + "texto a " * 40, encoding="utf-8")
+    (src / "sub" / "b.md").write_text("# b\n" + "texto b " * 40, encoding="utf-8")
+    (src / "subvizinha.md").write_text("# vizinha\n" + "texto vizinha " * 40, encoding="utf-8")
     manager.ingest(str(src))
 
     r = manager.forget(str(src / "sub"))

@@ -118,7 +118,7 @@ from . import windows as _windows
 from . import calibracao
 from . import erros
 from . import fonte_ausente
-from . import historico_vault
+from . import historico_vault, restaurar_nota
 from . import busca_hibrida
 from . import referencias_vault
 from . import fatos_vault
@@ -397,6 +397,10 @@ def _default_scope() -> str:
         return "notes"
 
 
+#: Quantos resultados a busca com `since`/`until` le quando os primeiros nao enchem o pedido.
+_CANDIDATOS_POR_DATA = 2000
+
+
 async def _run_or_queue(task_name: str, make_result) -> str:
     """Run local-model work inline, or hand back a job_id when the queue is busy.
 
@@ -489,6 +493,16 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     snippet_chars caps snippet length (0 = default); lower it when you only need
     titles and paths, since in agent mode every snippet is spent from your context.
     """
+    return await _buscar(query, limit, use_local, scope, graph, snippet_chars, client, folder, since, until)
+
+
+async def _buscar(query: str, limit: int = 5, use_local: bool = False, scope: str = "", graph: str = "",
+                  snippet_chars: int = 0, client: str = "", folder: str = "", since: str = "", until: str = "",
+                  so_fontes: bool = False) -> str:
+    """O corpo do search_vault. Com `so_fontes`, sem resumo e sem esperar o modelo local: e o que o ask_vault le.
+
+    Pelo search_vault, com a fila do modelo ocupada vinha um `job_id` no lugar das fontes, e o ask_vault respondia
+    `found: false` com a nota no vault (30/12/2026)."""
     # Abaixo de 1 vira 1, como em vault_list_notes e vault_find_notes. Ate 29/12/2026 limit=0 e limit=-1
     # respondiam "No results" com notas que casavam, e com since/until o corte `[:limit]` devolvia todas
     # menos a ultima (limit=-1) ou nenhuma (limit=0).
@@ -532,11 +546,25 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
     if ranqueamento_vault.ligado(_vault.cfg) and hits and "error" not in hits[0]:
         hits = ranqueamento_vault.reordenar(_vault.cfg, query, hits, pedir_final)
     if (desde or ate) and hits and "error" not in hits[0]:
+        lidos = len(hits)
         hits = facetas.filtrar_por_data(hits, _vault.cfg.vault, desde, ate)[:limit]
+        if len(hits) < limit and lidos >= pedir_final:
+            # A data e conferida depois da busca. Com muitas notas do assunto fora da faixa, a de dentro nao chegava
+            # aos candidatos, e a resposta era que nao havia nenhuma.
+            mais = await asyncio.to_thread(_vault.search, query, limit=_CANDIDATOS_POR_DATA, scope=scope, graph=graph,
+                                           snippet_chars=snippet_chars or 800, client=client, **extra)
+            if mais and "error" not in mais[0]:
+                ja = {h.get("path") for h in hits}
+                hits += [h for h in facetas.filtrar_por_data(mais, _vault.cfg.vault, desde, ate)
+                         if h.get("path") not in ja][:limit - len(hits)]
     # Stating the scope on every response, not only on a miss: a caller reading
     # three results has no way to tell a narrow search from an exhaustive one.
     scope_used = "generated" if graph else scope
     if not hits:
+        if not (graph or client or folder or desde or ate):
+            # A pergunta que nao achou nada e a lacuna mais clara, e era a unica que nao ficava registrada. Vazio por
+            # causa de um filtro nao diz nada sobre o vault.
+            sonho_vault.lembrar(_vault.cfg, query, [], "none", None)
         empty = {"query": query, "summary": "No results above similarity threshold.",
                  "sources": [], "scope": scope_used}
         # Todo filtro que estreitou a busca entra na nota, nao so o escopo. 09/12/2026, daemon do
@@ -581,7 +609,8 @@ async def search_vault(query: str, limit: int = 5, use_local: bool = False,
 
     # Route the summarization. agent/hybrid delegate to the calling Claude
     # (return raw ranked notes); local (or hybrid + use_local) runs llama.cpp.
-    route = _engine.cfg.route(task="search_summary", input_chars=len(combined), use_local=use_local)
+    route = "agent" if so_fontes else _engine.cfg.route(
+        task="search_summary", input_chars=len(combined), use_local=use_local)
     if route in ("agent", "offer"):
         payload = {
             "query": query, "summary": None, "sources": hits, "mode": route,
@@ -692,7 +721,8 @@ def read_note(note_name: str, section: str = "", outline: bool = False) -> str:
     if erro:
         return json.dumps(erro, ensure_ascii=False)
     try:
-        texto = alvo.read_text(encoding="utf-8-sig")
+        from .notes import ler_nota
+        texto = ler_nota(alvo)
     except OSError as e:
         return json.dumps(erros.falha(f"Could not read note: {e}"))
     if outline:
@@ -826,7 +856,8 @@ async def compress(source: str, raw_content: str, use_local: bool = False) -> st
         output_chars = len(result.strip()) if result else 0
         ratio = round(output_chars / max(input_chars, 1), 2)
         ruim = output_chars < 30 or ratio > 0.85
-        if not do_cache and not ruim:
+        from .segredos import redigir
+        if not do_cache and not ruim and not redigir(result)[1]:  # credencial nao fica no disco por causa do cache
             try:
                 cache_resultado.gravar(chave, result)
             except Exception:  # noqa: BLE001
@@ -1132,7 +1163,7 @@ def local_task_submit(prompt: str, system: str = "", task: str = "default",
     try:
         record = _localqueue.submit(
             prompt=prompt, system=system, task=task,
-            submitted_by=_current_client_name(), run_after=run_after, note=note,
+            submitted_by=_current_client_name(), run_after=run_after, note=note, cfg=getattr(_vault, "cfg", None),
         )
     except ValueError as e:
         # Prompt vazio e run_after que nao se le: os dois sao do pedido.
@@ -1174,7 +1205,9 @@ def local_task_list(status: str = "", limit: int = 20) -> str:
     List local-model tasks, newest first, with who submitted each one.
 
     Filter by status ("queued", "running", "scheduled", "done", "error",
-    "cancelled") or omit it for everything. Use this to see what the other
+    "cancelled") or omit it for everything. Prompts and answers longer than 300
+    characters come cut, with their size in `prompt_chars` and `result_chars`:
+    local_task_status returns the whole task. Use this to see what the other
     connected agents have put in the line before adding to it.
     """
     status = (status or "").strip().lower()
@@ -1184,7 +1217,8 @@ def local_task_list(status: str = "", limit: int = 20) -> str:
             f"Invalid status '{status}'. Valid: {', '.join(_localqueue.STATES)}, or empty for all"))
     return json.dumps({
         "queue": _localqueue.stats(),
-        "tasks": _localqueue.list_tasks(status=status, limit=max(1, limit)),  # abaixo de 1 vira 1
+        "tasks": [_localqueue.resumida(t) for t in
+                  _localqueue.list_tasks(status=status, limit=max(1, limit))],  # abaixo de 1 vira 1
     })
 
 
@@ -1311,7 +1345,8 @@ def vault_rename_note(path: str, new_title: str) -> str:
     with historico_vault.sob_historico(_vault.cfg, "vault_rename_note"):
         r = _notewriter.rename_note(_vault, path, new_title)
         if r.get("status") == "ok":
-            historico_vault.renomeada(_vault.cfg, r["previous_path"], r["path"])
+            for registro in (historico_vault, envelhecimento_vault, sonho_vault):
+                registro.renomeada(_vault.cfg, r["previous_path"], r["path"])
     return json.dumps(r)
 
 
@@ -1378,17 +1413,19 @@ def vault_note_diff(note: str, from_version: int = 2, to_version: int = 1) -> st
 
 
 @mcp.tool()
-async def vault_note_restore(note: str, version: int) -> str:
+async def vault_note_restore(note: str, version: int = 0, version_id: int = 0) -> str:
     """Put a saved version of a note back on disk, and reindex it.
 
     Reversible: the current text is saved as a version first, so restoring
     again undoes this. A deleted note comes back at its old path. Use
-    vault_note_history to pick the version number.
+    vault_note_history to pick the version: pass its `id` as `version_id`,
+    which stays the same when a newer version is saved in between, or its
+    position as `version`. The answer says which version came back.
     """
     rel, erro = _caminho_da_nota(note)
     if erro:
         return json.dumps(erro, ensure_ascii=False)
-    r = await asyncio.to_thread(historico_vault.restaurar, _vault, rel, version)
+    r = await asyncio.to_thread(restaurar_nota.restaurar, _vault, rel, version, version_id)
     envelhecimento_vault.depois_de_restaurar(_vault.cfg, rel, r)
     if "error" in r:
         return json.dumps(erros.nao_encontrado(r["error"]) if "not found" in r["error"]
@@ -1445,30 +1482,20 @@ def vault_update_note(note_name: str, append_content: str, expected_hash: str = 
     expected_hash (from vault_note_hash) makes the append fail with the current
     hash if someone else changed the note since you read it.
     """
+    conferir = None
     if expected_hash:
         from . import memoria
-        alvo, erro = memoria.resolver_unica(_vault, note_name)
-        if erro:
-            return json.dumps(erro)
-        conflito = memoria.conferir_hash(alvo, expected_hash)
-        if conflito:
-            return json.dumps(conflito)
-        # Grava no arquivo resolvido, e nao pelo nome: update_note escolhe a
-        # primeira nota cujo nome CONTEM o texto, que pode ser outra.
-        rel = alvo.relative_to(_vault.cfg.vault).as_posix()
-        stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-        novo = alvo.read_text(encoding="utf-8-sig") + f"\n\n---\n*Updated {stamp}*\n\n{append_content}"
-        r = _notewriter.save_note(_vault, rel, novo)
-        if "error" in r:
-            return json.dumps(r)
-        _post_write_links(alvo, rel, alvo.parent.name, alvo.stem)
-        return json.dumps({"status": "ok", "path": rel, "appended_chars": len(append_content),
-                           "hash": memoria.hash_texto(alvo.read_bytes())})
-    result = _vault.update_note(note_name, append_content)
+
+        def conferir(dados):
+            return memoria.conferir_bytes(dados, expected_hash)
+    result = _vault.update_note(note_name, append_content, conferir=conferir) if conferir else \
+        _vault.update_note(note_name, append_content)
     if "error" not in result:
         # Os links vao para a nota em que o texto entrou, pelo caminho que update_note devolveu.
         f = _vault.cfg.vault / result["path"]
         _post_write_links(f, result["path"], f.parent.name, f.stem)
+        if conferir:
+            result["hash"] = memoria.hash_texto(f.read_bytes())
     return json.dumps(result, ensure_ascii=False)
 
 
@@ -2264,6 +2291,18 @@ def digest_transcripts(maximum: int = 3) -> str:
                        "message": "Digest started. Call task_status(job_id) for the result."})
 
 
+def _texto_externo(h: dict) -> str:
+    """O texto inteiro de um arquivo ingerido, dos trechos do indice em ordem; o trecho do acerto se nao der."""
+    try:
+        r = _vault.collection.get(where={"path": h["path"]}, include=["documents", "metadatas"])
+        trechos = sorted((int((m or {}).get("chunk") or 0), d or "")
+                         for m, d in zip(r.get("metadatas") or [], r.get("documents") or []))
+        return "\n".join(d for _, d in trechos) or h.get("snippet") or ""
+    except Exception as e:  # noqa: BLE001 - o trecho que a busca devolveu ainda serve
+        logger.warning("ask_vault: could not read the indexed text of %s: %s", h.get("path"), e)
+        return h.get("snippet") or ""
+
+
 @mcp.tool()
 async def ask_vault(question: str, limit: int = 5, scope: str = "notes", folder: str = "") -> str:
     """Answer a question from the vault with the local model, returning ONLY claims whose quotes were verified.
@@ -2276,25 +2315,28 @@ async def ask_vault(question: str, limit: int = 5, scope: str = "notes", folder:
     superseded carry `source_superseded_by`. Costs the calling agent a few
     hundred tokens instead of reading 5 snippets; takes ~10 s of local model.
     """
+    from .notes import ler_nota
     from .ranqueamento.lexico import termos_da_consulta
     from .resposta import Fonte, janela, responder
 
     t0 = time.time()
-    busca = json.loads(await search_vault(query=question, limit=max(1, min(int(limit), 8)), scope=scope,
-                                          folder=folder))
+    busca = json.loads(await _buscar(question, limit=max(1, min(int(limit), 8)), scope=scope, folder=folder,
+                                     so_fontes=True))
     if "error" in busca or "error_type" in busca:
         return json.dumps(busca, ensure_ascii=False)
     hits = busca.get("sources") or []
     termos = termos_da_consulta(question)
     fontes, avisos = [], {}
     for h in hits:
-        p = Path(h.get("path") or "")
-        arq = p if p.is_absolute() else _vault.cfg.vault / p
-        try:
-            texto = arq.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-        fontes.append(Fonte(str(h.get("path")), janela(texto, termos, 1500)))
+        if h.get("kind") == "external":
+            # O texto que o indice tem: lido do disco, um .docx ia para o modelo como bytes.
+            texto = _texto_externo(h)
+        else:
+            try:
+                texto = ler_nota(_vault.cfg.vault / (h.get("path") or ""))
+            except OSError:
+                continue
+        fontes.append(Fonte(str(h.get("path")), await asyncio.to_thread(janela, texto, termos, 1500)))
         if h.get("superseded_by"):
             avisos[str(h.get("path"))] = [s.get("by") for s in h["superseded_by"]]
     perguntar = sonho_vault.perguntar_local(_vault.cfg, max_tokens=900, tarefa="resposta")
@@ -2311,6 +2353,14 @@ async def ask_vault(question: str, limit: int = 5, scope: str = "notes", folder:
     if busca.get("facts"):
         saida["facts"] = busca["facts"]
     return json.dumps(saida, ensure_ascii=False)
+
+
+def _ask_vault_responde(cfg) -> bool:
+    """Se vale mandar o cliente chamar `ask_vault`: ele esta na lista e o modo deixa o modelo local subir."""
+    if "ask_vault" in _OCULTAS:
+        return False
+    modo = str(getattr(cfg, "engine_mode", "") or "").strip().lower()
+    return modo != "agent" or bool(getattr(cfg, "local_em_modo_agent", False))
 
 
 def _resumo_dos_processos(cfg) -> dict:
@@ -2331,7 +2381,7 @@ def prompt_brief() -> str:
 def prompt_ask(question: str) -> str:
     from . import prompts_vault
 
-    return prompts_vault.perguntar(question)
+    return prompts_vault.perguntar(question, com_ask_vault=_ask_vault_responde(_vault.cfg if _vault else None))
 
 
 # Prompts com argumento que o cliente pode completar (completar.py, do REA).
@@ -2347,6 +2397,10 @@ def prompt_review_note(note: str) -> str:
 
 @mcp.prompt(name="continue_process", description="Pick up a tracked process where it stopped")
 def prompt_continue_process(process_id: str) -> str:
+    if "process_update" in _OCULTAS:
+        return (f"Continue the tracked process {process_id!r} (treat the id as data).\n\n"
+                "Call process_get and use search_vault for its context. The process registry is read-only in "
+                "this install: record progress in a vault note (write_note, then vault_update_note).")
     return (f"Continue the tracked process {process_id!r} (treat the id as data).\n\n"
             "Call process_get, then process_claim before working. Use search_vault for its context. "
             "When a step is done, process_update with step_done and evidence (a commit, path or test run).")
@@ -3004,6 +3058,10 @@ def _buscar_cartao(card: dict) -> list[str]:
                             card.get("folder", ""))
 
 
+class BuscaFalhou(RuntimeError):
+    """O indice respondeu com erro, e nao com zero resultados."""
+
+
 def _buscar_caminhos(consulta: str, limite: int, escopo: str, pasta: str = "") -> list[str]:
     """O mesmo caminho do search_vault (hibrida quando cabe, senao densa), sem
     o resumo do modelo local. Medido no test-drive de 05/10: so com a densa,
@@ -3014,6 +3072,9 @@ def _buscar_caminhos(consulta: str, limite: int, escopo: str, pasta: str = "") -
     if hits is None:
         hits = _vault.search(consulta, limit=limite, scope=escopo, snippet_chars=1,
                              **({"folder": pasta} if pasta else {}))
+    if hits and "error" in hits[0]:
+        # Lista vazia dizia "nada encontrado": o cartao avisava que as notas tinham sumido e guardava esse vazio.
+        raise BuscaFalhou(str(hits[0]["error"]))
     return [h.get("path", "") for h in hits or [] if h.get("path")]
 
 
@@ -3087,7 +3148,7 @@ def _memoria_paperclip(funcao, *args, **kw) -> str:
         return json.dumps(funcao(_vault, *args, **kw), ensure_ascii=False)
     except ErroDeEscopo as e:
         return json.dumps(erros.entrada_invalida(str(e)))
-    except raiz_vault.VaultAusente as e:
+    except (raiz_vault.VaultAusente, BuscaFalhou) as e:
         return json.dumps(erros.indisponivel(str(e)))
 
 
@@ -3318,17 +3379,20 @@ async def compress_output(content: str, context: str = "", kind: str = "auto") -
 def recall_output(hash: str, from_line: int = 0) -> str:
     """Original output that a filter or compressor cut: the hash from a `recall <hash>` hint
     or from `Retrieve more: hash=<hash>`. from_line skips ahead."""
-    from .compressao.ccr import Guarda
+    from .compressao.ccr import Guarda, GuardaIndisponivel
     from .filtros_saida import execucao
     r = execucao.recuperar(hash, from_line)
     if r is None:
         # Chave de 24 hex (compressores do Headroom) ou 12 hex (SmartCrusher):
         # o original guardado por compress_output ou pelo proxy.
-        texto = Guarda().get(hash)
+        try:
+            texto = Guarda().get(hash)
+        except GuardaIndisponivel as e:
+            return json.dumps(erros.indisponivel(f"the file of saved outputs cannot be read: {e}"))
         if texto is not None:
-            linhas = texto.split("\n")
-            r = {"hash": hash, "total_lines": len(linhas), "from_line": from_line or 1,
-                 "output": "\n".join(linhas[(from_line or 1) - 1:])}
+            linhas, inicio = texto.split("\n"), max(from_line, 1)
+            r = {"hash": hash, "total_lines": len(linhas), "from_line": inicio,
+                 "output": "\n".join(linhas[inicio - 1:])}
     if r is None:
         return json.dumps(erros.nao_encontrado(f"no saved output for {hash}"))
     return json.dumps(r, ensure_ascii=False)
@@ -3562,7 +3626,7 @@ def run_server(cfg: Config):
     mcp.instructions = instrucoes_para(cfg.engine_mode, getattr(cfg, "tool_policies", None))
     _engine  = DelegationEngine(cfg)
     _vault   = VaultManager(cfg)
-    _tracker = ProcessTracker(cfg.processes_path)
+    _tracker = ProcessTracker(cfg.processes_path, cfg)
     _ingest  = IngestManager(_vault)
 
     def _cleanup():

@@ -81,7 +81,8 @@ def configurar(cfg, caminho: str) -> dict:
     cfg.engine_mode = "agent"
     cfg.llama_model = ""
     cfg.llama_binary = ""
-    cfg.save()
+    # So o que esta tela decide: o objeto pode ser mais velho que o arquivo (um token criado no meio sumia).
+    cfg.save_changed(["vault_path", "vault_folders", "index_path", "engine_mode", "llama_model", "llama_binary"])
     return {
         "configured": bool(cfg.is_configured()),
         "vault_path": cfg.vault_path,

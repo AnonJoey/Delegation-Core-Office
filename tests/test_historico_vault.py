@@ -15,6 +15,7 @@ import pytest
 
 import delegation_core.server as server
 from delegation_core import historico_vault
+from delegation_core import restaurar_nota
 
 
 class VaultFalso:
@@ -95,25 +96,25 @@ def test_restaurar_e_reversivel(vault):
     historico_vault.fotografar(vault.cfg)
     nota.write_text("estragada pelo passe\n")
     historico_vault.fotografar(vault.cfg, origem="relink")
-    r = historico_vault.restaurar(vault, "Fixes/a.md", 2)
+    r = restaurar_nota.restaurar(vault, "Fixes/a.md", 2)
     assert r["status"] == "ok" and nota.read_text() == "versao original\n"
     assert "Fixes/a.md" in vault.indexadas and "Fixes/a.md" in vault.carimbadas
     # desfazer: a versao "estragada" foi guardada antes e esta na posicao 2
-    historico_vault.restaurar(vault, "Fixes/a.md", 2)
+    restaurar_nota.restaurar(vault, "Fixes/a.md", 2)
     assert nota.read_text() == "estragada pelo passe\n"
 
 
 def test_restaurar_nota_apagada_recria(vault):
     historico_vault.fotografar(vault.cfg)
     (vault.cfg.vault / "Fixes" / "a.md").unlink()
-    r = historico_vault.restaurar(vault, "Fixes/a.md", 1)
+    r = restaurar_nota.restaurar(vault, "Fixes/a.md", 1)
     assert r["recreated"] and (vault.cfg.vault / "Fixes" / "a.md").read_text() == "versao original\n"
     assert vault.indexadas == ["Fixes/a.md"] and vault.carimbadas == ["Fixes/a.md"]
 
 
 def test_restaurar_versao_inexistente(vault):
     historico_vault.fotografar(vault.cfg)
-    assert "not found" in historico_vault.restaurar(vault, "Fixes/a.md", 9)["error"]
+    assert "not found" in restaurar_nota.restaurar(vault, "Fixes/a.md", 9)["error"]
 
 
 # ── ferramentas MCP e a ligacao nos passes ──────────────────────────────────
@@ -193,7 +194,7 @@ def test_restaurar_guarda_a_edicao_que_nenhuma_varredura_viu(vault):
     nota = vault.cfg.vault / "Fixes" / "a.md"
     historico_vault.fotografar(vault.cfg)
     nota.write_text("edicao que ninguem fotografou\n")
-    historico_vault.restaurar(vault, "Fixes/a.md", 1)
+    restaurar_nota.restaurar(vault, "Fixes/a.md", 1)
     textos = [historico_vault.abrir(vault.cfg).texto("Fixes/a.md", n) for n in (1, 2, 3)]
     assert "edicao que ninguem fotografou\n" in textos
 

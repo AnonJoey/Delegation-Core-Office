@@ -242,6 +242,8 @@ _model_gate_lock = threading.Lock()
 _queue_waiting = 0          # callers parked in the queue, not yet running
 _queue_running = 0          # callers currently talking to llama.cpp
 _queue_counters_lock = threading.Lock()
+#: De quanto em quanto a espera pela vaga confere se quem pediu desistiu.
+_FILA_PASSO_S = 0.5
 
 
 def _gate(concurrency: int) -> threading.Semaphore:
@@ -253,6 +255,36 @@ def _gate(concurrency: int) -> threading.Semaphore:
                 _model_gate = threading.Semaphore(max(1, concurrency))
                 logger.info("Local-model queue armed at concurrency=%d", max(1, concurrency))
     return _model_gate
+
+
+class _Espera:
+    """O que a corrotina que espera a vaga e a thread do executor combinam entre si."""
+
+    __slots__ = ("trava", "desistiu", "pegou")
+
+    def __init__(self) -> None:
+        self.trava = threading.Lock()
+        self.desistiu = False
+        self.pegou = False
+
+
+def _esperar_vaga(gate: threading.Semaphore, espera: _Espera) -> None:
+    """Roda numa thread do executor: pega uma vaga, ou sai sem ela quando a corrotina desistiu.
+
+    Em passos curtos. Com um `gate.acquire()` so, a thread de uma espera cancelada seguia viva, pegava a vaga
+    quando ela abrisse e ninguem a devolvia: uma vaga a menos ate o processo reiniciar (30/12/2026).
+    """
+    while True:
+        with espera.trava:
+            if espera.desistiu:
+                return
+        if gate.acquire(timeout=_FILA_PASSO_S):
+            with espera.trava:
+                if espera.desistiu:
+                    gate.release()
+                    return
+                espera.pegou = True
+            return
 
 
 def queue_stats() -> dict:
@@ -271,6 +303,10 @@ def _reset_queue_for_tests() -> None:
         _queue_running = 0
 
 
+#: Quanto um servidor vivo pode levar carregando o modelo antes de ser tido como travado.
+_TETO_DA_CARGA_S = 1800
+
+
 class DelegationEngine:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -279,6 +315,12 @@ class DelegationEngine:
         self._log_fh = None
         self._start_lock = threading.Lock()
         self._http: httpx.AsyncClient | None = None
+        # De que laco de eventos e o `_http`, e os clientes dos outros lacos que usam este
+        # motor ao mesmo tempo. Ver `_async_client`.
+        self._http_laco: asyncio.AbstractEventLoop | None = None
+        self._http_de_outros: dict[int, tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = {}
+        self._http_trava = threading.Lock()
+        self._subiu_em = 0.0  # quando o servidor que este motor iniciou subiu
         atexit.register(self._shutdown)
         # The arbiter evicts BGE before this engine spawns llama.cpp, and needs
         # a handle to do it through. Weakref-held, so registering does not keep
@@ -287,18 +329,84 @@ class DelegationEngine:
 
     # ── async HTTP client ─────────────────────────────────────────────────────
 
+    @staticmethod
+    def _novo_cliente() -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            limits=httpx.Limits(max_connections=5, max_keepalive_connections=3),
+            timeout=httpx.Timeout(3600.0, connect=10.0),
+            trust_env=False,
+        )
+
+    @staticmethod
+    def _laco_atual() -> asyncio.AbstractEventLoop | None:
+        try:
+            return asyncio.get_running_loop()
+        except RuntimeError:
+            return None
+
+    def _principal_e_de(self, laco: asyncio.AbstractEventLoop | None) -> bool:
+        """Se `laco` pode usar (e fechar) o `_http`: quando ele nao esta em uso por OUTRO laco rodando."""
+        dono = self._http_laco
+        return dono is None or dono is laco or not dono.is_running()
+
     @property
     def _async_client(self) -> httpx.AsyncClient:
-        if self._http is None or self._http.is_closed:
-            self._http = httpx.AsyncClient(
-                limits=httpx.Limits(max_connections=5, max_keepalive_connections=3),
-                timeout=httpx.Timeout(3600.0, connect=10.0),
-            )
-        return self._http
+        """O cliente HTTP deste motor para o laco de eventos que esta rodando.
+
+        Um cliente por laco. O `perguntar_local` usa um motor so por porta, e cada
+        chamada dele roda num `asyncio.run` proprio, na thread de quem chamou
+        (digestao, fatos, sonho, resposta). Com `llama_queue_concurrency` maior
+        que 1 duas threads usavam o mesmo cliente ao mesmo tempo, e a que
+        terminava primeiro o fechava (`aclose`) com o pedido da outra em voo: o
+        laco da outra nunca era avisado e so voltava no prazo de leitura. Uma
+        digestao ficou 54 minutos assim num pedido que o modelo respondeu em 2 s
+        (22/12/2026), com o prazo de 3600 s de quem nao tem a velocidade medida (reproduzido em tests/test_motor_um_cliente_por_laco.py).
+
+        Fora de um laco, e em uso sequencial (um `asyncio.run` depois do outro),
+        o cliente e o mesmo de antes: o `_http`.
+
+        Um laco tem um cliente so, do primeiro pedido ate o `aclose`. O que ganhou
+        cliente proprio fica com ele mesmo depois que o dono do `_http` sai: se
+        passasse para o `_http`, ficava com dois, o `aclose` so fechava o proprio
+        e o `_http` sobrava aberto, preso a um laco fechado. A chamada seguinte
+        herdava esse cliente e a sonda de saude dela falhava com "Event loop is
+        closed" (reproduzido no mesmo arquivo de teste).
+        """
+        laco = self._laco_atual()
+        with self._http_trava:
+            for chave, (outro, cliente) in list(self._http_de_outros.items()):
+                if cliente.is_closed or outro.is_closed():
+                    del self._http_de_outros[chave]
+            par = self._http_de_outros.get(id(laco))
+            if par is not None and par[0] is laco:
+                return par[1]
+            if laco is None or self._principal_e_de(laco):
+                if self._http is None or self._http.is_closed:
+                    self._http = self._novo_cliente()
+                if laco is not None:
+                    self._http_laco = laco
+                return self._http
+            # O `_http` esta em uso por outro laco, que esta rodando: este ganha o seu.
+            par = (laco, self._novo_cliente())
+            self._http_de_outros[id(laco)] = par
+            return par[1]
 
     async def aclose(self) -> None:
-        if self._http and not self._http.is_closed:
-            await self._http.aclose()
+        """Fecha o cliente do laco que esta rodando, e so ele: o de outro laco tem pedido em voo."""
+        laco = self._laco_atual()
+        with self._http_trava:
+            par = self._http_de_outros.get(id(laco))
+            if par is not None and par[0] is laco:
+                del self._http_de_outros[id(laco)]
+                cliente = par[1]
+            elif self._principal_e_de(laco):
+                # O `_http` sai do motor aqui, sob a trava: entre soltar a trava e o `aclose` marcar o
+                # cliente como fechado, outro laco que pedisse o cliente recebia este.
+                cliente, self._http, self._http_laco = self._http, None, None
+            else:
+                cliente = None
+        if cliente is not None and not cliente.is_closed:
+            await cliente.aclose()
 
     async def __aenter__(self) -> "DelegationEngine":
         return self
@@ -392,10 +500,15 @@ class DelegationEngine:
             json=payload,
         )
         elapsed = max(time.monotonic() - start, 0.5)
+        # Uma resposta de erro virava 5 tokens em 0,5 s, e essa velocidade inventada passava a limitar todo orcamento.
+        if r.status_code >= 400:
+            raise RuntimeError(f"the model server answered the calibration request with HTTP {r.status_code}")
         data = r.json()
-        actual_tokens = data.get("usage", {}).get("completion_tokens", 0)
+        actual_tokens = (data.get("usage") or {}).get("completion_tokens") or 0
         if actual_tokens <= 0:
-            content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+            content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            if not content:
+                raise RuntimeError("the local model answered the calibration request with no tokens; nothing was recorded")
             actual_tokens = max(len(content) // 4, 5)
         tok_sec = round(actual_tokens / elapsed, 2)
         # A medicao vai para o arquivo dela e NAO para o config. `Config.save()`
@@ -466,9 +579,19 @@ class DelegationEngine:
             with _queue_counters_lock:
                 _queue_waiting += 1
             waited_from = time.time()
+            espera = _Espera()
             try:
                 loop = asyncio.get_running_loop()
-                await loop.run_in_executor(None, gate.acquire)
+                try:
+                    await loop.run_in_executor(None, _esperar_vaga, gate, espera)
+                except BaseException:
+                    # Cancelada. A thread do executor nao e cancelavel: ou ela ve `desistiu` e sai sem a vaga, ou
+                    # ja a pegou e o resultado se perdeu no cancelamento; nesse caso quem devolve e esta ponta.
+                    with espera.trava:
+                        espera.desistiu = True
+                        if espera.pegou:
+                            gate.release()
+                    raise
             finally:
                 with _queue_counters_lock:
                     _queue_waiting -= 1
@@ -792,7 +915,32 @@ class DelegationEngine:
         with self._start_lock:
             if self._is_healthy():
                 return True
+            if self._we_started_it and self._proc is not None and self._proc.poll() is None:
+                # O da partida anterior ainda carrega o modelo. Subir outro perdia a referencia a ele, e os dois ficavam
+                # de pe depois do daemon sair (30/12/2026). Espera de novo pelo mesmo: encerrar um que so e lento faria a
+                # carga recomecar do zero a cada chamada. So o que passou do teto e tido como travado.
+                if self._aguardar("local model server", 45):
+                    return True
+                if self._proc is not None and time.monotonic() - self._subiu_em > _TETO_DA_CARGA_S:
+                    logger.error("local model server still not healthy after %ds; stopped", _TETO_DA_CARGA_S)
+                    self._shutdown()
+                return False
+            self._subiu_em = time.monotonic()
             return self._start()
+
+    def _aguardar(self, nome: str, voltas: int) -> bool:
+        """Espera o servidor que este motor subiu responder. O que nao responde no prazo segue de pe."""
+        for i in range(voltas):
+            time.sleep(2)
+            if self._is_healthy():
+                logger.info("%s ready after %ds", nome, (i + 1) * 2)
+                return True
+            if self._proc.poll() is not None:
+                logger.error("%s exited prematurely: check %s", nome, self.cfg.llama_log_path)
+                self._shutdown()  # fecha o log
+                return False
+        logger.error("%s did not become healthy within %ds; the next call waits for it again", nome, voltas * 2)
+        return False
 
     def _start(self) -> bool:
         from pathlib import Path
@@ -886,17 +1034,7 @@ class DelegationEngine:
             logger.error("Failed to start llama.cpp: %s", e)
             return False
 
-        for i in range(45):
-            time.sleep(2)
-            if self._is_healthy():
-                logger.info("llama.cpp ready after %ds", (i + 1) * 2)
-                return True
-            if self._proc.poll() is not None:
-                logger.error("llama.cpp exited prematurely — check %s", self.cfg.llama_log_path)
-                return False
-
-        logger.error("llama.cpp did not become healthy within 90s")
-        return False
+        return self._aguardar("llama.cpp", 45)
 
     def _start_mlx(self, binary) -> bool:
         """Sobe o mlx_lm.server, com os argumentos dele e nao os do llama.cpp.
@@ -932,16 +1070,7 @@ class DelegationEngine:
             logger.error("Failed to start mlx_lm.server: %s", e)
             return False
         # Um 27B de 8 bits sao ~30 GB lidos do disco: mais que os 90 s do llama.cpp.
-        for i in range(150):
-            time.sleep(2)
-            if self._is_healthy():
-                logger.info("mlx_lm.server ready after %ds", (i + 1) * 2)
-                return True
-            if self._proc.poll() is not None:
-                logger.error("mlx_lm.server exited prematurely: check %s", self.cfg.llama_log_path)
-                return False
-        logger.error("mlx_lm.server did not become healthy within 300s")
-        return False
+        return self._aguardar("mlx_lm.server", 150)
 
     def _shutdown(self):
         if self._we_started_it and self._proc and self._proc.poll() is None:

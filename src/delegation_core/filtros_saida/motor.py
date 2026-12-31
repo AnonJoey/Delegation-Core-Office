@@ -81,14 +81,18 @@ def _truncar(linha: str, maximo: int) -> str:
 _REF_RUST = re.compile(r"\$\$|\$\{(\w+)\}|\$(\d+|[A-Za-z_]\w*)")
 
 
-def substituicao_rust(rep: str) -> str:
-    """`$1`, `${1}`, `$nome` -> `\\g<...>`; `$$` -> `$`; barra invertida literal."""
+def substituicao_rust(rep: str, padrao: re.Pattern | None = None) -> str:
+    """`$1`, `${1}`, `$nome` -> `\\g<...>`; `$$` -> `$`; barra invertida literal. Grupo que `padrao` nao tem vira
+    texto vazio, como no Rust: no Python ele so falhava na hora de mostrar a saida."""
     rep = rep.replace("\\", "\\\\")
 
     def troca(m):
         if m.group(0) == "$$":
             return "$"
-        return "\\g<" + (m.group(1) or m.group(2)) + ">"
+        grupo = m.group(1) or m.group(2)
+        if padrao is not None and not (int(grupo) <= padrao.groups if grupo.isdecimal() else grupo in padrao.groupindex):
+            return ""
+        return "\\g<" + grupo + ">"
     return _REF_RUST.sub(troca, rep)
 
 
@@ -131,11 +135,34 @@ def ancorado(padrao: str) -> bool:
 def _re(p: str, onde: str) -> re.Pattern:
     try:
         return re.compile(p)
-    except re.error as e:
+    except (re.error, OverflowError, RecursionError) as e:
         raise ErroDeFiltro(f"{onde}: invalid regex {p!r}: {e}") from None
 
 
+_LISTAS = ("replace", "match_output", "strip_lines_matching", "keep_lines_matching")
+_NUMEROS = ("truncate_lines_at", "head_lines", "tail_lines", "max_lines")
+
+
 def compilar(nome: str, d: dict, origem: str = "builtin") -> Filtro:
+    """O filtro pronto, ou `ErroDeFiltro`, tambem com campo de tipo errado."""
+    if not isinstance(d, dict):
+        raise ErroDeFiltro(f"filter {nome!r}: is not a table")
+    for campo in _LISTAS:
+        if not isinstance(d.get(campo, []), list):
+            raise ErroDeFiltro(f"filter {nome!r}: {campo} must be a list")
+    for campo in _NUMEROS:
+        n = d.get(campo, 0)
+        if type(n) is not int or n < 0:
+            raise ErroDeFiltro(f"filter {nome!r}: {campo} must be a whole number, zero or more")
+    if not isinstance(d.get("on_empty", ""), str):
+        raise ErroDeFiltro(f"filter {nome!r}: on_empty must be a string")
+    try:
+        return _compilar(nome, d, origem)
+    except (KeyError, TypeError, AttributeError) as e:
+        raise ErroDeFiltro(f"filter {nome!r}: a field is missing or has the wrong type ({e})") from None
+
+
+def _compilar(nome: str, d: dict, origem: str) -> Filtro:
     desconhecidos = set(d) - _CAMPOS
     if desconhecidos:
         raise ErroDeFiltro(f"filter {nome!r}: unknown fields {sorted(desconhecidos)}")
@@ -147,9 +174,9 @@ def compilar(nome: str, d: dict, origem: str = "builtin") -> Filtro:
         nome=nome, descricao=d.get("description") or "", origem=origem,
         match=_re(d["match_command"], f"{nome}.match_command"),
         strip_ansi=bool(d.get("strip_ansi", False)),
-        replace=[(_re(r["pattern"], f"{nome}.replace"), substituicao_rust(r["replacement"]))
-                 for r in d.get("replace", [])],
-        match_output=[(_re(r["pattern"], f"{nome}.match_output"), r["message"],
+        replace=[(p, substituicao_rust(r["replacement"], p)) for r in d.get("replace", [])
+                 for p in [_re(r["pattern"], f"{nome}.replace")]],
+        match_output=[(_re(r["pattern"], f"{nome}.match_output"), "" + r["message"],
                        _re(r["unless"], f"{nome}.unless") if r.get("unless") else None)
                       for r in d.get("match_output", [])],
         strip=[_re(p, f"{nome}.strip") for p in d.get("strip_lines_matching", [])],
@@ -205,7 +232,8 @@ def aplicar(f: Filtro, saida: str) -> str:
     return resultado
 
 
-def _ler(texto: str, origem: str) -> tuple[list[Filtro], dict]:
+def _ler(texto: str, origem: str, tolerante: bool = False) -> tuple[list[Filtro], dict]:
+    """Com `tolerante` (o arquivo do usuario), o filtro com erro sai com aviso e os outros ficam."""
     try:
         dados = tomllib.loads(texto)
     except tomllib.TOMLDecodeError as e:
@@ -213,13 +241,22 @@ def _ler(texto: str, origem: str) -> tuple[list[Filtro], dict]:
     if dados.get("schema_version", 1) != 1:
         raise ErroDeFiltro(f"unsupported schema_version in {origem}")
     filtros = []
-    for nome in sorted(dados.get("filters", {})):
-        d = dados["filters"][nome]
-        if not ancorado(d.get("match_command", "")):
+    tabela = dados.get("filters", {})
+    if not isinstance(tabela, dict):
+        raise ErroDeFiltro(f"filters is not a table in {origem}")
+    for nome in sorted(tabela):
+        d = tabela[nome]
+        comando = d.get("match_command", "") if isinstance(d, dict) else ""
+        if isinstance(d, dict) and isinstance(comando, str) and not ancorado(comando):
             logger.warning("filter %r in %s: match_command %r is not anchored on every branch; skipped",
                            nome, origem, d.get("match_command"))
             continue
-        filtros.append(compilar(nome, d, origem))
+        try:
+            filtros.append(compilar(nome, d, origem))
+        except ErroDeFiltro as e:
+            if not tolerante:
+                raise
+            logger.warning("%s in %s; skipped", e, origem)
     return filtros, dados.get("tests", {})
 
 
@@ -251,9 +288,9 @@ def carregar() -> list[Filtro]:
     arq = arquivo_do_usuario()
     if arq.is_file():
         try:
-            filtros += _ler(arq.read_text(encoding="utf-8"), str(arq))[0]
-        except ErroDeFiltro as e:
-            logger.warning("%s", e)
+            filtros += _ler(arq.read_text(encoding="utf-8-sig"), str(arq), tolerante=True)[0]
+        except (ErroDeFiltro, OSError, UnicodeDecodeError) as e:
+            logger.warning("%s not used: %s", arq, e)
     return filtros + carregar_embutidos()[0]
 
 

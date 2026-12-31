@@ -33,7 +33,7 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from .agenda import Agenda
+from .agenda import Agenda, EmSegundoPlano
 from .alertas import Disparo, MotorDeAlertas, Regra
 from .arquivos_json import substituir
 from .procs import sem_janela
@@ -448,6 +448,19 @@ def avisar(cfg, config_dir: Path, eventos: list[dict]) -> None:
 
 # ── o vigia ─────────────────────────────────────────────────────────────────
 
+def _exigir_algum_resumo(r: dict) -> None:
+    """Rodada da digestao em que nada saiu e algo falhou e falha da tarefa, para o alerta abrir na segunda.
+
+    Devolvendo resultado, a mesma transcricao falhou numa instalacao de 03 a 08/12/2026 com `ultimo_status`
+    ok e `falhas_seguidas` 0. Vale para a rodada noturna e para a que roda em segundo plano.
+    """
+    falhas = r.get("falhas") or []
+    if r.get("feitos") or r.get("vazias") or not (falhas or r.get("servidor_travado")):
+        return
+    motivos = "; ".join(f"{f.get('transcricao')}: {f.get('erro')}" for f in falhas[:3])
+    raise RuntimeError(f"digestao sem nenhum resumo, {len(falhas)} falhas: {motivos or r.get('servidor_travado')}")
+
+
 class Vigia:
     """A agenda, o motor de alertas e as acoes, montados sobre os objetos do daemon."""
 
@@ -459,6 +472,7 @@ class Vigia:
         self.tracker = tracker
         self.config_dir = Path(config_dir or CONFIG_DIR)
         self.submeter = submeter  # jobs.submit, para acoes que ja tem exclusividade la
+        self._rodando = threading.local()  # .nome: a tarefa que esta thread executa (ver `rodar`)
         tarefas, self.erros_de_config = tarefas_em_vigor(cfg, self.acoes())
         self.agenda = Agenda(self.config_dir / "agenda.json", tarefas, substituir=substituir)
         self.agenda.destravar_orfas()
@@ -486,7 +500,8 @@ class Vigia:
             if self.submeter is None:
                 return {"reindexadas": self.vault.reindex_vault(force=False)}
             # pela fila de jobs, que ja recusa segundo reindex simultaneo
-            return {"job_id": self.submeter("vault_reindex:incremental", self.vault.reindex_vault, force=False)}
+            fn = self._com_desfecho(self.vault.reindex_vault)
+            return EmSegundoPlano(job_id=self.submeter("vault_reindex:incremental", fn, force=False))
 
         def alertas(args):
             r = self.alertas.avaliar(self.contexto())
@@ -509,6 +524,8 @@ class Vigia:
         def sonho(args):
             from . import sonho_vault
             r = sonho_vault.sonhar_e_registrar(self.vault, dias=float(args.get("dias", 1)))
+            if r.get("error"):  # modelo mudo: devolvido como resultado, a agenda gravava ok
+                raise RuntimeError(r["error"])
             return {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()}
 
         def boletim(args):
@@ -522,20 +539,31 @@ class Vigia:
                 # A agenda roda uma tarefa por vez: uma digestao de 15 min segurava
                 # os alertas de 10 em 10 min. Numa thread propria ela nao segura
                 # nada; a trava do digerir impede duas ao mesmo tempo.
-                def fundo():
+                def trabalho():
                     try:
                         r = digestao_vault.digerir(self.vault, maximo=int(args.get("maximo", 5)), **extra)
                         logger.info("digestao em segundo plano: %s",
                                     {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()})
+                        _exigir_algum_resumo(r)
                     except Exception:  # noqa: BLE001 - a thread nao tem quem a ouca
                         logger.exception("digestao em segundo plano falhou")
+                        raise
+                    return r
+                feito = self._com_desfecho(trabalho)
+
+                def fundo():
+                    try:
+                        feito()
+                    except Exception:  # noqa: BLE001 - ja esta no log e no estado da agenda
+                        pass
                 threading.Thread(target=fundo, name="digestao", daemon=True).start()
-                return {"em_segundo_plano": True}
+                return EmSegundoPlano(em_segundo_plano=True)
             r = digestao_vault.digerir(self.vault, maximo=int(args.get("maximo", 5)), **extra)
             saida = {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()}
             if r.get("falhas"):
                 # Sem isto a agenda so dizia "falhas: 5", noite apos noite, e o motivo se perdia.
                 saida["motivos"] = [f"{f.get('transcricao')}: {f.get('erro')}" for f in r["falhas"][:3]]
+            _exigir_algum_resumo(r)
             return saida
 
         def fatos(args):
@@ -563,7 +591,33 @@ class Vigia:
             # Nao conta como execucao nem como falha: o alerta vault_ausente e o
             # aviso unico, e a tarefa roda no primeiro ciclo depois que a pasta voltar.
             return {"skipped": "vault_missing", "task": nome, "vault": str(self.cfg.vault)}
-        return self.agenda.executar(t, acao, agora=agora)
+        self._rodando.nome = nome
+        try:
+            return self.agenda.executar(t, acao, agora=agora)
+        finally:
+            self._rodando.nome = None
+
+    def _com_desfecho(self, fn):
+        """`fn` que, ao terminar noutra thread, conta a agenda se deu certo. Chamado dentro de `rodar`."""
+        nome = getattr(self._rodando, "nome", None)
+        if nome is None:
+            return fn
+        rodada = self.agenda.estado(nome).get("ancora", "")
+
+        def com_desfecho(*args, **kwargs):
+            try:
+                r = fn(*args, **kwargs)
+            except BaseException as ex:
+                self.agenda.concluir(nome, rodada, f"{type(ex).__name__}: {ex}")
+                raise
+            self.agenda.concluir(nome, rodada, str(r["error"]) if isinstance(r, dict) and r.get("error") else None)
+            return r
+        # A fila junta este pedido a um reindex igual que ja roda, e entao `com_desfecho` nunca e chamado.
+        # Se o job em curso e desta mesma tarefa, a falha dele ja foi contada.
+        com_desfecho.tarefa = nome
+        com_desfecho.ao_juntar = lambda erro, contada: self.agenda.concluir(
+            nome, rodada, str(erro) if erro else None, contar=contada != nome)
+        return com_desfecho
 
     def ciclo(self, agora: datetime | None = None) -> list[str]:
         """Roda o que estiver devido, uma tarefa por vez. Devolve os nomes rodados."""

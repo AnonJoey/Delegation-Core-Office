@@ -15,8 +15,11 @@ from __future__ import annotations
 import re
 import unicodedata
 
-_TITULO = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$")
-_CERCA = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+_TITULO = re.compile(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")  # `## C#` e o titulo "C#"
+_FRONTMATTER = re.compile(r"\A---[ \t]*\n.*?^---[ \t]*$", re.MULTILINE | re.DOTALL)
+_ORDINAL = re.compile(r"^(.*\S)\s*#(\d+)$")
+_CERCA = re.compile(r"^[ \t]{0,3}(`{3,}(?=[^`]*$)|~{3,})")  # "```npm run a```" e codigo na linha, nao cerca
+_CHAVE_YAML = re.compile(r"[\w\"'][^:\n]*:(?:\s|$)")
 
 
 def _normal(s: str) -> str:
@@ -24,17 +27,30 @@ def _normal(s: str) -> str:
     return " ".join("".join(c for c in s if not unicodedata.combining(c)).split())
 
 
+def _linhas_do_frontmatter(texto: str) -> int:
+    """Quantas linhas o frontmatter ocupa. Uma regua `---` no comeco e outra adiante nao sao um."""
+    fm = _FRONTMATTER.match(texto)
+    if fm is None:
+        return 0
+    linhas = fm.group(0).splitlines()
+    primeira = next((ln for ln in linhas[1:-1] if ln.strip() and not ln.lstrip().startswith("#")), "")
+    return len(linhas) if _CHAVE_YAML.match(primeira) else 0
+
+
 def titulos(texto: str) -> list[tuple[int, int, str]]:
     """(número da linha, nível, título) de cada título fora de bloco de código."""
     achados, cerca = [], None
+    inicio = _linhas_do_frontmatter(texto)  # `# comentario` no frontmatter nao e titulo
     for i, linha in enumerate(texto.splitlines()):
+        if i < inicio:
+            continue
         m = _CERCA.match(linha)
         if m:
-            marca = m.group(1)[0]
+            marca = m.group(1)
             if cerca is None:
                 cerca = marca
-            elif cerca == marca:
-                cerca = None
+            elif cerca[0] == marca[0] and len(marca) >= len(cerca) and not linha.strip().strip(marca[0]):
+                cerca = None  # fecha com o mesmo caractere, no minimo do mesmo tamanho e sem mais nada
             continue
         if cerca is None:
             t = _TITULO.match(linha)
@@ -50,11 +66,22 @@ def secao(texto: str, pedido: str) -> tuple[str | None, dict | None]:
     iguais = [t for t in todos if _normal(t[2]) == alvo]
     partes = [t for t in todos if alvo and alvo in _normal(t[2])]
     escolhidos = iguais or partes
+    ordinal = _ORDINAL.match(pedido.strip())
+    if not escolhidos and ordinal:  # "Notas#2": o segundo dos titulos iguais
+        repetidos = [t for t in todos if _normal(t[2]) == _normal(ordinal.group(1).lstrip("#"))]
+        n = int(ordinal.group(2))
+        escolhidos = repetidos[n - 1:n] if n else []
     if not escolhidos:
         return None, {"motivo": "no heading matches", "titulos": [t[2] for t in todos][:60]}
     if len(escolhidos) > 1:
-        return None, {"motivo": "several headings match",
-                      "candidatos": [("#" * t[1]) + " " + t[2] for t in escolhidos][:20]}
+        vistos: dict[str, int] = {}
+        candidatos = []
+        for t in escolhidos:
+            chave = _normal(t[2])
+            vistos[chave] = vistos.get(chave, 0) + 1
+            repete = sum(_normal(o[2]) == chave for o in escolhidos) > 1
+            candidatos.append(("#" * t[1]) + " " + t[2] + (f"#{vistos[chave]}" if repete else ""))
+        return None, {"motivo": "several headings match", "candidatos": candidatos[:20]}
     linha, nivel, _ = escolhidos[0]
     return _recorte(texto.splitlines(), todos, linha, nivel), None
 

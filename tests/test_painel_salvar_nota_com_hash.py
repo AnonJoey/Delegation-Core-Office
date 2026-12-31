@@ -231,3 +231,48 @@ def test_o_editor_da_tela_avisa_o_conflito_guarda_o_texto_e_so_grava_depois_de_r
     gravada = p["gravada"]
     assert not gravada["editando"] and gravada["status"] == ""
     assert gravada["disco"].endswith("anexado pelo agente e a edicao da tela")
+
+
+def test_salvar_devolve_o_hash_do_que_gravou(painel):
+    porta, nota = painel
+    s, r = _req(porta, "POST", "/api/vault/note/save", {"path": NOTA, "content": "acentuação\n"})
+    assert s == 200 and r["hash"] == _req(porta, "GET", f"/api/vault/note?path={NOTA}")[1]["hash"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node nao esta instalado")
+@pytest.mark.parametrize("volta", [False, True])
+def test_o_que_se_digita_durante_o_salvar_nao_some(tmp_path, volta):
+    fonte = MAIN_JS.read_text(encoding="utf-8")
+
+    def pega(nome):
+        i = fonte.index(f"function {nome}(")
+        i = fonte.rindex("\n", 0, i) + 1
+        return fonte[i:fonte.index("\n}\n", i) + 3]
+
+    js = """
+const nos = {}; const document = { getElementById: (i) => (nos[i] ??= { value: "", textContent: "", hidden: false }) };
+let currentNotePath, currentNoteHash = "", noteChangedSinceOpened = false, editing = false, editorOpenedWith = "";
+const noteDrafts = new Map(), disco = { A: "a", B: "b" }; let responde, pedido;
+const editorStatus = () => {}, setEditChrome = (x) => { editing = x; };
+const selectNote = async (p) => { keepDraft(); currentNotePath = p; noteChangedSinceOpened = false;
+  nos["note-content"].textContent = disco[p]; currentNoteHash = "h:" + disco[p]; };
+const apiPost = (u, b) => new Promise((ok) => { pedido = b; responde = () => { disco[b.path] = b.content; ok({ hash: "h:" + b.content }); }; });
+document.getElementById("note-content");
+""" + "\n".join(map(pega, ("enterEditMode", "keepDraft", "exitEditMode", "cancelEdit", "saveCurrentNote", "sendCurrentNote"))) + f"""
+const ed = document.getElementById("note-editor"), volta = {str(volta).lower()};
+await selectNote("A"); enterEditMode(); ed.value = "v1";
+let p = saveCurrentNote();
+if (volta) {{ await selectNote("B"); await selectNote("A"); enterEditMode(); }}
+ed.value = "v1 e mais"; responde(); await p;
+const depois = [editing, ed.value, currentNoteHash];
+await selectNote("B"); await selectNote("A"); enterEditMode();
+const rascunho = ed.value;
+p = saveCurrentNote(); const mandou = [pedido.content, pedido.expected_hash]; responde(); await p;
+console.log(JSON.stringify({{ depois, rascunho, mandou, fim: [editing, noteDrafts.size, disco.A] }}));
+"""
+    arq = tmp_path / "t.mjs"
+    arq.write_text(js, encoding="utf-8")
+    p = subprocess.run(["node", str(arq)], capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stderr
+    assert json.loads(p.stdout) == {"depois": [True, "v1 e mais", "h:v1"], "rascunho": "v1 e mais",
+                                    "mandou": ["v1 e mais", "h:v1"], "fim": [False, 0, "v1 e mais"]}

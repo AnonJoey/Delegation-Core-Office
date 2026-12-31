@@ -7,13 +7,118 @@ Converte PDF, DOCX, XLSX, PPTX, CSV e HTML para Markdown limpo pronto para o Obs
 from __future__ import annotations
 
 import csv
+import io
+import re
+from collections import Counter
 from pathlib import Path
 from typing import Optional
+
+from .notes import ler_texto_de_fora
+
+
+def textos_das_formas(formas) -> list[str]:
+    """O texto das formas de um slide, com o das tabelas (uma linha por linha) e o de dentro dos grupos."""
+    saida = []
+    for f in formas:
+        if hasattr(f, "shapes"):
+            saida += textos_das_formas(f.shapes)
+        elif getattr(f, "has_table", False):
+            linhas = [" | ".join(c.text.replace("\n", " ").strip() for c in linha.cells) for linha in f.table.rows]
+            texto = "\n".join(x for x in linhas if x.strip(" |"))
+            if texto:
+                saida.append(texto)
+        elif hasattr(f, "text") and f.text.strip():
+            saida.append(f.text.strip())
+    return saida
+
+
+def separador_do_csv(texto: str) -> str:
+    """O separador que se repete igual em mais linhas do comeco: o Excel em portugues grava `;`, e a virgula e o decimal.
+
+    Empatados, fica a virgula, a nao ser que toda virgula esteja entre dois algarismos ou antes de espaco (`Rua X, 10`)."""
+    # O campo entre aspas sai inteiro, com as quebras de linha dele.
+    limpo = re.sub(r'(?:^|(?<=[,;\t]))"(?:[^"]|"")*"(?=[,;\t\r\n]|\Z)', "", texto[:200_000], flags=re.M)
+    linhas = [x for x in limpo.splitlines() if x.strip()][:20]
+    notas = {sep: max(Counter(n for n in (x.count(sep) for x in linhas) if n).values(), default=0) for sep in ";\t,"}
+    melhor = max(";\t", key=notas.__getitem__)
+    if notas[melhor] and notas[melhor] == notas[","]:
+        soltas = any("," in re.sub(r"(?<=\d),(?=\d)|,(?= )", "", x) for x in linhas)
+        return "," if soltas else melhor
+    return melhor if notas[melhor] > notas[","] else ","
+
+
+def _soltar_controles(tabela) -> None:
+    """Poe no lugar a celula e a linha que estao dentro de um controle de conteudo: `row.cells` nao as via."""
+    from docx.oxml.ns import qn
+    for sdt in list(tabela.iter(qn("w:sdt"))):
+        pai, dentro = sdt.getparent(), sdt.find(qn("w:sdtContent"))
+        if dentro is None or not any(e.tag in (qn("w:tr"), qn("w:tc")) for e in dentro.iter()) or pai.tag == qn("w:tc"):
+            continue
+        filhos = list(dentro)
+        if _vazio(sdt):
+            for t in [t for f in filhos for t in f.iter(qn("w:t"))]:
+                t.text = ""
+        for f in filhos:
+            sdt.addprevious(f)
+        pai.remove(sdt)
+
+
+def _vazio(sdt) -> bool:
+    """O controle que mostra o texto de ajuda ("Clique para digitar"), e nao um valor."""
+    from docx.oxml.ns import qn
+    props = sdt.find(qn("w:sdtPr"))
+    return props is not None and props.find(qn("w:showingPlcHdr")) is not None
+
+
+def blocos_do_docx(doc):
+    """Os paragrafos e as tabelas do corpo, na ordem do documento, com os de dentro de controle de conteudo."""
+    from docx.oxml.ns import qn
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    def anda(no):
+        for e in no:
+            if e.tag == qn("w:p"):
+                yield Paragraph(e, doc)
+            elif e.tag == qn("w:tbl"):
+                _soltar_controles(e)
+                yield Table(e, doc)
+            elif e.tag in (qn("w:sdt"), qn("w:sdtContent"), qn("w:ins"), qn("w:customXml")):
+                yield from anda(e)
+    return anda(doc.element.body)
+
+
+def texto_do_docx(no) -> str:
+    """O texto de um paragrafo ou celula como o Word mostra: com o inserido em revisao, sem o apagado.
+
+    O `text` do python-docx so le o que esta direto no paragrafo: "30 dias" inserido com o controle de alteracoes
+    sumia da frase, sem aviso (30/12/2026)."""
+    from docx.oxml.ns import qn
+    fora = {qn(x) for x in ("w:pPr", "w:rPr", "w:tblPr", "w:trPr", "w:tcPr", "w:del", "w:moveFrom", "w:txbxContent", "w:rt")}
+    fora.add("{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback")  # repete o Choice
+    sinais = {qn("w:tab"): "\t", qn("w:ptab"): "\t", qn("w:br"): "\n", qn("w:cr"): "\n", qn("w:noBreakHyphen"): "-"}
+    saida: list[str] = []
+
+    def anda(e) -> None:
+        for f in e:
+            if f.tag == qn("w:t"):
+                saida.append(f.text or "")
+            elif f.tag in sinais:
+                saida.append(sinais[f.tag])
+            elif f.tag not in fora and not (f.tag == qn("w:sdt") and _vazio(f)):
+                anda(f)
+                if f.tag == qn("w:p"):
+                    saida.append("\n")
+    anda(no)
+    return "".join(saida).strip()
 
 
 class UnsupportedFormatError(ValueError):
     """Lançado quando a extensão do arquivo não é suportada."""
     pass
+
+
+csv.field_size_limit(2**31 - 1)  # o padrao, 131.072, derruba o arquivo inteiro por uma celula maior
 
 
 class MarkItDown:
@@ -47,7 +152,7 @@ class MarkItDown:
         elif ext in (".xlsx", ".xlsm", ".xltx"):
             return self._convert_xlsx(path)
         elif ext in (".csv", ".tsv"):
-            return self._convert_csv(path, delimiter="\t" if ext == ".tsv" else ",")
+            return self._convert_csv(path, delimiter="\t" if ext == ".tsv" else "")
         elif ext in (".html", ".htm"):
             return self._convert_html(path)
         elif ext in (".json", ".yaml", ".yml", ".toml"):
@@ -56,7 +161,7 @@ class MarkItDown:
             raise UnsupportedFormatError(f"Formato não suportado: {ext}")
 
     def _convert_text(self, path: Path) -> str:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return ler_texto_de_fora(path)
 
     def _convert_pdf(self, path: Path) -> str:
         try:
@@ -67,6 +172,7 @@ class MarkItDown:
         reader = pypdf.PdfReader(str(path))
         lines = [f"# {path.stem}\n"]
         total_pages = len(reader.pages)
+        sem_texto = []
         for i, page in enumerate(reader.pages, start=1):
             text = page.extract_text() or ""
             text_clean = text.strip()
@@ -74,7 +180,10 @@ class MarkItDown:
                 lines.append(f"## Página {i} / {total_pages}\n")
                 lines.append(text_clean)
                 lines.append("")
-        return "\n".join(lines)
+            else:
+                sem_texto.append(i)
+        from .paginas_sem_texto import aviso_de_paginas_sem_texto
+        return "\n".join(lines) + aviso_de_paginas_sem_texto(sem_texto)
 
     def _convert_docx(self, path: Path) -> str:
         try:
@@ -85,8 +194,15 @@ class MarkItDown:
         doc = docx.Document(str(path))
         lines = [f"# {path.stem}\n"]
 
-        for p in doc.paragraphs:
-            text = p.text.strip()
+        for p in blocos_do_docx(doc):
+            if hasattr(p, "rows"):
+                table_md = self._render_docx_table(p)
+                if table_md:
+                    if lines[-1] and not lines[-1].endswith("\n"):
+                        lines.append("")  # depois de item de lista: a tabela pede linha em branco antes
+                    lines += [table_md, ""]
+                continue
+            text = texto_do_docx(p._p)
             if not text:
                 continue
             style_name = p.style.name.lower() if p.style else ""
@@ -101,18 +217,12 @@ class MarkItDown:
             else:
                 lines.append(f"{text}\n")
 
-        for table in doc.tables:
-            table_md = self._render_docx_table(table)
-            if table_md:
-                lines.append(table_md)
-                lines.append("")
-
         return "\n".join(lines)
 
     def _render_docx_table(self, table) -> str:
         rows_data = []
         for row in table.rows:
-            rows_data.append([cell.text.replace("\n", " ").strip() for cell in row.cells])
+            rows_data.append([self._celula(texto_do_docx(cell._tc)) for cell in row.cells])
         if not rows_data:
             return ""
 
@@ -139,10 +249,8 @@ class MarkItDown:
 
         for i, slide in enumerate(prs.slides, start=1):
             lines.append(f"## Slide {i}\n")
-            for shape in slide.shapes:
-                if hasattr(shape, "text") and shape.text.strip():
-                    lines.append(shape.text.strip())
-                    lines.append("")
+            for texto in textos_das_formas(slide.shapes):
+                lines += [texto, ""]
         return "\n".join(lines)
 
     def _convert_xlsx(self, path: Path) -> str:
@@ -154,30 +262,29 @@ class MarkItDown:
         wb = openpyxl.load_workbook(str(path), data_only=True, read_only=True)
         lines = [f"# {path.stem}\n"]
 
-        for sheet_name in wb.sheetnames:
-            sheet = wb[sheet_name]
-            lines.append(f"## Planilha: {sheet_name}\n")
+        for sheet in wb.worksheets:  # `sheetnames` traz a aba de grafico, que nao tem linhas
+            lines.append(f"## Planilha: {sheet.title}\n")
             rows = []
             for row in sheet.iter_rows(values_only=True):
                 if any(v is not None for v in row):
-                    rows.append([str(v) if v is not None else "" for v in row])
+                    rows.append([self._celula(str(v)) if v is not None else "" for v in row])
             if rows:
-                headers = rows[0]
-                lines.append("| " + " | ".join(headers) + " |")
-                lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
-                for r in rows[1:]:
-                    while len(r) < len(headers):
-                        r.append("")
-                    lines.append("| " + " | ".join(r[:len(headers)]) + " |")
+                # A linha mais larga, como no CSV: sem a dimensao gravada na planilha, cada linha vem com o seu tamanho.
+                largura = max(len(r) for r in rows)
+                for i, r in enumerate(rows):
+                    lines.append("| " + " | ".join(r + [""] * (largura - len(r))) + " |")
+                    if i == 0:
+                        lines.append("| " + " | ".join(["---"] * largura) + " |")
                 lines.append("")
 
         wb.close()
         return "\n".join(lines)
 
-    def _convert_csv(self, path: Path, delimiter: str = ",") -> str:
+    def _convert_csv(self, path: Path, delimiter: str = "") -> str:
         lines = [f"# {path.stem}\n"]
-        with open(path, mode="r", encoding="utf-8", errors="replace") as f:
-            reader = csv.reader(f, delimiter=delimiter)
+        texto = ler_texto_de_fora(path)
+        with io.StringIO(texto) as f:
+            reader = csv.reader(f, delimiter=delimiter or separador_do_csv(texto))
             rows = [r for r in reader if any(cell.strip() for cell in r)]
             if not rows:
                 return f"# {path.stem}\n\n*Arquivo vazio.*"
@@ -203,7 +310,7 @@ class MarkItDown:
         except ImportError:
             raise RuntimeError("beautifulsoup4 não está instalado.")
 
-        soup = BeautifulSoup(path.read_text(encoding="utf-8", errors="replace"), "html.parser")
+        soup = BeautifulSoup(ler_texto_de_fora(path), "html.parser")
         for tag in soup(["script", "style", "nav", "footer"]):
             tag.decompose()
 
@@ -340,7 +447,7 @@ class MarkItDown:
         lines.append("")
 
     def _convert_code_block(self, path: Path, lang: str) -> str:
-        content = path.read_text(encoding="utf-8", errors="replace")
+        content = ler_texto_de_fora(path)
         return f"# {path.stem}\n\n```{lang}\n{content}\n```"
 
 

@@ -211,7 +211,8 @@ def _quadros(buf: bytearray) -> list[bytes]:
 def _dados(quadro: bytes) -> tuple[str | None, Any]:
     """(nome do evento, payload JSON ou o texto cru do data) de um quadro SSE."""
     evento, linhas = None, []
-    for linha in quadro.decode("utf-8", "replace").splitlines():
+    # So as quebras do SSE: o `splitlines` corta tambem em U+2028, valido cru dentro do JSON.
+    for linha in re.split(r"\r\n|\n|\r", quadro.decode("utf-8", "replace")):
         if linha.startswith("event:"):
             evento = linha[6:].strip()
         elif linha.startswith("data:"):

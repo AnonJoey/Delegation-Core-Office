@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from delegation_core import restaurar_nota
 from delegation_core import arquivos_json, notes
 from delegation_core.config import Config
 
@@ -343,7 +344,7 @@ def test_restaurar_nota_apagada_recria_o_arquivo(vault, nota, monkeypatch):
             return None
 
     monkeypatch.setattr(historico_vault, "abrir", lambda cfg: _Historico())
-    r = historico_vault.restaurar(vault, "Decisions/apagada.md", 1)
+    r = restaurar_nota.restaurar(vault, "Decisions/apagada.md", 1)
     assert r.get("recreated") is True, r
     assert nota.with_name("apagada.md").read_text(encoding="utf-8") == "texto guardado\n"
 

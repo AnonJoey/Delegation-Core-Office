@@ -496,3 +496,18 @@ def test_embed_llama_funciona_sem_o_chromadb_instalado():
     p = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True,
                        env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)))
     assert p.returncode == 0 and "ok sem chromadb" in p.stdout, p.stderr[-400:]
+
+
+def test_texto_grande_nao_corta_os_outros_do_lote(monkeypatch):
+    ef = embed_llama.LlamaCppEmbeddingFunction.__new__(embed_llama.LlamaCppEmbeddingFunction)
+    ef.server = type("S", (), {"ensure": lambda self: None})()
+    feitos = []
+
+    def pedir(textos):
+        if any(len(t) > 1000 for t in textos):
+            raise embed_llama.EmbedLlamaError("input is too large to process")
+        feitos.extend(len(t) for t in textos)
+        return embed_llama.np.zeros((len(textos), 3), dtype="float32")
+    monkeypatch.setattr(ef, "_pedir", pedir)
+    assert ef._lote(["a" * 3500, "b" * 900]).shape == (2, 3)
+    assert feitos == [875, 900]

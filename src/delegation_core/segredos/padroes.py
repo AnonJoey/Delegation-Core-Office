@@ -29,6 +29,7 @@ So `re`. Recebe texto, devolve texto e contagem. Nao sabe o que e vault.
 
 from __future__ import annotations
 
+import base64
 import re
 from dataclasses import dataclass
 from typing import Callable
@@ -72,7 +73,7 @@ class Padrao:
 # valor so de palavras (`ver-no-cofre`, `changeme`).
 # O que escapa: senha fraca sem simbolo (`Primavera2019`), senha sem digito, frase-senha so de
 # letras, e o valor depois de anotacao de tipo (`password: str = "..."`).
-_NOME_DE_SEGREDO = r"(?:password|passwd|senha|secret(?:[_-]?key)?|api[_-]?key)"
+_NOME_DE_SEGREDO = r"(?:password|passwd|senha|secret(?:[_-]?key)?|api[_-]?key|token)"
 _ATRIBUICAO = re.compile(
     r"(?i)" + _NOME_DE_SEGREDO
     + r"[\"'`*]{0,3}[ \t]*(?:=>|:=|[:=])\*{0,2}[ \t]*"
@@ -98,6 +99,10 @@ def _token_gerado(trecho: str) -> bool:
 
 def _cara_de_credencial(m: re.Match) -> bool:
     aspas, v = m.group(1), m.group(2)
+    if m.group(0)[:5].lower() == "token":
+        # `token` e palavra comum (caminho, cor, pagina): simbolo com digito e letra nao basta, como basta para senha.
+        return "://" not in v and (bool(_UUID.fullmatch(v)) or any(_token_gerado(t) for t in _CORRIDO.findall(v))
+                                   ) and v[0] not in "<$%" and "{" not in v
     if v[0] in "<$%" or "{" in v or "://" in v:
         return False
     if not aspas and (any(c in _SO_EM_CODIGO for c in v) or _CADEIA_DE_NOMES.fullmatch(v)):
@@ -110,8 +115,34 @@ def _cara_de_credencial(m: re.Match) -> bool:
     return simbolo and any(c.isdigit() for c in v) and any(c.isalpha() for c in v)
 
 
+def _sessao_no_cookie(m: re.Match) -> bool:
+    valores = [par.partition("=")[2] for par in m.group(1).split(";")]
+    return any(_token_gerado(t) for v in valores for t in _CORRIDO.findall(v)) or any(map(_UUID.search, valores))
+
+
+def _usuario_e_senha(m: re.Match) -> bool:
+    """`Basic <base64 de usuario:senha>`. `Basic authentication is required` nao decodifica em par nenhum."""
+    v = m.group(1).rstrip("=")
+    try:
+        par = base64.b64decode(v + "=" * (-len(v) % 4), validate=True)
+    except ValueError:
+        return False
+    return b":" in par and all(b >= 32 for b in par)
+
+
+# Texto que so cita os dois marcadores nao e chave: tres palavras seguidas no meio dizem isso. Ate 30/12/2026 a nota que
+# explicava onde a chave comeca e onde termina perdia tudo entre as duas citacoes. Uma linha so de base64 com 40 ou mais
+# caracteres desfaz a duvida: e chave, com o que estiver anotado no meio. A ultima parte e a chave cortada antes
+# do fim. O `hooks/session_export.py` tem copia desta expressao, porque roda sem o pacote.
+_PEM = (r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+       r"(?:(?=(?:(?!-----(?:BEGIN|END) )[\s\S])*?(?:\n|\\[nr])[ \t>|]*[A-Za-z0-9+/=]{40,}[ \t\r]*(?:\n|\\[nr]))"
+       r"(?:(?!-----BEGIN )[\s\S])*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+       r"|(?:Comment: [^\n]*\n|(?!-----BEGIN |Comment: |[ \t][^\W\d_]+[ \t]+[^\W\d_]+[ \t]+[^\W\d_]+)[\s\S])*?"
+       r"-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+       r"|(?:\s|\\[nr])*[A-Za-z0-9+/=]{40,}(?:(?:\s|\\[nr])+[A-Za-z0-9+/=]{40,})*)")
+
 PADROES: tuple[Padrao, ...] = (
-    Padrao("chave_privada", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----")),
+    Padrao("chave_privada", re.compile(_PEM)),
     Padrao("anthropic", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
     Padrao("openai", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}")),
     Padrao("github", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}")),
@@ -133,12 +164,24 @@ PADROES: tuple[Padrao, ...] = (
         r"(?i)\bOcp-Apim-Subscription-Key[\"']?[ \t]*[:=][ \t]*[\"']?([0-9a-f]{32})(?![0-9a-z])"), grupo=1),
     # Client secret do Entra: tres caracteres, um digito, `Q~` e mais 31 a 34 (hoje o digito e 8).
     Padrao("entra", re.compile(r"(?<![A-Za-z0-9_~.-])[A-Za-z0-9_~.]{3}[0-9]Q~[A-Za-z0-9_~.-]{31,34}(?![A-Za-z0-9_~-])")),
-    Padrao("stripe", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{20,}")),
+    Padrao("stripe", re.compile(r"\b(?:[sr]k_(?:live|test)|whsec)_[A-Za-z0-9]{20,}")),
     Padrao("slack", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
     Padrao("clickup", re.compile(r"\bpk_[0-9]+_[A-Z0-9]{20,}")),
+    Padrao("gitlab", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
+    Padrao("npm", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
+    Padrao("sendgrid", re.compile(r"\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}")),
+    Padrao("digitalocean", re.compile(r"\bdo[opr]_v1_[0-9a-f]{64}")),
+    Padrao("google_acesso", re.compile(r"\bya29\.[A-Za-z0-9_-]{30,}")),
+    Padrao("telegram", re.compile(r"(?<![0-9])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])")),
+    Padrao("azure_sas", re.compile(r"[?&]sig=([A-Za-z0-9%+/]{40,}=?)"), grupo=1),
     Padrao("huggingface", re.compile(r"\bhf_[A-Za-z0-9]{30,}")),
     Padrao("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     Padrao("bearer", re.compile(r"(?i)\b(?:authorization:\s*)?bearer\s+([A-Za-z0-9._~+/=-]{20,})"), grupo=1),
+    Padrao("basic", re.compile(r"(?i)\bauthorization[\"']?[ \t]*[:=][ \t]*[\"']?basic[ \t]+([A-Za-z0-9+/]{8,}={0,2})"), grupo=1,
+           valida=_usuario_e_senha),
+    # A linha inteira do cabecalho, e so quando algum valor dela tem cara de sessao (`cookie: theme=dark` fica).
+    Padrao("cookie", re.compile(r"(?i)(?<![\w-])(?:set-)?cookie[\"']?[ \t]*:[ \t]*[\"']?([^\r\n\"'`]{20,})"), grupo=1,
+           valida=_sessao_no_cookie),
     Padrao("senha_em_url", re.compile(r"://[^/\s:@]+:([^/\s@]{6,})@"), grupo=1),
     # Por ultimo: o que um padrao de cima ja cobriu chega aqui como `[REDIGIDO...` e nao e contado de novo.
     Padrao("atribuicao", _ATRIBUICAO, grupo=2, valida=_cara_de_credencial),
@@ -146,7 +189,7 @@ PADROES: tuple[Padrao, ...] = (
 
 
 # `atribuicao` pode ser senha escrita por gente: nenhum caractere dela fica na marca.
-_SEM_SUFIXO = frozenset({"chave_privada", "senha_em_url", "atribuicao"})
+_SEM_SUFIXO = frozenset({"chave_privada", "senha_em_url", "atribuicao", "basic", "cookie"})
 
 
 def _cobrir(tipo: str, segredo: str) -> str:
@@ -186,6 +229,31 @@ def proteger(cfg, texto: str) -> tuple[str, dict[str, int]]:
         return texto, {}
     token = getattr(cfg, "server_token", "") or ""
     return redigir(texto, (token,) if token else ())
+
+
+def proteger_trecho(cfg, texto: str, ini: int, fim: int) -> tuple[str, dict[str, int]]:
+    """`proteger` so do que toca `texto[ini:fim]`, procurado no texto inteiro.
+
+    Quem troca um trecho de uma nota nao mexe no resto dela, e o segredo pode se formar com as linhas em volta: o
+    corpo de uma chave privada, o bearer com o valor na linha de baixo."""
+    if not getattr(cfg, "redigir_segredos", True):
+        return texto, {}
+    contagem: dict[str, int] = {}
+    token = getattr(cfg, "server_token", "") or ""
+    padroes = [Padrao("conhecido", re.compile(re.escape(token)))] if len(token) >= 12 else []
+    for p in (*padroes, *PADROES):
+        for m in reversed(list(p.regex.finditer(texto))):
+            alvo = m.group(p.grupo)
+            if (m.start() >= max(fim, ini + 1) or m.end() <= ini or not alvo or alvo.startswith("[REDIGIDO")
+                    or (p.valida is not None and not p.valida(m))):
+                continue
+            a, b = m.span(p.grupo)
+            capa = _cobrir(p.tipo, alvo)
+            texto = texto[:a] + capa + texto[b:]
+            contagem[p.tipo] = contagem.get(p.tipo, 0) + 1
+            muda = len(capa) - (b - a)
+            ini, fim = min(ini, a), max(fim + muda, a + len(capa))
+    return texto, contagem
 
 
 def achar(texto: str, extras: tuple[str, ...] = ()) -> dict[str, int]:

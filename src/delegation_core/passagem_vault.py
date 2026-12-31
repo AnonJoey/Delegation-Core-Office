@@ -70,6 +70,30 @@ def fechar_todos() -> None:
     _BANCOS.clear()
 
 
+def _raiz(cwd: str | None) -> str:
+    """O diretorio git comum do repositorio que contem `cwd` (o mesmo em todos os worktrees), ou "" quando nao ha."""
+    p = Path((cwd or "").replace("\\", "/"))
+    for d in (p, *p.parents) if cwd else ():
+        try:
+            git = d / ".git"
+            if git.is_dir():
+                return str(git.resolve())
+            if git.is_file():
+                alvo = d / git.read_text(encoding="utf-8").partition("gitdir:")[2].strip()
+                comum = alvo / "commondir"
+                return str((alvo / comum.read_text(encoding="utf-8").strip() if comum.is_file() else alvo).resolve())
+        except (OSError, ValueError):
+            break
+    return ""
+
+
+def _do_mesmo_repositorio(cwd: str | None, projeto: str):
+    """Recusa a passagem de outro repositorio de mesmo nome. Vale o nome do projeto quando falta um dos caminhos e
+    quando ela foi escrita de uma pasta com outro nome: ali o projeto foi escolhido por quem escreveu."""
+    minha = _raiz(cwd)
+    return lambda outro: (not minha or projeto_de(outro) != projeto or not _raiz(outro) or _raiz(outro) == minha)
+
+
 def projeto_de(cwd: str | None) -> str:
     """O nome do repositorio git que contem `cwd`, ou o nome do proprio diretorio. `default` se nao houver."""
     if not cwd:
@@ -99,8 +123,9 @@ def ao_comecar(cfg, payload: dict, agente: str = "claude-code") -> str | None:
         if b is None or not sessao:
             return None
         projeto = projeto_de(cwd)
-        b.abrir_sessao(sessao, projeto, agente, cwd or None)
-        escolhida = b.escolher(projeto, cwd or None)
+        # Sessao retomada (`resume`) volta a receber passagem, menos a que ela mesma deixou ao terminar.
+        b.abrir_sessao(sessao, projeto, agente, cwd or None, reabrir=True)
+        escolhida = b.escolher(projeto, cwd or None, serve=_do_mesmo_repositorio(cwd, projeto), menos_da_sessao=sessao)
         if escolhida is None:
             return None
         if not b.aceitar(escolhida["id"], projeto=projeto, agente=agente, sessao=sessao, cwd_do_receptor=cwd or None):
@@ -164,6 +189,10 @@ def criar_manual(cfg, resumo: str, *, projeto: str = "", cwd: str = "", agente: 
     if not resumo.strip():
         return {"error": "o resumo da passagem nao pode ser vazio", "kind": "invalid"}
     projeto = projeto or projeto_de(cwd)
+    from .segredos import proteger
+    resumo = proteger(cfg, resumo)[0]
+    perguntas, proximos, arquivos = (
+        [proteger(cfg, str(x))[0] for x in lista or ()] for lista in (perguntas, proximos, arquivos))
     pid = b.criar(projeto=projeto, de_agente=agente, resumo=resumo, cwd=cwd or None, perguntas=perguntas, proximos=proximos,
                   arquivos=arquivos)
     return {"status": "ok", "id": pid, "project": projeto, "manual": True}
@@ -174,8 +203,9 @@ def pegar(cfg, *, projeto: str = "", cwd: str = "", agente: str = "agent") -> di
     b = abrir(cfg)
     if b is None:
         return {"error": "passagem desligada (passagem_enabled=false)"}
+    serve = None if projeto else _do_mesmo_repositorio(cwd, projeto_de(cwd))
     projeto = projeto or projeto_de(cwd)
-    escolhida = b.escolher(projeto, cwd or None)
+    escolhida = b.escolher(projeto, cwd or None, serve=serve)
     if escolhida is None:
         return {"project": projeto, "handoff": None}
     if not b.aceitar(escolhida["id"], projeto=projeto, agente=agente, cwd_do_receptor=cwd or None):

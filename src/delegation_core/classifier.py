@@ -46,6 +46,15 @@ def looks_like_session(filename: str, content: str) -> bool:
     return bool(re.search(r"^tags:.*\bsession\b", content[:500], re.MULTILINE | re.IGNORECASE))
 
 
+def _pasta_da_resposta(resposta: str, folders: list[str]) -> str | None:
+    """The folder the model named. The answer is searched for each folder's whole name: keeping only the ASCII of the
+    first word, "Decisões" and "Meeting Notes" never matched, and every file went to the fallback."""
+    linha = next((x for x in resposta.splitlines() if x.strip()), "").casefold()
+    achadas = [(m.start(), -len(f), f) for f in folders
+               if (m := re.search(rf"(?<!\w){re.escape(f.casefold())}(?!\w)", linha))]
+    return min(achadas)[2] if achadas else None
+
+
 async def classify(engine, folders: list[str], filename: str, content: str, fmt: str = "Text") -> str:
     """Classify a document into one of folders via a single llama.cpp call.
 
@@ -84,10 +93,7 @@ async def classify(engine, folders: list[str], filename: str, content: str, fmt:
             # aviso de chamador esquecido do log.
             fallback_payload=fallback,
         )
-        candidate = re.sub(r"[^a-z0-9_/-]", "", result.strip().lower().split()[0])
-        # The candidate is lowercased above, so it can only ever match a folder
-        # list that is itself lowercase — resolve it back to the real folder name.
-        return resolve_folder(candidate, folders) or fallback
+        return _pasta_da_resposta(result, folders) or fallback
     except Exception as e:
         logger.warning("Classification failed for %s: %s — using %s", filename, e, fallback)
         return fallback

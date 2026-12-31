@@ -362,6 +362,10 @@ def migrar(cfg, *, origem: Path | None = None, destino: Path | None = None,
             "o daemon esta no ar e segura o indice do Chroma aberto. Abrir o mesmo "
             "indice por um segundo processo e exatamente o cenario que o corrompe. "
             "Pare o daemon (`delegation-core service stop`) ou aponte --from para uma copia.")
+    if cfg.usa_sqlite and destino.resolve() == Path(cfg.sqlite_path).resolve() and not forcar and daemon.is_listening(cfg):
+        raise RuntimeError(
+            "o daemon esta no ar e usa o indice SQLite que seria trocado: ele seguiria gravando na pasta antiga. "
+            "Pare o daemon (`delegation-core service stop`) antes.")
     marca = datetime.now().strftime("%Y%m%d-%H%M%S")
     trabalho = Path(pasta_de_trabalho or (_pasta_de_estado() / "migracao" / marca))
     export_dir = trabalho / "export"

@@ -210,3 +210,56 @@ def test_toda_ferramenta_que_executa_um_workflow_e_destrutiva():
                 and any(isinstance(x, ast.Attribute) and x.attr == "execute_workflow" for x in ast.walk(no))}
     assert executam == {"dag_run"}, executam
     assert executam <= DESTRUTIVAS
+
+
+def test_policy_set_recusa_ferramenta_que_nao_existe(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from delegation_core import config
+    from delegation_core.governanca.cli import cmd_policy
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "config.json")
+
+    def rodar(chave):
+        return cmd_policy(SimpleNamespace(acao="set", client="*", key=chave, action="block"))
+    assert rodar("vault_forget") == 1 and "vault_forget_note" in capsys.readouterr().out
+    assert not (tmp_path / "config.json").exists()
+    assert rodar("vault_forget_note") == 0 and rodar("destructive") == 0
+    assert set(config.Config.load().tool_policies["*"]) == {"vault_forget_note", "destructive"}
+
+
+def test_cli_com_o_arquivo_de_aprovacoes_ilegivel_diz_qual_e(tmp_path, monkeypatch, capsys):
+    from delegation_core import config
+    from delegation_core.governanca.cli import cmd_approvals
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    (tmp_path / "approvals.json").write_text('[{"id": "a1"', encoding="utf-8")
+    for acao in ("list", "approve", "prune"):
+        args = SimpleNamespace(acao=acao, status="pending", id="a1", reason="", days=30)
+        assert cmd_approvals(args) == 1
+        assert "approvals.json exists but could not be read" in capsys.readouterr().err
+    assert (tmp_path / "approvals.json").read_text(encoding="utf-8") == '[{"id": "a1"'
+
+
+@pytest.mark.parametrize("texto", ["cookie: theme=dark; lang=pt-BR; consent=accepted", "Cookie: o aviso do site sobre privacidade"])
+def test_cookie_sem_sessao_fica_como_esta(texto):
+    from delegation_core.segredos import redigir
+    assert redigir(texto) == (texto, {})
+
+
+def test_cli_com_o_arquivo_de_propostas_ilegivel_diz_qual_e(tmp_path, monkeypatch, capsys):
+    from delegation_core import config, memoria
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    (tmp_path / "proposals.json").write_text('[{"id"', encoding="utf-8")
+    assert memoria.cmd_proposals(SimpleNamespace(acao="reject", id="prop_1")) == 1
+    assert "proposals.json exists but could not be read" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("conteudo", ['["a"]', '{"cards": [1], "seen": {}}'])
+def test_cartoes_com_formato_errado_nao_sao_trocados_por_vazio(tmp_path, monkeypatch, conteudo):
+    from delegation_core import cartoes, config
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    arq = tmp_path / "status_cards.json"
+    arq.write_text(conteudo, encoding="utf-8")
+    with pytest.raises(cartoes.CartoesIlegiveis):
+        cartoes.salvar("n", "consulta")
+    assert arq.read_text(encoding="utf-8") == conteudo

@@ -35,11 +35,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from .arquivos_json import substituir
+from .segredos import proteger
 
 logger = logging.getLogger("localqueue")
 
@@ -57,6 +59,14 @@ STATES = ("scheduled", "queued", "running") + DONE_STATES
 KEEP_FINISHED = 200
 
 _lock = threading.RLock()
+
+_VAZIA = {"prompt": "", "system": "", "task": "default", "submitted_by": "unknown", "note": "", "created": "",
+          "run_after": "", "started": None, "finished": None, "result": None, "error": None}
+
+
+def _e_tarefa(t) -> bool:
+    return (isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(t.get("status"), str)
+            and all(isinstance(t.get(k) or "", str) for k in ("prompt", "created", "run_after")))
 
 
 def _now() -> str:
@@ -104,6 +114,18 @@ class LeituraNegada(OSError):
     failed read would be written over the real queue (second review of fork PR 314)."""
 
 
+def _nome_da_copia() -> Path:
+    """Onde guardar o arquivo estragado. Uma copia por conteudo: a segunda corrupcao nao apaga a primeira."""
+    dados, base = STORE_PATH.read_bytes(), STORE_PATH.with_suffix(".json.corrupt")
+    for p in base.parent.glob(base.name + "*"):
+        try:
+            if p.read_bytes() == dados:
+                return p
+        except OSError:  # uma copia que nao se le nao pode impedir a copia nova
+            continue
+    return base if not base.exists() else base.with_name(f"{base.name}-{datetime.now():%Y%m%d-%H%M%S-%f}")
+
+
 def _read(para_gravar: bool = False) -> list[dict]:
     """As tarefas do disco, como copias: quem chama pode mexer sem tocar no cache.
 
@@ -117,7 +139,19 @@ def _read(para_gravar: bool = False) -> list[dict]:
     try:
         with STORE_PATH.open(encoding="utf-8") as fh:
             data = json.load(fh)
-        tarefas = data if isinstance(data, list) else []
+        tarefas = [{**_VAZIA, **{k: v for k, v in t.items() if v is not None}} for t in data if _e_tarefa(t)] if isinstance(data, list) else []
+        if not isinstance(data, list) or len(tarefas) != len(data):
+            # Uma entrada estragada (edicao a mao) descartava a fila inteira, ou matava o worker. Ela sai, e o arquivo
+            # como estava fica ao lado, porque a proxima gravacao nao a leva.
+            logger.error("local task store has %s malformed entries; they are skipped, and the file as it was is kept "
+                         "in %s", len(data) - len(tarefas) if isinstance(data, list) else "only",
+                         f"{STORE_PATH.name}.corrupt*")
+            try:
+                destino = _nome_da_copia()
+                if not destino.exists():
+                    shutil.copy2(STORE_PATH, destino)
+            except OSError as e:
+                logger.warning("could not keep a copy of the local task store: %s", e)
         if assinatura is not None:
             _cache = (assinatura, tarefas)
         return [dict(t) for t in tarefas]
@@ -132,7 +166,7 @@ def _read(para_gravar: bool = False) -> list[dict]:
         logger.error("local task store corrupt (%s), starting a new one", e)
         _cache = None
         try:
-            substituir(STORE_PATH, STORE_PATH.with_suffix(".json.corrupt"))
+            substituir(STORE_PATH, _nome_da_copia())
         except OSError:
             pass
         return []
@@ -183,7 +217,7 @@ def _prune(tasks: list[dict]) -> list[dict]:
 
 def submit(prompt: str, system: str = "", task: str = "default",
            submitted_by: str = "unknown", run_after: str = "",
-           note: str = "") -> dict:
+           note: str = "", cfg=None) -> dict:
     """Put a task in the line. Returns the stored record, including its id.
 
     `run_after` is an ISO-8601 timestamp, stored in UTC (without an offset it is
@@ -198,6 +232,8 @@ def submit(prompt: str, system: str = "", task: str = "default",
             # Antes ficava "scheduled" para sempre: "tomorrow 3am" nunca e <= um ISO.
             raise ValueError(f"run_after must be an ISO-8601 timestamp, got {run_after!r}")
         run_after = quando.isoformat()
+    # A fila fica em texto claro no disco, como a nota: a credencial vai coberta (30/12/2026).
+    prompt, system, note = (proteger(cfg, x or "")[0] for x in (prompt, system, note))
 
     record = {
         "id": uuid.uuid4().hex[:12],
@@ -237,6 +273,16 @@ def list_tasks(status: str = "", limit: int = 50) -> list[dict]:
     if status:
         tasks = [t for t in tasks if t["status"] == status]
     return sorted(tasks, key=lambda t: t["created"], reverse=True)[:limit]
+
+
+def resumida(t: dict, teto: int = 300) -> dict:
+    """A tarefa para uma lista: os textos longos cortados, com o tamanho deles. Inteira, so por `get`."""
+    r = dict(t)
+    for k in ("prompt", "system", "result", "error"):
+        v = r.get(k)
+        if isinstance(v, str) and len(v) > teto:
+            r[k], r[f"{k}_chars"] = v[:teto] + " [...]", len(v)
+    return r
 
 
 def cancel(task_id: str) -> dict | None:
@@ -292,7 +338,7 @@ def claim_next(now: str = "") -> dict | None:
     return None
 
 
-def finish(task_id: str, result: str = "", error: str = "") -> dict | None:
+def finish(task_id: str, result: str = "", error: str = "", cfg=None) -> dict | None:
     """Move a task to a terminal state.
 
     A task that produced nothing is an ERROR, not a completed task. This is not
@@ -316,8 +362,8 @@ def finish(task_id: str, result: str = "", error: str = "") -> dict | None:
                          "token budget went to the reasoning channel "
                          "(see llama_enable_thinking)")
             t["status"] = "error" if error else "done"
-            t["result"] = result or None
-            t["error"] = error or None
+            t["result"] = proteger(cfg, result)[0] if result else None
+            t["error"] = proteger(cfg, error)[0] if error else None
             t["finished"] = _now()
             _write(_prune(tasks))
             return dict(t)

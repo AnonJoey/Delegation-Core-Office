@@ -227,7 +227,7 @@ def cenario(tmp_path, monkeypatch):
     monkeypatch.setattr(installer, "git_state", lambda _: {"git": False})
 
     diario: list[str] = []
-    estado = {"no_ar": True, "pip_ok": True, "stop_ok": True}
+    estado = {"no_ar": True, "pip_ok": True, "stop_ok": True, "processo": True}
 
     class _ServicoFalso:
         @staticmethod
@@ -248,8 +248,15 @@ def cenario(tmp_path, monkeypatch):
             return {"status": "started", "detail": ""}
 
         @staticmethod
-        def install():
-            diario.append("register"); return {"status": "installed"}
+        def install(visible=False, iniciar=True):
+            diario.append("register")
+            if iniciar:  # como o `enable --now` e o `launchctl load`
+                estado["no_ar"] = True
+            return {"status": "installed"}
+
+        @staticmethod
+        def daemon_rodando():
+            return estado["processo"]
 
     def _pip(root):
         diario.append("pip")
@@ -274,6 +281,13 @@ def test_sobe_de_volta_depois_de_registrar(cenario):
     installer.update()
     d = cenario["diario"]
     assert d.index("register") < d.index("start")
+    assert cenario["estado"]["no_ar"] is True
+
+
+def test_daemon_que_ainda_carregava_volta_depois_do_update(cenario):
+    """A porta muda nao quer dizer parado: o processo vivo era derrubado e nada o religava."""
+    cenario["estado"]["no_ar"] = False
+    installer.update()
     assert cenario["estado"]["no_ar"] is True
 
 
@@ -302,8 +316,32 @@ def test_stop_que_falha_aborta_antes_do_pip(cenario):
 def test_daemon_que_ja_estava_parado_nao_e_ligado(cenario):
     """Update nao e o comando para iniciar um servico que o usuario desligou."""
     cenario["estado"]["no_ar"] = False
-    installer.update()
+    cenario["estado"]["processo"] = False
+    r = installer.update()
     assert "start" not in cenario["diario"]
+    assert cenario["estado"]["no_ar"] is False, "o registro do servico ligou o daemon"
+    assert r["service_left_stopped"] is True
+
+
+def test_gerenciador_que_recusa_o_stop_sem_daemon_no_ar_nao_impede_o_update(cenario):
+    """Linux sem systemctl: o stop falha, nao ha daemon nenhum, e o update era recusado por ele."""
+    cenario["estado"].update(no_ar=False, stop_ok=False, processo=False)
+    assert installer.update()["status"] == "ok"
+    assert "pip" in cenario["diario"]
+
+
+def test_porta_muda_com_o_processo_vivo_ainda_recusa(cenario):
+    cenario["estado"].update(no_ar=False, stop_ok=False, processo=True)
+    assert installer.update()["status"] == "failed"
+    assert "pip" not in cenario["diario"]
+
+
+def test_git_que_falha_nao_vira_mudanca_nao_commitada(monkeypatch, tmp_path, cenario):
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    monkeypatch.undo()
+    monkeypatch.setattr(installer, "_git", lambda raiz, *a, **k: (128, "fatal: detected dubious ownership\nlinha 2"))
+    e = installer.git_state(tmp_path / "repo")
+    assert e["dirty"] is False and "dubious ownership" in e["git_error"]
 
 
 def test_no_restart_deixa_parado(cenario):
@@ -365,7 +403,7 @@ def test_daemon_que_nao_responde_apos_subir_e_reportado(cenario, monkeypatch):
 def test_daemon_mudo_depois_de_registro_que_falhou_traz_os_dois_detalhes(cenario, monkeypatch):
     class _NadaFunciona(installer.service):
         @staticmethod
-        def install():
+        def install(visible=False, iniciar=True):
             return {"status": "failed", "detail": "Access is denied."}
 
         @staticmethod
@@ -606,7 +644,7 @@ def test_fim_do_update_avisa_arquivo_velho_no_instalado(tmp_path, monkeypatch):
     import delegation_core.clients as clients
     monkeypatch.setattr(clients, "register_session_hooks", lambda: {"status": "ok"})
     monkeypatch.setattr(clients, "register_codex_session_hook", lambda: {"status": "ok"})
-    monkeypatch.setattr(installer.service, "install", lambda: {"status": "installed"})
+    monkeypatch.setattr(installer.service, "install", lambda **k: {"status": "installed"})
     passos = {p["step"]: p for p in installer.finish_update(raiz)}
     assert passos["verify_install"]["ok"] is False
     assert passos["verify_install"]["installed_only"] == ["recuperacao/__init__.py"]
@@ -697,7 +735,7 @@ def _fim_do_update_com(monkeypatch, tmp_path, resposta):
     monkeypatch.setattr(installer, "is_editable", lambda: True)
     monkeypatch.setattr(clients, "register_session_hooks", lambda: {"status": "ok"})
     monkeypatch.setattr(clients, "register_codex_session_hook", lambda: {"status": "ok"})
-    monkeypatch.setattr(installer.service, "install", lambda: resposta)
+    monkeypatch.setattr(installer.service, "install", lambda **k: resposta)
     return {p["step"]: p for p in installer.finish_update(tmp_path)}["register_service"]
 
 
@@ -724,7 +762,7 @@ def test_o_passo_do_servico_segue_a_resposta_do_gerenciador(monkeypatch, tmp_pat
 def test_update_nao_se_declara_ok_com_o_servico_sem_registro(cenario, monkeypatch, resposta):
     class _NaoRegistra(installer.service):
         @staticmethod
-        def install():
+        def install(visible=False, iniciar=True):
             cenario["diario"].append("register"); return resposta
 
     monkeypatch.setattr(installer, "service", _NaoRegistra)
@@ -752,7 +790,7 @@ def test_o_resumo_do_update_mostra_o_passo_que_falhou_e_nao_diz_updated(cenario,
 
     class _NaoRegistra(installer.service):
         @staticmethod
-        def install():
+        def install(visible=False, iniciar=True):
             return {"status": "written_but_not_started", "detail": "Failed to enable unit: nao deu"}
 
     monkeypatch.setattr(installer, "service", _NaoRegistra)
@@ -764,3 +802,10 @@ def test_o_resumo_do_update_mostra_o_passo_que_falhou_e_nao_diz_updated(cenario,
     assert "FALHOU register_service" in " ".join(saida.split())
     assert "Updated." not in saida
     assert "service_not_registered" in saida and "Failed to enable unit: nao deu" in " ".join(saida.split())
+
+
+def test_lixo_de_editor_na_fonte_nao_conta_como_diferenca(tmp_path):
+    fonte, instalado = tmp_path / "r" / "src" / "delegation_core", tmp_path / "i"
+    _arvore(fonte, {"a.py": b"1", "._a.py": b"x", "Thumbs.db": b"x", "a.py.orig": b"x", "a.py~": b"x", "b.orig.py": b"2"})
+    _arvore(instalado, {"a.py": b"1"})
+    assert installer.instalado_difere_da_fonte(tmp_path / "r", instalado) == ["b.orig.py"]

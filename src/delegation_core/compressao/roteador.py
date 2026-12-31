@@ -17,6 +17,8 @@ ela ja resolve, para ali. O tipo pode ser forcado (`kind`).
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import math
 import re
 
@@ -72,7 +74,29 @@ def _codigo(texto: str, contexto: str, guarda):
         return None
 
 
+logger = logging.getLogger("compressao.roteador")
+
+
+def inteiro(conteudo: str) -> dict:
+    """O texto como veio, quando nao da para guardar o original: melhor inteiro que cortado sem volta."""
+    n = _tokens(conteudo)
+    return {"content_type": "text", "confidence": None, "compressor": "none", "output": conteudo,
+            "cache_key": None, "raw_tokens": n, "shown_tokens": n}
+
+
 def comprimir(conteudo: str, contexto: str = "", tipo: str = "auto", bias: float = 1.0,
+              guardar: bool = True, kompress: bool = True) -> dict:
+    """`_comprimir`, com o texto inteiro no lugar de um corte cujo original nao pode ser guardado."""
+    from .ccr import GuardaIndisponivel
+    conteudo = conteudo.encode("utf-8", "replace").decode("utf-8")  # meio emoji cortado na saida: levantava no meio
+    try:
+        return _comprimir(conteudo, contexto, tipo, bias, guardar, kompress)
+    except GuardaIndisponivel as e:
+        logger.warning("saida nao comprimida, o original nao pode ser guardado (%s)", e)
+        return inteiro(conteudo)
+
+
+def _comprimir(conteudo: str, contexto: str = "", tipo: str = "auto", bias: float = 1.0,
               guardar: bool = True, kompress: bool = True) -> dict:
     from .headroom_py.transforms.content_detector import detect_content_type
     from .headroom_py.transforms.lossless_compaction import compact_lossless
@@ -93,16 +117,27 @@ def comprimir(conteudo: str, contexto: str = "", tipo: str = "auto", bias: float
         if r.compressed_line_count < r.original_line_count:
             saida, chave, compressor = r.compressed, r.cache_key, "diff"
     elif detectado == "search":
-        from .busca import SearchCompressor
+        from .busca import SearchCompressor, parse_match_line
         r = SearchCompressor().compress(conteudo, contexto, bias, store=guarda)
         if r.compressed_match_count < r.original_match_count:
             saida, chave, compressor = r.compressed, r.cache_key, "search"
+            # `grep: x: Permission denied`, `Binary file x matches`: nao sao achados, e sumiam sem aviso.
+            outras = [l for l in conteudo.split("\n") if l.strip() not in ("", "--") and parse_match_line(l.strip()) is None]
+            if outras:
+                resto = [f"[+{len(outras) - 5} other lines]"] if len(outras) > 5 else []
+                saida = "\n".join([saida, *outras[:5], *resto])
     elif detectado == "build":
         from .logs import LogCompressor
         r = LogCompressor().compress(conteudo, bias, store=guarda)
         if r.compressed_line_count < r.original_line_count:
             saida, chave, compressor = r.compressed, r.cache_key, "log"
-    elif detectado == "json_array":
+    if compressor in ("diff", "search", "log") and chave is None and guarda is not None:
+        # Os tres so dao a dica quando o corte passa de um tanto (20% a 50%). Abaixo dele as linhas sumiam sem volta, e o
+        # agente nao tinha como saber (30/12/2026: a mensagem dos commits de um `git log -p`).
+        chave = hashlib.md5(conteudo.encode("utf-8")).hexdigest()[:24]
+        guarda.put(chave, conteudo)
+        saida += f"\n[Some lines were left out. Retrieve more: hash={chave}]"
+    if detectado == "json_array":
         from .smartcrusher import MemoriaCcr, SmartCrusher
         r = SmartCrusher(store=guarda if guarda is not None else MemoriaCcr()).crush(conteudo, contexto, bias)
         if r.was_modified and _tokens(r.compressed) < _tokens(saida):

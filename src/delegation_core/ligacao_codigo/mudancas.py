@@ -25,19 +25,31 @@ import re
 from collections import defaultdict
 
 _ARQ = re.compile(r"^--- (?:a/)?(.+)$")
-_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
 def faixas_do_diff(diff: str) -> dict[str, list[tuple[int, int]]]:
     """{arquivo: [(inicio, fim)]} no lado antigo. Insercao pura vira a linha onde entrou."""
     saida: dict[str, list[tuple[int, int]]] = defaultdict(list)
     atual = None
-    for linha in (diff or "").splitlines():
+    # Linhas que faltam no trecho aberto, do lado antigo e do novo. Dentro dele nada e cabecalho: tirar a linha SQL
+    # `-- um comentario` da `--- um comentario`, que virava o nome de um arquivo.
+    faltam_antigas = faltam_novas = 0
+    for linha in (diff or "").split("\n"):
+        # Linha do trecho comeca por espaco, sinal ou barra (ou e vazia, sem o espaco): outra encerra o trecho antes da conta.
+        if (faltam_antigas > 0 or faltam_novas > 0) and linha[:1] in (" ", "+", "-", "\\", ""):
+            faltam_antigas -= linha[:1] in ("-", " ")
+            faltam_novas -= linha[:1] in ("+", " ")
+            continue
         m = _ARQ.match(linha)
         if m:
-            atual = None if m.group(1) == "/dev/null" else m.group(1)
+            nome = m.group(1).rstrip("\r\t")  # o git poe um tab depois de nome com espaco
+            atual = None if nome == "/dev/null" else nome
             continue
         m = _HUNK.match(linha)
+        if m:
+            faltam_antigas = int(m.group(2) if m.group(2) is not None else 1)
+            faltam_novas = int(m.group(3) if m.group(3) is not None else 1)
         if m and atual:
             ini, n = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
             # `-12,0`: nada saiu, algo entrou depois da linha 12

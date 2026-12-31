@@ -94,7 +94,10 @@ class LocalTokenAuth(AuthProvider):
             logger.warning("client tokens unreadable: %s", e)
             nomeados = {}
         for nome, d in nomeados.items():
-            t = (d or {}).get("token", "")
+            # Entrada editada a mao com outra forma: a excecao recusava tambem os tokens bons que vinham depois dela.
+            t = d.get("token", "") if isinstance(d, dict) else ""
+            if not isinstance(t, str):
+                continue
             if t and _iguais(token, t):
                 return AccessToken(token=token, client_id=f"client:{nome}",
                                    scopes=escopos_de((d or {}).get("scope", "read")))

@@ -35,7 +35,7 @@ reaches it, the ones deliberately unexposed and why, capabilities that exist in
 the code but are still unwired, and the search scopes.
 
 ```json
-→ { "tool_count": 55,
+→ { "tool_count": 121,
     "tools": [{ "name": "search_vault", "summary": "..." }, ...],
     "graph_exports": { "wired": {...}, "not_exposed": {...} },
     "known_unwired": {...},
@@ -63,8 +63,8 @@ Call this after `capabilities()`. If status is `degraded`, warn the user before 
 
 ### `search_vault(query, limit=5)`
 Semantic search across all vault notes using BGE embeddings.  
-Results are pre-compressed by llama.cpp before being returned — you receive a tight summary,
-not raw documents. Token cost is flat regardless of vault size.
+In `local` mode the local model summarizes the results and you read `summary`. In `agent` and
+`hybrid` mode `summary` is null and you read the ranked `sources` yourself.
 
 ```json
 → {
@@ -126,8 +126,10 @@ finding should be persisted. The vault is the user's permanent memory.
 
 ---
 
-### `compress(source, raw_content)`
-Send raw text to llama.cpp for compression. Returns only key facts, decisions, and action items.
+### `compress(source, raw_content, use_local=False)`
+In `local` mode, or in `hybrid` with `use_local=true`, the local model compresses the text to key
+facts, decisions and action items. In `agent` mode, and in `hybrid` without the flag, the text comes
+back with `compressed: null` and an instruction to compress it yourself.
 Maximum input: 6000 characters per call. For longer content, chunk it.
 
 ```json
@@ -270,7 +272,7 @@ Always call this before `run_maintenance` or `run_maintenance_bg` to confirm the
 
 ---
 
-### `vault_find_similar(note_name, threshold=0.80, limit=5)`
+### `vault_find_similar(note_name, threshold=0.80, limit=5, snippet_chars=0)`
 Find notes semantically similar to a given note using BGE embeddings.
 Use before merging notes manually, or to discover related content the user may not know exists.
 
@@ -281,7 +283,7 @@ Use before merging notes manually, or to discover related content the user may n
 
 ---
 
-### `vault_update_note(note_name, append_content)`
+### `vault_update_note(note_name, append_content, expected_hash="")`
 Append content to an existing note with a timestamp separator, then re-index immediately.
 Use to add follow-up decisions, corrections, or new findings to an existing record rather than
 creating a duplicate note.
@@ -454,7 +456,7 @@ on this machine (no history yet); fall back to a conservative wait in that case.
 ## Other tools
 
 These are served by the daemon and were missing from this guide until the
-2026-11-16 audit (20 of 55). `capabilities()` remains the authority on the list.
+2026-11-16 audit (20 of the 55 tools that existed then). `capabilities()` remains the authority on the list.
 
 | Tool | Use it when |
 |------|-------------|
@@ -896,7 +898,10 @@ Use `query` to filter by keyword across name, description, and notes.
 
 ---
 
-### `process_update(process_id, note="", step_done=-1, status="")`
+### `process_update(process_id, note="", step_done=-1, status="", evidence="", blocked_by=None)`
+Hidden when `processos_enabled` is `false`, with `process_create` and `process_claim`: the registry is
+then read-only, and multi-session state goes in a note (`write_note`, then `vault_update_note`).
+
 Update progress on a tracked process. All parameters are optional.
 `step_done` is the zero-based index of a step to mark complete.
 `status`: `"active"` | `"paused"` | `"done"` | `"cancelled"`.
@@ -924,8 +929,9 @@ status changes, or the user says something relevant to an active process.
 
 ---
 
-### `process_get(process_id)`
+### `process_get(process_id, last_notes=0)`
 Full detail view: all steps with completion timestamps, all notes in order, full history.
+`last_notes=5` returns only the five newest notes.
 Use before resuming work on a process to recall exactly where things stand.
 
 ```json
@@ -1049,8 +1055,10 @@ captured before and after relink, maintenance and rename).
 ### `vault_note_diff(note, from_version=2, to_version=1)`
 Unified diff between two versions (1 = newest).
 
-### `vault_note_restore(note, version)`
-Put a version back. Reversible: the current text is saved first.
+### `vault_note_restore(note, version=0, version_id=0)`
+Put a version back: `version_id` is the `id` in `vault_note_history` and does not
+move when a newer version is saved; `version` is the position. Reversible: the
+current text is saved first.
 
 ### `alerts(recent=20)` / `alerts_check()`
 Open alerts about the system (index falling behind, vault health, failing
@@ -1073,7 +1081,9 @@ verified against the text). Runs nightly at 03:23.
 ### `ask_vault(question, limit=5, scope='notes', folder='')`
 The local model answers from search_vault's top notes as short claims, each
 with its source note and an exact quote; **a claim whose quote is not in its
-source is dropped**. Use it for "what did we decide / how did we fix X"
+source is dropped**. Only in `local` and `hybrid` mode, or in `agent` with
+`local_em_modo_agent: true`; in plain `agent` mode it answers with an error,
+so use `search_vault` (`heartbeat` shows `engine_mode`). Use it for "what did we decide / how did we fix X"
 before reading snippets yourself. `found=false`: nothing provable came back.
 Claims citing a superseded note carry `source_superseded_by`; say so. ~10 s.
 
@@ -1082,7 +1092,8 @@ The server offers two prompts that clients show as commands (in Claude Code,
 `/mcp__delegation-core__brief`). `brief` puts everything that needs attention,
 active processes and the last 7 days of decisions into the conversation, and
 does not mark anything as seen. `ask` tells you to answer through `ask_vault`
-and present only its verified claims.
+and present only its verified claims; where `ask_vault` cannot answer (plain
+`agent` mode, or blocked by policy) it tells you to use `search_vault`.
 
 ### Session start: "Needs attention (delegation-core)"
 Every 10 minutes the daemon writes `~/.delegation_core/atencao.json` (open
@@ -1185,7 +1196,9 @@ Calls, errors, p50/p95 latency and characters per tool.
 ### `digest_transcripts(maximum=3)`
 Summarize raw session transcripts from days with no curated session, with the
 local model (map-reduce over the turns). The summary goes to Sessions/ with the
-session's own date and a link to the transcript. Runs nightly at 02:37.
+session's own date and a link to the transcript. Runs nightly at 02:37
+(`digestao-noturna`) and at minute 27 of every hour from 19:00 to 07:59
+(`digestao-continua`).
 
 ### `logs(source='server', lines=100, grep='', level='', include_noise=False)`
 Read delegation-core's own logs, request noise removed, secrets covered.
@@ -1432,7 +1445,7 @@ How does code X reach Y   → graph_path(<graph>, X, Y)
 What calls this function  → graph_node(<graph>, <name>, direction="in")
 Explain part of a codebase→ graph_query(<graph>, <question in code words>)
 What changed in a note    → vault_note_history(<note>) → vault_note_diff(<note>)
-Undo a bad rewrite        → vault_note_restore(<note>, <version>)
+Undo a bad rewrite        → vault_note_restore(<note>, version_id=<id>)
 Is anything wrong         → alerts()   [or heartbeat().alerts]
 What runs on a schedule   → schedule_list()
 What the vault is used for→ recall_stats()

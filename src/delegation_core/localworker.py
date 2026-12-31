@@ -176,7 +176,7 @@ class LocalTaskWorker:
         """localqueue.finish; when the store cannot be read or replaced now, the answer waits in
         _pendentes and goes in before the next claim. None also when it was kept."""
         try:
-            return localqueue.finish(task_id, **kw)
+            return localqueue.finish(task_id, cfg=getattr(self._engine, "cfg", None), **kw)
         except OSError as e:
             logger.warning("local task %s: answer kept, store not writable now (%s); "
                            "trying again before the next task", task_id, e)
@@ -188,7 +188,7 @@ class LocalTaskWorker:
         while self._pendentes:
             task_id, kw = self._pendentes[0]
             try:
-                localqueue.finish(task_id, **kw)
+                localqueue.finish(task_id, cfg=getattr(self._engine, "cfg", None), **kw)
             except OSError:
                 return False
             self._pendentes.pop(0)

@@ -90,6 +90,15 @@ def _frontmatter(title: str, extra: str = "") -> str:
     )
 
 
+def _gravar_gerada(dest: Path, texto: str) -> None:
+    """Nota gerada: um build novo a refaz, entao nao leva o fsync de `notes.gravar_nota` (sao milhares por build).
+
+    O texto e codificado antes de abrir: com um substituto solto, `write_text` zerava a nota que existia.
+    """
+    texto.encode("utf-8")
+    dest.write_text(texto, encoding="utf-8")
+
+
 def _write_vault_note(vault_manager, folder: str, title: str, content: str) -> str:
     """Direct write: file + index_note + best-effort BGE-only wikilinks. No LLM
     call — for content that's already well-formed (a generated report/article),
@@ -105,7 +114,7 @@ def _write_vault_note(vault_manager, folder: str, title: str, content: str) -> s
     dest = cfg.vault / folder / f"{datetime.now().strftime('%Y-%m-%d')}-{safe}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
     full = _frontmatter(title) + content
-    dest.write_text(full, encoding="utf-8")
+    _gravar_gerada(dest, full)
     rel = dest.relative_to(cfg.vault).as_posix()
     vault_manager.index_note(full, vault_manager.note_metadata(rel, title, folder))
 
@@ -114,7 +123,7 @@ def _write_vault_note(vault_manager, folder: str, title: str, content: str) -> s
         links = wikilinks(hits, cfg.merge_threshold, cfg.vault)
         if links:
             updated = full.rstrip() + f"\n\n## Related\n{links}\n"
-            dest.write_text(updated, encoding="utf-8")
+            _gravar_gerada(dest, updated)
             vault_manager.index_note(updated, vault_manager.note_metadata(rel, title, folder))
             inject_backlinks(vault_manager, dest.stem,
                               [h["path"] for h in hits if h.get("similarity", 0) >= cfg.merge_threshold])
@@ -146,7 +155,7 @@ def _write_wiki_article(vault_manager, wiki_folder: str, graph_name: str, articl
     dest = cfg.vault / wiki_folder / f"{article.name}"
     dest.parent.mkdir(parents=True, exist_ok=True)
     full = _frontmatter(title, extra=f"graph: {graph_name}\n") + content
-    dest.write_text(full, encoding="utf-8")
+    _gravar_gerada(dest, full)
     rel = dest.relative_to(cfg.vault).as_posix()
     vault_manager.index_note(full, vault_manager.note_metadata(rel, title, wiki_folder))
     return rel
@@ -169,6 +178,7 @@ def _clear_previous_filing(vault_manager, previous_paths: list[str], wiki_dir_re
     passo seguinte os pula. O conjunto e estreitado no fim, depois da
     contencao, para que nenhuma checagem de caminho dependa deste argumento.
     """
+    from .busca_hibrida import _e_gerada
     from .notes import resolve_in_vault
 
     cfg = vault_manager.cfg
@@ -200,7 +210,8 @@ def _clear_previous_filing(vault_manager, previous_paths: list[str], wiki_dir_re
         logger.warning("graph wiki folder %r is not a %s/<name> directory inside "
                        "the vault - refusing to clear it", wiki_dir_rel, WIKI_SUBDIR)
     elif wiki_root.is_dir():
-        stale += [p.relative_to(cfg.vault).as_posix() for p in wiki_root.rglob("*.md")]
+        # So o que o build escreveu: a nota posta a mao nesta pasta era apagada junto, sem copia.
+        stale += [p.relative_to(cfg.vault).as_posix() for p in wiki_root.rglob("*.md") if _e_gerada(p)]
     for rel in previous_paths or []:
         p = resolve_in_vault(cfg.vault, rel)
         if p is None:
@@ -365,7 +376,7 @@ def find_source_maps(root: Path, limit: int = 20) -> list[dict]:
             continue
         exts: dict[str, int] = {}
         for s in data.get("sources") or []:
-            ext = Path(s).suffix.lower() or "(none)"
+            ext = Path(s or "").suffix.lower() or "(none)"
             exts[ext] = exts.get(ext, 0) + 1
         found.append({
             "map": str(m),
@@ -396,6 +407,7 @@ def extract_source_maps(source_path: str, out_dir: str, limit: int = 20) -> dict
 
     written = 0
     roots: dict[str, int] = {}
+    gravados: dict[Path, str] = {}
     for entry in maps:
         try:
             data = json.loads(Path(entry["map"]).read_text(encoding="utf-8"))
@@ -403,21 +415,40 @@ def extract_source_maps(source_path: str, out_dir: str, limit: int = 20) -> dict
             logger.warning("Could not parse %s: %s", entry["map"], e)
             continue
         for src, content in zip(data.get("sources") or [], data.get("sourcesContent") or []):
-            if not content:
-                continue
-            parts = [p for p in Path(src).parts if p not in ("..", ".")]
+            if not content or not isinstance(content, str) or not isinstance(src, str):
+                continue  # `null` e valido num mapa
+            # Sem a raiz: um caminho absoluto no mapa descartava `out_dir` e sobrescrevia o fonte do projeto.
+            parts = [p for p in Path(src).parts if p not in ("..", ".", Path(src).anchor)]
             if not parts:
                 continue
             rel = Path(*parts)
             roots[rel.parts[0]] = roots.get(rel.parts[0], 0) + 1
-            dest = out / rel
+            dest, n = out / rel, 1
+            while gravados.get(dest, content) != content:  # dois pacotes com o mesmo `../src/index.ts`
+                n += 1
+                dest = out / rel.with_name(f"{rel.stem}~{n}{rel.suffix}")
+            if dest in gravados or not dest.resolve().is_relative_to(out):
+                continue
+            gravados[dest] = content
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(content, encoding="utf-8")
+            _gravar_gerada(dest, content)
             written += 1
 
     return {"status": "ok", "source_path": str(root), "out_dir": str(out),
             "maps_used": len(maps), "files_written": written,
             "top_level": dict(sorted(roots.items(), key=lambda kv: -kv[1]))}
+
+
+def de_outra_pasta(cfg, graph_name: str, root: Path) -> str:
+    """A pasta de que o grafo `graph_name` foi feito, quando e outro projeto e ainda existe; senao "".
+
+    Uma dentro da outra (o grafo de `repo/src` e o gancho de `repo`) e o mesmo projeto, e o atalho que ficou no lugar
+    de um repositorio movido tambem."""
+    dono = str((_load_registry(cfg).get(graph_name) or {}).get("source_path") or "")
+    if not dono or not Path(dono).is_dir():
+        return ""
+    real = Path(dono).resolve()
+    return "" if real == root or real in root.parents or root in real.parents else dono
 
 
 def preview_graph(cfg, source_path: str, name: str | None = None,
@@ -540,6 +571,13 @@ async def build_graph(cfg, vault_manager, source_path: str,
 
     graph_name = _slugify(name or root.name)
     out_dir = cfg.graphs_dir / graph_name
+
+    # O nome vem da pasta: `clienteA/app` e `clienteB/app` dividiam o grafo, e o segundo apagava o primeiro.
+    dono = de_outra_pasta(cfg, graph_name, root)
+    if dono and not (name and force):
+        return {"error": f"Graph '{graph_name}' was built from {dono}, not from {root}. Pass another name to build "
+                         "this folder, or that name with force=true to replace it.",
+                "name": graph_name, "source_path": dono}
 
     if out_dir.exists() and not force and (out_dir / "graph.json").exists():
         return {
@@ -763,6 +801,9 @@ def get_report(cfg, name: str) -> dict:
     return {"name": graph_name, "report": report_path.read_text(encoding="utf-8")}
 
 
+_LINHAS_DO_AFETADO = 300
+
+
 def get_affected(cfg, name: str, query: str, depth: int = 2, relations: list[str] | None = None) -> dict:
     """Blast-radius query: what else is affected if `query` (a file path or symbol
     label) changes? Walks calls/indirect_call/references/imports edges backward
@@ -790,6 +831,11 @@ def get_affected(cfg, name: str, query: str, depth: int = 2, relations: list[str
 
     hits = affected_nodes(G, seed, relations=relation_list, depth=depth)
     text = format_affected(G, query, relations=relation_list, depth=depth)
+    linhas = text.split("\n")
+    if len(linhas) > _LINHAS_DO_AFETADO:
+        # Uma funcao de log com 3 mil chamadores dava uma resposta de 150 mil caracteres.
+        text = "\n".join([*linhas[:_LINHAS_DO_AFETADO], f"... and {len(linhas) - _LINHAS_DO_AFETADO} more. "
+                          f"Lower `depth`, or query a narrower symbol."])
     return {
         "name": graph_name,
         "query": query,

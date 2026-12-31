@@ -207,6 +207,8 @@ def _build_vault_graph(cfg, include_generated: bool = False,
     bounded answer is never mistaken for a complete one.
     """
     from .linker import existing_targets
+    from .nome_de_nota import forma
+    from .notes import ler_nota
     from .vault import VaultManager
 
     vault = cfg.vault
@@ -214,6 +216,7 @@ def _build_vault_graph(cfg, include_generated: bool = False,
     contents: dict[str, str] = {}  # lowercase stem -> raw content (for link extraction)
     path_to_key: dict[str, str] = {}  # lowercase relative path (with/without .md) -> stem key
     generated_skipped = 0
+    vistos: set[str] = set()
 
     for folder in cfg.vault_folders:
         folder_path = vault / folder
@@ -221,25 +224,30 @@ def _build_vault_graph(cfg, include_generated: bool = False,
             continue
         for f in folder_path.rglob("*.md"):
             rel = f.relative_to(vault).as_posix()
+            if rel in vistos:  # pasta do config dentro de outra
+                continue
+            vistos.add(rel)
             if not include_generated and VaultManager.classify_path(rel)[0] == "generated":
                 generated_skipped += 1
                 continue
             try:
-                content = f.read_text(encoding="utf-8-sig")
+                content = ler_nota(f)
             except OSError:
                 continue
             title = _titulo_da_nota(content, f.stem)
-            key = f.stem.lower()
+            key = forma(f.stem)
+            if key in notes:  # dois README.md em pastas diferentes sao duas notas
+                key = forma(rel)
             notes[key] = {"id": key, "title": title, "folder": folder, "path": rel,
                           "mtime": f.stat().st_mtime}
             contents[key] = content
-            rel_low = rel.lower()
+            rel_low = forma(rel)
             path_to_key[rel_low] = key
             if rel_low.endswith(".md"):
                 path_to_key[rel_low[:-3]] = key
 
     def _resolve_target(raw_target: str) -> str | None:
-        raw = raw_target.strip().lower()
+        raw = forma(raw_target.strip())
         if raw.endswith(".md"):
             raw = raw[:-3]
         if raw in notes:
@@ -419,6 +427,58 @@ def pasta_das_telas(pacote: Path | None = None) -> Path:
     pacote = pacote or Path(__file__).resolve().parent
     copiadas = pacote / "painel_web"
     return copiadas if copiadas.is_dir() else pacote.parent.parent / "dashboard" / "src"
+
+
+#: Os ajustes que o painel grava: o que cada um aceita. (tipo, minimo, maximo) para numero.
+_ESCOLHAS_DA_CONFIG = {"engine_mode": ("local", "agent", "hybrid"), "budget_mode": ("normal", "cpu", "auto"),
+                       "synthesis_lang": ("en", "pt"), "embed_device": ("auto", "cpu", "cuda", "mps"),
+                       "llama_device": DISPOSITIVOS_DO_MODELO}
+_TEXTOS_DA_CONFIG = ("llama_model", "llama_binary", "bge_model")
+_NUMEROS_DA_CONFIG = {"search_threshold": (float, 0, 1), "merge_threshold": (float, 0, 1), "max_tokens": (int, 1, 10**7),
+                      "llama_ctx": (int, 0, 10**8), "llama_ngl": (int, -1, 10**6), "llama_parallel": (int, 1, 1024)}
+
+
+def _ajustes_validos(data: dict) -> tuple[dict, str]:
+    """({campo: valor}, "") ou ({}, motivo). Confere tudo antes de tocar na config do daemon: um campo ruim no meio
+    deixava os anteriores valendo na memoria e fora do disco, e o valor invalido era ignorado com resposta de sucesso."""
+    novos: dict = {}
+    for campo, opcoes in _ESCOLHAS_DA_CONFIG.items():
+        if campo in data:
+            valor = str(data[campo]).strip().lower()
+            if valor not in opcoes:
+                return {}, f"{campo} must be one of: {', '.join(opcoes)}"
+            novos[campo] = valor
+    for campo in _TEXTOS_DA_CONFIG:
+        if campo in data:
+            if not isinstance(data[campo], str):
+                return {}, f"{campo} must be a string"
+            novos[campo] = data[campo].strip()
+    for campo, (tipo, minimo, maximo) in _NUMEROS_DA_CONFIG.items():
+        if campo in data:
+            try:
+                if isinstance(data[campo], bool):
+                    raise ValueError
+                valor = float(data[campo])
+                if not minimo <= valor <= maximo or (tipo is int and valor != int(valor)):
+                    raise ValueError
+            except (ValueError, TypeError, OverflowError):
+                return {}, f"{campo} must be {'an integer' if tipo is int else 'a number'} from {minimo} to {maximo}"
+            novos[campo] = tipo(valor)
+    for campo in ("synthesis_enabled", "web_search_enabled"):
+        if campo in data:
+            novos[campo] = _booleano(data[campo], False)
+            if novos[campo] != _booleano(data[campo], True):
+                return {}, f"{campo} must be true or false"
+    return novos, ""
+
+
+def _booleano(valor, atual: bool) -> bool:
+    """O valor pedido, lido como no config.json (`"false"` desliga), ou o de agora se nao da para ler."""
+    from .config import _converter
+    try:
+        return _converter(valor, bool)
+    except ValueError:
+        return atual
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -799,7 +859,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._corpo_lido = True
         try:
             data = json.loads(raw)
-        except json.JSONDecodeError as e:
+        except ValueError as e:  # inclui o corpo que nao e UTF-8
             self._send_json({"error": f"invalid JSON body: {e}"}, status=400)
             return None
         if not isinstance(data, dict):
@@ -893,19 +953,19 @@ class _Handler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/system/purge_orphans":
             self._handle_purge_orphans()
         elif parsed.path == "/api/vault/note/restore":
-            from . import historico_vault
+            from . import restaurar_nota
             data = self._read_json_body()
             if data is None:
                 return
             rel = str(data.get("path", "")).strip()
             try:
-                n = int(data.get("version", 0))
+                n, versao = int(data.get("version") or 0), int(data.get("version_id") or 0)
             except (TypeError, ValueError):
-                n = 0
-            if not rel or n < 1:
-                self._send_json({"error": "path and version (>= 1) are required"}, status=400)
+                n = versao = 0
+            if not rel or (n < 1 and versao < 1):
+                self._send_json({"error": "path and version_id (or version, >= 1) are required"}, status=400)
                 return
-            r = historico_vault.restaurar(_vault, rel, n)
+            r = restaurar_nota.restaurar(_vault, rel, n, versao)
             from . import envelhecimento_vault
             envelhecimento_vault.depois_de_restaurar(_vault.cfg, rel, r)
             self._send_json(r, status=400 if "error" in r else 200)
@@ -943,7 +1003,8 @@ class _Handler(BaseHTTPRequestHandler):
         status = (query.get("status") or ["active"])[0]
         proc_query = (query.get("query") or [""])[0]
         processes = _tracker.list_processes(status=status, query=proc_query)
-        self._send_json({"count": len(processes), "processes": processes})
+        self._send_json({"count": len(processes), "processes": processes,
+                         "registry_enabled": bool(getattr(_cfg, "processos_enabled", True))})
 
     def _handle_processes_get(self, query) -> None:
         process_id = (query.get("id") or [""])[0]
@@ -1022,83 +1083,13 @@ class _Handler(BaseHTTPRequestHandler):
         data = self._read_json_body()
         if data is None:
             return
+        novos, erro = _ajustes_validos(data)
+        if erro:
+            self._send_json({"error": erro}, status=400)
+            return
         antes = asdict(_cfg)
-
-        if "engine_mode" in data:
-            mode = str(data["engine_mode"]).strip().lower()
-            if mode in ("local", "agent", "hybrid"):
-                _cfg.engine_mode = mode
-
-        if "budget_mode" in data:
-            b_mode = str(data["budget_mode"]).strip().lower()
-            if b_mode in ("normal", "cpu", "auto"):
-                _cfg.budget_mode = b_mode
-
-        if "llama_model" in data:
-            _cfg.llama_model = str(data["llama_model"]).strip()
-
-        if "llama_binary" in data:
-            _cfg.llama_binary = str(data["llama_binary"]).strip()
-
-        if "bge_model" in data:
-            _cfg.bge_model = str(data["bge_model"]).strip()
-
-        if "search_threshold" in data:
-            try:
-                _cfg.search_threshold = float(data["search_threshold"])
-            except (ValueError, TypeError):
-                pass
-
-        if "merge_threshold" in data:
-            try:
-                _cfg.merge_threshold = float(data["merge_threshold"])
-            except (ValueError, TypeError):
-                pass
-
-        if "max_tokens" in data:
-            try:
-                _cfg.max_tokens = int(data["max_tokens"])
-            except (ValueError, TypeError):
-                pass
-
-        if "synthesis_enabled" in data:
-            _cfg.synthesis_enabled = bool(data["synthesis_enabled"])
-
-        if "synthesis_lang" in data:
-            lang = str(data["synthesis_lang"]).strip().lower()
-            if lang in ("en", "pt"):
-                _cfg.synthesis_lang = lang
-
-        if "web_search_enabled" in data:
-            _cfg.web_search_enabled = bool(data["web_search_enabled"])
-
-        if "llama_ctx" in data:
-            try:
-                _cfg.llama_ctx = int(data["llama_ctx"])
-            except (ValueError, TypeError):
-                pass
-
-        if "llama_device" in data:
-            valor = str(data["llama_device"]).strip().lower()
-            if valor in DISPOSITIVOS_DO_MODELO:
-                _cfg.llama_device = valor
-
-        if "embed_device" in data:
-            valor = str(data["embed_device"]).strip().lower()
-            if valor in ("auto", "cpu", "cuda", "mps"):
-                _cfg.embed_device = valor
-
-        if "llama_parallel" in data:
-            try:
-                _cfg.llama_parallel = max(1, int(data["llama_parallel"]))
-            except (ValueError, TypeError):
-                pass
-
-        if "llama_ngl" in data:
-            try:
-                _cfg.llama_ngl = int(data["llama_ngl"])
-            except (ValueError, TypeError):
-                pass
+        for campo, valor in novos.items():
+            setattr(_cfg, campo, valor)
 
         # Only the fields this request changed: a full save would write back what the CLI
         # changed on disk since the daemon started (a revoked client token came back).
@@ -1107,13 +1098,19 @@ class _Handler(BaseHTTPRequestHandler):
         from .config import ConfigIlegivel
         try:
             _cfg.save_changed(mudou)
-        except ConfigIlegivel as e:
+        except Exception as e:  # noqa: BLE001 - disco cheio, sem permissao, arquivo ilegivel
             # Back to what it was: otherwise the same request, repeated after the file is
             # fixed, would see no difference and save nothing.
             for k in mudou:
                 setattr(_cfg, k, antes[k])
-            self._send_json({"error": str(e)}, 409)
+            self._send_json({"error": str(e) or type(e).__name__}, 409 if isinstance(e, ConfigIlegivel) else 500)
             return
+        if "engine_mode" in mudou:
+            # O texto do `initialize` depende do modo, e so era montado na subida.
+            from . import ligacao_painel
+            srv = ligacao_painel.servidor()
+            if srv is not None:
+                srv.mcp.instructions = srv.instrucoes_para(_cfg.engine_mode, getattr(_cfg, "tool_policies", None))
         # A mesma config publica do GET: ate 17/11/2026 esta resposta era `asdict(_cfg)`, com o
         # token mestre e os tokens de todos os clientes dentro.
         self._send_json({"ok": True, "config": _config_publico(_cfg)})
@@ -1167,6 +1164,9 @@ class _Handler(BaseHTTPRequestHandler):
         data = self._read_json_body()
         if data is None:
             return
+        if not isinstance(data.get("content", ""), str):
+            self._send_json({"error": "content must be a string"}, status=400)
+            return
         result = _notewriter.create_note(
             _vault,
             str(data.get("folder", "")).strip(),
@@ -1201,8 +1201,9 @@ class _Handler(BaseHTTPRequestHandler):
         if not rel:
             self._send_json({"error": "path is required"}, status=400)
             return
-        if "content" not in data:
-            self._send_json({"error": "content is required"}, status=400)
+        if not isinstance(data.get("content"), str):
+            # Um `null` virava o texto "None" por cima da nota.
+            self._send_json({"error": "content is required, as a string"}, status=400)
             return
         from . import memoria, painel_historico
         from .notes import resolve_in_vault
@@ -1211,8 +1212,12 @@ class _Handler(BaseHTTPRequestHandler):
         # o hash atual, em vez de passar por cima sem aviso. Sem o campo a rota grava como sempre
         # gravou: as telas antigas, embutidas no aplicativo de desktop, nao o mandam.
         esperado = str(data.get("expected_hash") or "").strip()
-        alvo = resolve_in_vault(_cfg.vault, rel) if esperado else None
-        if alvo is not None and alvo.is_file():
+        alvo = resolve_in_vault(_cfg.vault, rel)
+        if alvo is None:
+            # Antes do historico: `vault / "/caminho"` e o proprio arquivo de fora, e ele era guardado la.
+            self._send_json({"error": f"Path outside the vault: {rel}"}, status=400)
+            return
+        if esperado and alvo.is_file():
             conflito = memoria.conferir_hash(alvo, esperado)
             if conflito:
                 self._send_json(conflito, status=409)
@@ -1220,8 +1225,8 @@ class _Handler(BaseHTTPRequestHandler):
         painel_historico.antes_de_salvar(_cfg, rel)
         result = _notewriter.save_note(_vault, rel, str(data["content"]))
         if "error" not in result:
-            painel_historico.depois_de_salvar(_cfg, rel, str(data["content"]))
-            if alvo is not None:
+            painel_historico.depois_de_salvar(_cfg, rel)
+            if esperado:
                 # O hash do que ficou no disco (a redacao de segredo pode ter mudado o texto), para
                 # o editor seguir editando sem reabrir a nota.
                 try:
@@ -1287,9 +1292,16 @@ class _Handler(BaseHTTPRequestHandler):
         if isinstance(step_done, bool) or not isinstance(step_done, int):
             self._send_json({"error": "step_done must be an integer"}, status=400)
             return
+        atual = self._chamar_tracker(_tracker.get, process_id=process_id) if step_done >= 0 else None
+        if atual is _RECUSADO:
+            return
+        if atual is not None and step_done >= len(atual.get("steps") or []):
+            self._send_json({"error": f"step_done {step_done} is out of range: "
+                                      f"the process has {len(atual.get('steps') or [])} step(s)"}, status=400)
+            return
         proc = self._chamar_tracker(
             _tracker.update,
-            process_id=process_id, note=str(data.get("note", "")),
+            process_id=process_id, note=str(data.get("note") or ""),
             step_done=step_done, status=status,
         )
         if proc is _RECUSADO:
@@ -1305,6 +1317,11 @@ class _Handler(BaseHTTPRequestHandler):
         # immediately; the frontend already polls /api/status every 5s and
         # will see llama_state flip to "online" once it's actually up.
         engine = _get_engine()
+        if not engine.pode_subir():
+            # A subida acontece em segundo plano, e a falha dela so ia para o log.
+            self._send_json({"error": f"nothing to start: check llama_binary ({_cfg.llama_binary or 'not set'}) "
+                                      f"and llama_model ({_cfg.llama_model or 'not set'})"}, status=400)
+            return
         threading.Thread(target=engine._start_locked, daemon=True).start()
         self._send_json({"status": "starting"})
 
@@ -1396,16 +1413,20 @@ class _Handler(BaseHTTPRequestHandler):
             return
         # Uma leitura so, para o hash ser o do texto devolvido: e o que o editor manda de volta em
         # `expected_hash` ao salvar. O texto sai como o `read_text` o dava (quebras de linha universais).
-        import io
         from . import memoria
+        from .codificacao import decodificar
         dados = target.read_bytes()
-        content = io.TextIOWrapper(io.BytesIO(dados), encoding="utf-8").read()
+        content = decodificar(dados).replace("\r\n", "\n").replace("\r", "\n")
         self._send_json({"path": rel_path, "title": _titulo_da_nota(content, target.stem), "content": content,
                          "hash": memoria.hash_texto(dados)})
 
     def _handle_vault_search(self, query) -> None:
         q = (query.get("q") or [""])[0]
-        limit = min(max(int((query.get("limit") or ["5"])[0]), 1), 100)
+        try:
+            limit = min(max(int((query.get("limit") or ["5"])[0]), 1), 100)
+        except ValueError:
+            self._send_json({"error": "limit must be an integer"}, status=400)
+            return
         if not q:
             self._send_json({"error": "missing q parameter"}, status=400)
             return
@@ -1614,7 +1635,7 @@ def run(port: int = 0, host: str = "127.0.0.1", parent_pid: int | None = None) -
         _vault._init()  # blocking: BGE + index ready before serving, once, not per-request
 
         from .tracker import ProcessTracker
-        _tracker = ProcessTracker(_cfg.processes_path)
+        _tracker = ProcessTracker(_cfg.processes_path, _cfg)
 
     server = ServidorHTTP((host, port), _Handler)
     actual_port = server.server_address[1]

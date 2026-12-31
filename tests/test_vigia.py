@@ -246,9 +246,18 @@ def test_digestao_guarda_o_motivo_das_falhas(base, monkeypatch):
         "pendentes_antes": 5, "feitos": [], "restam": 0,
         "falhas": [{"transcricao": f"t{i}.md", "erro": f"erro {i}"} for i in range(5)]})
     v = vigia.Vigia(base.cfg, VaultFalso(base.cfg), config_dir=base.conf)
-    r = v.acoes()["digestao"]({})
-    assert r["falhas"] == 5
-    assert r["motivos"] == ["t0.md: erro 0", "t1.md: erro 1", "t2.md: erro 2"]
+    with pytest.raises(RuntimeError) as e:
+        v.acoes()["digestao"]({})
+    assert "5 falhas" in str(e.value) and "t0.md: erro 0; t1.md: erro 1; t2.md: erro 2" in str(e.value)
+
+
+def test_digestao_com_algum_resumo_e_falha_continua_resultado(base, monkeypatch):
+    from delegation_core import digestao_vault
+    monkeypatch.setattr(digestao_vault, "digerir", lambda vault, maximo=5: {
+        "pendentes_antes": 3, "feitos": [{"transcricao": "a.md"}], "vazias": [], "restam": 0,
+        "falhas": [{"transcricao": "t.md", "erro": "erro"}]})
+    r = vigia.Vigia(base.cfg, VaultFalso(base.cfg), config_dir=base.conf).acoes()["digestao"]({})
+    assert r["feitos"] == 1 and r["falhas"] == 1 and r["motivos"] == ["t.md: erro"]
 
 
 def test_digestao_adiada_em_modo_agent_passa_a_oferta_adiante(base, monkeypatch):

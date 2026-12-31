@@ -110,7 +110,6 @@ def test_a_rota_de_escrita_continua_com_lista_de_permissao():
     `server_token` volta a ser gravavel de fora."""
     import inspect
     fonte = inspect.getsource(dashboard_api._Handler._handle_config_update)
-    assert "server_token" not in fonte
-    assert fonte.count('in data:') >= 8, (
-        "a lista de permissao campo a campo sumiu"
-    )
+    assert "server_token" not in fonte and "_ajustes_validos(data)" in fonte
+    novos, erro = dashboard_api._ajustes_validos({"server_token": "x", "vault_path": "/", "llama_model": " m "})
+    assert (novos, erro) == ({"llama_model": "m"}, "")

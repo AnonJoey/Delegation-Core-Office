@@ -26,6 +26,7 @@ import logging
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+from .codificacao import decodificar
 from .arquivos_json import substituir
 
 logger = logging.getLogger("historico_vault")
@@ -251,7 +252,7 @@ def abrir(cfg):
                     trazer_da_pasta_antiga(antiga, pasta)
                 except Exception as e:  # noqa: BLE001 - trazer e protecao, nao pode impedir abrir
                     logger.warning("historico: nao trouxe as versoes de %s: %s", antiga, e)
-            _INSTANCIAS[chave] = Historico(pasta)
+            _INSTANCIAS[chave] = Historico(pasta, decodificar)
         return _INSTANCIAS[chave]
 
 
@@ -291,40 +292,11 @@ def renomeada(cfg, de: str, para: str) -> None:
         logger.warning("historico nao acompanhou o rename %s -> %s: %s", de, para, e)
 
 
-def restaurar(vault, rel: str, n: int) -> dict:
-    """Volta a nota `rel` para a versao `n` (1 = a mais nova guardada).
-
-    Reversivel por construcao: o texto atual e guardado antes, com origem
-    "antes de restaurar", entao desfazer uma restauracao e restaurar de novo.
-    Uma nota apagada do disco volta a existir no mesmo caminho.
-    """
-    from .notes import gravar_nota, resolve_in_vault
-    from .notewriter import save_note
-
-    cfg = vault.cfg
-    h = abrir(cfg)
-    if h is None:
-        return {"error": "historico desligado (historico_enabled=false)"}
-    texto = h.texto(rel, n)
-    if texto is None:
-        return {"error": f"Version {n} of {rel} not found", "versions": len(h.versoes(rel, limite=10_000))}
-    dest = resolve_in_vault(cfg.vault, rel)
-    if dest is None:
-        return {"error": f"Path outside the vault: {rel}"}
-    if dest.is_file():
-        h.registrar(rel, dest.read_bytes(), origem="antes de restaurar")
-        r = save_note(vault, rel, texto)
-    else:
-        # a pasta da nota volta aqui; a raiz do vault nao (raiz_vault.py)
-        from . import raiz_vault
-        if not raiz_vault.presente(cfg.vault):
-            return {"error": raiz_vault.mensagem(cfg.vault)}
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        gravar_nota(dest, texto)
-        folder = rel.split("/")[0]
-        if vault.index_note(texto, {"title": dest.stem, "path": rel, "folder": folder}):
-            vault.stamp_indexed([rel])
-        r = {"status": "ok", "path": rel, "bytes": len(texto.encode("utf-8")), "recreated": True}
-    if "error" not in r:
-        h.registrar(rel, texto, origem=f"restaurada da versao {n}")
-    return r
+def guardar_versao(cfg, rel: str, dados: bytes, origem: str) -> None:
+    """Os bytes da nota antes de uma escrita. Nunca levanta."""
+    try:
+        h = abrir(cfg)
+        if h is not None:
+            h.registrar(rel, dados, origem=origem)
+    except Exception as e:  # noqa: BLE001 - historico e protecao, nao condicao
+        logger.warning("historico nao guardou %s (%s): %s", rel, origem, e)

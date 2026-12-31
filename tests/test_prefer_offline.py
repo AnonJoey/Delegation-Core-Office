@@ -16,6 +16,13 @@ MODEL = "BAAI/bge-base-en-v1.5"
 SLUG = "models--BAAI--bge-base-en-v1.5"
 
 
+def _baixado(pasta, pesos="model.safetensors"):
+    """O cache de um download inteiro: a pasta sozinha e o que um interrompido deixa."""
+    alvo = pasta / "snapshots" / "abc"
+    alvo.mkdir(parents=True)
+    (alvo / pesos).write_bytes(b"x")
+
+
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch, tmp_path):
     for var in ("HF_HUB_OFFLINE", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "HF_HOME"):
@@ -32,27 +39,26 @@ def test_offline_not_enabled_when_model_is_absent(clean_env, monkeypatch):
 
 def test_offline_enabled_when_model_is_cached(clean_env, monkeypatch):
     import os
-    (clean_env / ".cache" / "huggingface" / "hub" / SLUG).mkdir(parents=True)
+    _baixado(clean_env / ".cache" / "huggingface" / "hub" / SLUG)
     assert embeddings.prefer_offline(MODEL) is True
     assert os.environ["HF_HUB_OFFLINE"] == "1"
 
 
 def test_sentence_transformers_cache_layout_also_counts(clean_env):
-    (clean_env / ".cache" / "torch" / "sentence_transformers" /
-     "BAAI_bge-base-en-v1.5").mkdir(parents=True)
+    _baixado(clean_env / ".cache" / "torch" / "sentence_transformers" / "BAAI_bge-base-en-v1.5", "pytorch_model.bin")
     assert embeddings.prefer_offline(MODEL) is True
 
 
 def test_hf_home_is_honoured(clean_env, monkeypatch, tmp_path):
     alt = tmp_path / "alt"
-    (alt / "hub" / SLUG).mkdir(parents=True)
+    _baixado(alt / "hub" / SLUG)
     monkeypatch.setenv("HF_HOME", str(alt))
     assert embeddings.prefer_offline(MODEL) is True
 
 
 def test_hf_hub_cache_is_honoured(clean_env, monkeypatch, tmp_path):
     alt = tmp_path / "hubcache"
-    (alt / SLUG).mkdir(parents=True)
+    _baixado(alt / SLUG)
     monkeypatch.setenv("HF_HUB_CACHE", str(alt))
     assert embeddings.prefer_offline(MODEL) is True
 
@@ -64,7 +70,7 @@ def test_explicit_operator_setting_is_never_overridden(clean_env, monkeypatch):
     assert embeddings.prefer_offline(MODEL) is True          # no cache, still honoured
 
     monkeypatch.setenv("HF_HUB_OFFLINE", "0")
-    (clean_env / ".cache" / "huggingface" / "hub" / SLUG).mkdir(parents=True)
+    _baixado(clean_env / ".cache" / "huggingface" / "hub" / SLUG)
     assert embeddings.prefer_offline(MODEL) is False         # cached, still honoured
 
 
@@ -73,4 +79,15 @@ def test_unusable_cache_root_does_not_raise(clean_env, monkeypatch):
     (A null byte can't be used here — putenv rejects it before the code is reached;
     an over-long path is a value that really can be set and really does fail.)"""
     monkeypatch.setenv("HF_HUB_CACHE", "/" + "x" * 5000)
+    assert embeddings.prefer_offline(MODEL) is False
+
+
+def test_download_interrompido_nao_liga_o_modo_offline(clean_env):
+    """So a pasta e um blob pela metade: offline, toda partida falhava igual e o download nunca terminava."""
+    pasta = clean_env / ".cache" / "huggingface" / "hub" / SLUG
+    (pasta / "snapshots" / "abc").mkdir(parents=True)
+    (pasta / "snapshots" / "abc" / "config.json").write_text("{}")
+    (pasta / "blobs").mkdir()
+    (pasta / "blobs" / "123.incomplete").write_bytes(b"x")
+    (pasta / "snapshots" / "abc" / "model.safetensors").symlink_to(pasta / "blobs" / "123")
     assert embeddings.prefer_offline(MODEL) is False

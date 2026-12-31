@@ -12,6 +12,7 @@ import pytest
 
 from delegation_core import envelhecimento_vault as ev
 from delegation_core import historico_vault
+from delegation_core import restaurar_nota
 
 DIA = 86_400_000_000
 AGORA = int(datetime(2026, 10, 17, 12, 0).timestamp() * 1_000_000)
@@ -116,7 +117,7 @@ def test_aplicar_compacta_e_o_texto_inteiro_volta_do_historico(vault):
     # reversivel: a versao anterior esta no historico, e restaurar a traz de volta
     h = historico_vault.abrir(vault.cfg)
     assert h.texto(rel, 2) == VELHA
-    out = historico_vault.restaurar(vault, rel, 2)
+    out = restaurar_nota.restaurar(vault, rel, 2)
     assert "error" not in out and (vault.cfg.vault / rel).read_text(encoding="utf-8") == VELHA
 
 
@@ -140,7 +141,7 @@ def test_esquecer_leva_o_contador_junto(vault):
 def test_restaurar_conta_como_leitura_e_poupa_a_nota_da_proxima_varredura(vault):
     rel = "Sessions/2026-01-01-velha.md"
     ev.varrer(vault, aplicar=True, agora_us=AGORA)
-    out = historico_vault.restaurar(vault, rel, 2)
+    out = restaurar_nota.restaurar(vault, rel, 2)
     assert "error" not in out
     ev.depois_de_restaurar(vault.cfg, rel, out)  # o que a ferramenta e o painel fazem depois de restaurar
     # a nota voltou inteira e velha, mas alguem foi busca-la: nao e compactada de novo na hora

@@ -10,6 +10,7 @@ refeita depois do desvio. Diff com ate `max_files` arquivos segue igual."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from delegation_core.compressao.diff import DiffCompressor
@@ -29,7 +30,11 @@ def test_casos_do_oraculo():
     casos = json.loads((FIX / "diff_oraculo.json").read_text(encoding="utf-8"))["cases"]
     for c in casos:
         r = DiffCompressor().compress(c["input"], c["context"], store=_G())
-        assert r.compressed == c["compressed"], c["context"]
+        esperado, saida = c["compressed"], r.compressed
+        if re.search(r'^(?:---|\+\+\+)(?! (?:"?[ab]/|/dev/null))', c["input"], re.M):
+            # Desvio declarado: a linha de hunk que comeca com `---` ou `+++` conta no resumo.
+            esperado, saida = (re.sub(r"\+\d+ -\d+ lines", "N lines", x) for x in (esperado, saida))
+        assert saida == esperado, c["context"]
         assert r.hunks_removed == c["hunks_removed"]
 
 
@@ -84,3 +89,29 @@ def test_ate_o_limite_de_arquivos_o_resumo_fica_como_no_headroom():
     r = DiffCompressor().compress(_diff_de_arquivos(20, pequenos=2), store=_G())
     assert r.compressed.endswith("[20 files changed, +20 -18 lines]") and "omitted" not in r.compressed
     assert r.cache_key is None
+
+
+def _contas(texto):
+    from delegation_core.compressao import diff
+    antes, arquivos = diff.parse_diff(texto.split("\n"))
+    return antes, [(sum(h.additions for h in f.hunks), sum(h.deletions for h in f.hunks)) for f in arquivos], arquivos
+
+
+def test_a_assinatura_do_format_patch_nao_conta_como_linha_removida():
+    patch = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n ctx\n-a\n+b\n-- \n2.52.0\n"
+    antes, contas, _ = _contas(patch + "\n" + patch)
+    assert contas == [(1, 1), (1, 1)]
+    # dentro do hunk, `-- ` continua sendo uma linha removida
+    assert _contas("diff --git a/x b/x\n@@ -1,2 +1 @@\n ctx\n-- \n")[1] == [(0, 1)]
+
+
+def test_arquivo_sem_diff_git_depois_de_outro_nao_entra_na_conta_dele():
+    _, contas, arquivos = _contas("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
+                                  "--- a/y\n+++ b/y\n@@ -1 +1 @@\n-c\n+d")
+    assert contas == [(1, 1)] and arquivos[0].old_file == "--- a/x"
+
+
+def test_commit_do_left_right_depois_de_arquivo_sem_hunk():
+    sha = "a" * 40
+    antes, contas, _ = _contas(f"diff --git a/v b/v\nnew file mode 100644\nindex 0..e69\ncommit > {sha}\n\n    MENSAGEM")
+    assert contas == [(0, 0)] and "    MENSAGEM" in antes

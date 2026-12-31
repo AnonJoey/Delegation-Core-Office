@@ -14,11 +14,15 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
-_MEMO: "OrderedDict[str, str]" = OrderedDict()
+_MEMO: "OrderedDict[str, tuple[str, float]]" = OrderedDict()
 _MEMO_MAX = 512
+#: Um dia. A guarda poda o original pela idade, e o acerto no memo nao a renovava: num daemon ha mais tempo no ar que
+#: a retencao, a saida comprimida citava um original que ja nao existia. Refazer grava o original de novo.
+_MEMO_VALE_S = 86_400.0
 _TRAVA = threading.Lock()
 
 
@@ -48,7 +52,8 @@ def comprimir_texto(texto: str, minimo: int, rel: Relatorio) -> str:
         return texto
     chave = hashlib.sha256(texto.encode("utf-8")).hexdigest()
     with _TRAVA:
-        pronto = _MEMO.get(chave)
+        guardado = _MEMO.get(chave)
+        pronto = guardado[0] if guardado is not None and time.time() - guardado[1] < _MEMO_VALE_S else None
         if pronto is not None:
             _MEMO.move_to_end(chave)
     if pronto is None:
@@ -60,7 +65,8 @@ def comprimir_texto(texto: str, minimo: int, rel: Relatorio) -> str:
         pronto = r["output"]
         rel.compressores[r["compressor"]] = rel.compressores.get(r["compressor"], 0) + 1
         with _TRAVA:
-            _MEMO[chave] = pronto
+            _MEMO[chave] = (pronto, time.time())
+            _MEMO.move_to_end(chave)
             while len(_MEMO) > _MEMO_MAX:
                 _MEMO.popitem(last=False)
     if pronto != texto:

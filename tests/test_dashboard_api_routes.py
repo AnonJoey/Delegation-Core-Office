@@ -344,14 +344,11 @@ def test_purge_orphans_endpoint(server, monkeypatch, tmp_path):
     assert "purged_sessions" in body
 
 
-def test_vault_search_non_numeric_limit_returns_clean_500_not_a_crash(server):
-    """`int((query.get("limit") or ["5"])[0])` raises ValueError for a
-    non-numeric limit; do_GET's blanket try/except must turn that into a
-    JSON 500 rather than an unhandled exception killing the request thread
-    or leaking a raw traceback to the client."""
+def test_vault_search_non_numeric_limit_is_a_400(server):
+    """The request is wrong, not the server: like /api/vault/find and /api/vault/notes."""
     port, _, _ = server
     status, body = _get(port, "/api/vault/search?q=x&limit=notanumber")
-    assert status == 500
+    assert status == 400
     assert "error" in body
 
 

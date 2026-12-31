@@ -13,6 +13,11 @@ que ficaram ("[20 files changed, ...]" num diff de 54) e, se a saida passa de 80
 nem a dica de recuperacao. Aqui, quando ha arquivo cortado: o resumo conta todos os arquivos e todas
 as linhas e ganha ", K files omitted"; cada cortado sai numa linha `[omitted file: <nome>, +A -D lines]`;
 e o original vai sempre para a guarda CCR, com a dica. Diff com ate `max_files` arquivos fica igual.
+
+Outros desvios declarados (30/12/2026): o modo do arquivo sai como veio (o Headroom escreve sempre 100644 e cala a mudanca
+de modo); o nome entre aspas, que o git usa para acento, abre arquivo novo; e o texto entre arquivos (cabecalho e mensagem
+de commit em `git log -p`) sai inteiro, com os arquivos na ordem do original.
+A linha de hunk `---x` ou `+++x` conta no resumo, como no `git diff --numstat` (o Headroom a deixa de fora).
 """
 
 from __future__ import annotations
@@ -25,10 +30,15 @@ _HUNK = re.compile(r"^(?:@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@"
                    r"|@@@ -\d+(?:,\d+)? -\d+(?:,\d+)? \+\d+(?:,\d+)? @@@"
                    r"|@@@@ -\d+(?:,\d+)? -\d+(?:,\d+)? -\d+(?:,\d+)? \+\d+(?:,\d+)? @@@@)(.*)$")
 _NOVA_FAIXA = re.compile(r"\+(\d+)")
+_TAMANHOS = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 _CAB = [re.compile(r"^diff --git a/(.+) b/(.+)$"), re.compile(r"^diff --combined (.+)$"),
-        re.compile(r"^diff --cc (.+)$")]
-_VELHO = re.compile(r"^--- (a/(.+)|/dev/null)$")
-_NOVO = re.compile(r"^\+\+\+ (b/(.+)|/dev/null)$")
+        re.compile(r"^diff --cc (.+)$"),
+        # O git poe entre aspas o nome com acento: sem estas duas, o arquivo entrava no anterior.
+        re.compile(r'^diff --git (?:"a/.+"|a/.+) "b/(.+)"\r?$'), re.compile(r'^diff --git "a/.+" b/(.+)$')]
+# Comeca outro commit (`git log -p`, `format-patch`, `log --oneline -p`), ou um submodulo.
+_COMMIT = re.compile(r"^(?:(?:commit (?:[<>^=-] ?)?|From )?[0-9a-f]{7,64}(?:\s|$)|Submodule )")
+_VELHO = re.compile(r'^--- ("?a/(.+)|/dev/null)$')
+_NOVO = re.compile(r'^\+\+\+ ("?b/(.+)|/dev/null)$')
 _BINARIO = re.compile(r"^Binary files .+ differ$")
 _PRIORIDADE = [re.compile(r"(?i)\b(error|exception|fail(?:ed|ure)?|fatal|critical|crash|panic)\b"),
                re.compile(r"(?i)\b(important|note|todo|fixme|hack|xxx|bug|fix)\b"),
@@ -69,6 +79,12 @@ class _Hunk:
     context_lines: int = 0
     score: float = 0.0
 
+    def completo(self) -> bool:
+        """Ja tem as linhas que o cabecalho anuncia, nos dois lados."""
+        m = _TAMANHOS.match(self.header)
+        return bool(m) and (self.deletions + self.context_lines >= int(m.group(1) or 1)
+                            and self.additions + self.context_lines >= int(m.group(2) or 1))
+
 
 @dataclass
 class _Arquivo:
@@ -81,6 +97,8 @@ class _Arquivo:
     is_deleted_file: bool = False
     is_renamed: bool = False
     rename_lines: list = field(default_factory=list)
+    modo: str = ""
+    antes: list = field(default_factory=list)   # o texto entre o arquivo anterior e este
 
     def mudancas(self) -> int:
         return sum(h.additions for h in self.hunks) + sum(h.deletions for h in self.hunks)
@@ -107,30 +125,49 @@ def _bigramas_cjk(texto: str) -> list[str]:
 def parse_diff(linhas: list[str]):
     arquivos, atual, hunk, antes = [], None, None, []
     for linha in linhas:
+        if hunk is not None and atual is not None and linha.startswith("-- ") and hunk.completo():
+            # Depois do ultimo hunk, `-- ` e a assinatura do `format-patch`, e nao uma linha removida.
+            atual.hunks.append(hunk)
+            arquivos.append(atual)
+            atual, hunk = None, None
+        elif hunk is not None and _VELHO.match(linha) and hunk.completo():
+            # Outro arquivo, sem `diff --git`: sai inteiro, como o texto entre arquivos.
+            atual.hunks.append(hunk)
+            arquivos.append(atual)
+            atual, hunk = None, None
         if any(r.match(linha) for r in _CAB):
             if hunk is not None and atual is not None:
                 atual.hunks.append(hunk)
             hunk = None
             if atual is not None:
                 arquivos.append(atual)
-            atual = _Arquivo(linha)
+            atual, antes = _Arquivo(linha, antes=antes), []
             continue
+        if atual is not None and linha and (_COMMIT.match(linha) if hunk is None else linha[0] not in "+- \\@\r"):
+            # O arquivo sem hunk (binario, vazio, renomeado, so o modo) tambem acaba onde comeca outro commit.
+            if hunk is not None:
+                atual.hunks.append(hunk)
+            arquivos.append(atual)
+            atual, hunk = None, None
         if atual is None:
             antes.append(linha)
             continue
         if linha.startswith("new file mode"):
-            atual.is_new_file = True
+            atual.is_new_file, atual.modo = True, linha
         elif linha.startswith("deleted file mode"):
-            atual.is_deleted_file = True
+            atual.is_deleted_file, atual.modo = True, linha
+        elif hunk is None and linha.startswith(("old mode ", "new mode ")):
+            atual.rename_lines.append(linha)
         elif linha.startswith(("rename ", "similarity ", "copy ", "dissimilarity ")):
             atual.is_renamed = True
             atual.rename_lines.append(linha)
         elif _BINARIO.match(linha):
             atual.is_binary = True
-        if _VELHO.match(linha):
+        # Dentro de um hunk, `--- a/x` e a linha `-- a/x` removida, e nao o nome do arquivo.
+        if hunk is None and _VELHO.match(linha):
             atual.old_file = linha
             continue
-        if _NOVO.match(linha):
+        if hunk is None and _NOVO.match(linha):
             atual.new_file = linha
             continue
         if _HUNK.match(linha):
@@ -139,9 +176,9 @@ def parse_diff(linhas: list[str]):
             hunk = _Hunk(linha)
             continue
         if hunk is not None:
-            if linha.startswith("+") and not linha.startswith("+++"):
+            if linha.startswith("+"):
                 hunk.additions += 1
-            elif linha.startswith("-") and not linha.startswith("---"):
+            elif linha.startswith("-"):
                 hunk.deletions += 1
             elif linha.startswith(" ") or linha == "":
                 hunk.context_lines += 1
@@ -239,9 +276,21 @@ class DiffCompressor:
             return DiffCompressionResult(content, total, total)
         _pontuar(arquivos, context)
         omitidos: list[_Arquivo] = []
+        # O que vem antes do primeiro arquivo (o commit do `git show`) nao segue o arquivo quando a ordem muda.
+        inicio, arquivos[0].antes = arquivos[0].antes, []
         if len(arquivos) > cfg.max_files:
             ordenados = sorted(arquivos, key=lambda f: -f.mudancas())
+            todos = arquivos
             arquivos, omitidos = ordenados[:cfg.max_files], ordenados[cfg.max_files:]
+            if any(f.antes for f in todos[1:]):  # varios commits: fora de ordem, o arquivo ia para o commit errado
+                ficam = {id(f) for f in arquivos}
+                arquivos = [f for f in todos if id(f) in ficam]
+                pendente: list[str] = []
+                for f in todos:
+                    pendente += f.antes
+                    if id(f) in ficam:
+                        f.antes, pendente = pendente, []
+                antes = pendente + antes
         adicoes = delecoes = mantidos = removidos = 0
         saida_arquivos = []
         for f in arquivos:
@@ -254,14 +303,15 @@ class DiffCompressor:
             removidos += original - len(novos)
             f.hunks = novos
             saida_arquivos.append(f)
-        out = list(antes)
+        out = inicio
         for f in saida_arquivos:
+            out.extend(f.antes)
             out.append(f.header)
             out.extend(f.rename_lines)
             if f.is_new_file:
-                out.append("new file mode 100644")
+                out.append(f.modo)
             elif f.is_deleted_file:
-                out.append("deleted file mode 100644")
+                out.append(f.modo)
             if f.is_binary:
                 out.append("Binary files differ")
                 continue
@@ -272,6 +322,7 @@ class DiffCompressor:
             for h in f.hunks:
                 out.append(h.header)
                 out.extend(h.lines)
+        out.extend(antes)
         # Desvio declarado (cabecalho): os arquivos cortados contam no total e saem listados.
         contagem = [(_nome(f), sum(h.additions for h in f.hunks), sum(h.deletions for h in f.hunks))
                     for f in omitidos]

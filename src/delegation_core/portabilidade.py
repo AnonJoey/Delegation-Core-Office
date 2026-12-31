@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import zipfile
 from datetime import datetime
@@ -68,6 +69,51 @@ def limpar_config(dados: dict) -> tuple[dict, list[str]]:
     return saida, tiradas
 
 
+def _limpar_janelas(dados: bytes) -> tuple[bytes | None, list[str]]:
+    """`mcp_workspaces.json` sem os valores de `env` e `headers`, e a lista do que saiu.
+
+    Ali ficam os tokens dos servidores MCP, e o pacote os levava em claro (30/12/2026). As chaves ficam, vazias,
+    para quem importa saber o que preencher. None se o arquivo nao se le: nao da para saber o que ha nele.
+    """
+    from .segredos import redigir
+    try:
+        reg = json.loads(dados.decode("utf-8-sig"))
+        tiradas = []
+        for nome, spec in reg.get("servers", {}).items():
+            for parte in ("env", "headers"):
+                for k, v in (spec.get(parte) or {}).items():
+                    if v:
+                        spec[parte][k] = ""
+                        tiradas.append(f"mcp_workspaces.json:{nome}.{parte}.{k}")
+            for parte in ("args", "url", "command"):
+                if parte in spec:
+                    limpo, achados = redigir(json.dumps(spec[parte], ensure_ascii=False))
+                    if achados:
+                        spec[parte] = json.loads(limpo)
+                        tiradas.append(f"mcp_workspaces.json:{nome}.{parte}")
+        return json.dumps(reg, indent=2, ensure_ascii=False).encode("utf-8"), tiradas
+    except (ValueError, AttributeError, TypeError):
+        return None, ["mcp_workspaces.json (unreadable, left out)"]
+
+
+def _segredos_daqui(novo: bytes, atual: Path) -> bytes:
+    """O registro de janelas do pacote com o que o export tirou ou cobriu preenchido pelo desta maquina."""
+    try:
+        reg, daqui = json.loads(novo), json.loads(atual.read_text(encoding="utf-8-sig"))
+        for nome, spec in reg["servers"].items():
+            meu = daqui["servers"].get(nome) or {}
+            for parte in ("env", "headers"):
+                for k, v in (spec.get(parte) or {}).items():
+                    if v == "":
+                        spec[parte][k] = (meu.get(parte) or {}).get(k, "")
+            for parte in ("args", "url", "command"):
+                if parte in meu and "[REDIGIDO" in json.dumps(spec.get(parte), ensure_ascii=False):
+                    spec[parte] = meu[parte]
+        return json.dumps(reg, indent=2, ensure_ascii=False).encode("utf-8")
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return novo
+
+
 def _sha(dados: bytes) -> str:
     return hashlib.sha256(dados).hexdigest()
 
@@ -87,13 +133,20 @@ def exportar(destino: Path, com_vault: bool = False) -> dict:
     for rel in ESTADOS:
         p = base / rel
         if p.is_file():
-            arquivos[f"state/{rel}"] = p.read_bytes()
+            b = p.read_bytes()
+            if rel == "mcp_workspaces.json":
+                b, fora = _limpar_janelas(b)
+                tiradas += fora
+                if b is None:
+                    continue
+            arquivos[f"state/{rel}"] = b
     vault_n = 0
     # `vault_path` vazio ou ausente nao vira Path(""): isso e a pasta de onde o
     # comando rodou, e os .md dela iam para o pacote como se fossem o vault.
     vault_txt = str(cfg_dados.get("vault_path") or "").strip()
     vault = Path(vault_txt) if vault_txt else None
     vault_fora = ""
+    ilegiveis: list[str] = []
     if com_vault and vault is None:
         vault_fora = "vault_path is not set in config.json"
     if com_vault and vault is not None and vault.is_dir():
@@ -101,7 +154,11 @@ def exportar(destino: Path, com_vault: bool = False) -> dict:
             rel = p.relative_to(vault)
             if any(parte.startswith(".") for parte in rel.parts):
                 continue
-            arquivos[f"vault/{rel.as_posix()}"] = p.read_bytes()
+            try:
+                arquivos[f"vault/{rel.as_posix()}"] = p.read_bytes()
+            except OSError as e:  # atalho sem destino ou nota sem permissao: o resto do vault vai
+                ilegiveis.append(f"{rel.as_posix()}: {e.strerror or e}")
+                continue
             vault_n += 1
     manifesto = {
         "format": "delegation-core-export/1",
@@ -119,15 +176,40 @@ def exportar(destino: Path, com_vault: bool = False) -> dict:
             z.writestr(nome, b)
     substituir(tmp, destino)
     return {"path": str(destino), "files": len(arquivos), "vault_notes": vault_n,
-            "vault_skipped": vault_fora,
+            "vault_skipped": vault_fora, "vault_unreadable": ilegiveis,
             "scrubbed_keys": tiradas, "bytes": destino.stat().st_size}
+
+
+def _sem_barra_no_fim(caminho: str) -> str:
+    return caminho.rstrip("/\\")
+
+
+def _trocar_caminho(valor: str, antigo: str, novo: str) -> str | None:
+    """`valor` com o comeco `antigo` trocado por `novo`, ou None se ele nao comeca por esse caminho.
+
+    A barra no fim de um dos lados nao muda o resultado, e o resto leva o separador do destino: com
+    `C:\\Users\\me=/home/me`, `C:\\Users\\me\\a\\b` vira `/home/me/a/b`.
+    """
+    base = _sem_barra_no_fim(antigo)
+    if valor == antigo or (base and valor == base):
+        return _sem_barra_no_fim(novo) if _sem_barra_no_fim(novo) and not re.fullmatch(r"[A-Za-z]:[/\\]", novo) else novo
+    if not valor.startswith((base + "/", base + "\\")):
+        return None
+    resto = valor[len(base):]
+    de_windows, para_windows = (bool(re.match(r"[A-Za-z]:|\\\\", c)) for c in (antigo, novo))
+    if de_windows and novo.startswith("/"):
+        resto = resto.replace("\\", "/")
+    elif para_windows and antigo.startswith("/"):
+        resto = resto.replace("/", "\\")
+    return _sem_barra_no_fim(novo) + resto
 
 
 def _trocar(valor, mapa: list[tuple[str, str]]):
     if isinstance(valor, str):
         for antigo, novo in mapa:
-            if valor == antigo or valor.startswith(antigo.rstrip("/\\") + "/") or valor.startswith(antigo.rstrip("/\\") + "\\"):
-                return novo + valor[len(antigo):]
+            trocado = _trocar_caminho(valor, antigo, novo)
+            if trocado is not None:
+                return trocado
         return valor
     if isinstance(valor, dict):
         return {_trocar(k, mapa): _trocar(v, mapa) for k, v in valor.items()}
@@ -179,6 +261,8 @@ def importar(origem: Path, mapa: list[tuple[str, str]] | None = None, aplicar: b
                     texto = json.dumps(_trocar(json.loads(b), mapa), indent=2).encode("utf-8")
                 except ValueError:
                     pass
+            if rel == "mcp_workspaces.json":
+                texto = _segredos_daqui(texto, base / rel)
             conteudo[base / rel] = texto
         elif nome.startswith("vault/"):
             if vault_destino is None:
@@ -212,7 +296,7 @@ def importar(origem: Path, mapa: list[tuple[str, str]] | None = None, aplicar: b
         alvo.parent.mkdir(parents=True, exist_ok=True)
         tmp = alvo.with_name(alvo.name + ".import.tmp")
         tmp.write_bytes(b)
-        if alvo == config.CONFIG_FILE:
+        if alvo in (config.CONFIG_FILE, base / "mcp_workspaces.json"):
             tmp.chmod(0o600)
         substituir(tmp, alvo)
     resultado["applied"] = True
@@ -258,6 +342,8 @@ def cmd_export(args) -> int:
         print(f"secrets left out: {', '.join(r['scrubbed_keys'])}")
     if r["vault_skipped"]:
         print(f"no vault note was packed: {r['vault_skipped']}")
+    for nota in r["vault_unreadable"]:
+        print(f"not packed, could not be read: {nota}")
     return 0
 
 

@@ -341,3 +341,8 @@ def test_guarda_feita_fora_do_daemon_vai_para_o_daemon(daemon, tmp_path):
     assert not (home / ".delegation_core" / "saidas.sqlite3").exists()
     assert execucao.recuperar(g["hash"])["output"].count("linha") == 900
     assert _linhas_guardadas(Path(config.CONFIG_DIR)) == 1
+
+
+def test_token_com_acento_vira_none(monkeypatch):
+    monkeypatch.setattr(cliente_fino, "_destino", lambda: (9, "s\u00e9nha"))
+    assert cliente_fino.chamar("/x", {}) is None

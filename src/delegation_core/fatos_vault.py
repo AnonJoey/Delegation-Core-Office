@@ -16,6 +16,7 @@ import logging
 import time
 from pathlib import Path
 
+from .arquivos_json import gravar_json, ler_json
 from .fatos import ArmazemDeFatos, extrair
 from .fatos.armazem import normalizar
 
@@ -122,6 +123,11 @@ def esquecimento_retido(cfg) -> str:
     return ""
 
 
+def _arquivo_das_falhas() -> Path:
+    from .config import CONFIG_DIR
+    return CONFIG_DIR / "fatos_falhas.json"
+
+
 def extrair_pendentes(vault, maximo: int = 40, perguntar=None, prazo_s: float = 1800) -> dict:
     """Extrai ate `maximo` notas pendentes, a mais nova primeiro, parando em `prazo_s`."""
     cfg = vault.cfg
@@ -135,6 +141,10 @@ def extrair_pendentes(vault, maximo: int = 40, perguntar=None, prazo_s: float = 
     esquecidas = 0 if retido else arm.esquecer_exceto({rel for rel, _, _ in vivas} | ilegiveis)
     segurou = {"forgetting_held": retido} if retido else {}
     fila = [(rel, t, d) for rel, t, d in vivas if arm.precisa(rel, assinatura(t))]
+    # A nota que falhou vai para o fim da fila: com as mais novas falhando sempre, elas gastavam a cota de toda
+    # rodada e as outras nunca eram lidas (30/12/2026).
+    falharam = {rel: n for rel, n in ler_json(_arquivo_das_falhas()).items() if rel in {f[0] for f in fila}}
+    fila.sort(key=lambda f: falharam.get(f[0], 0))
     if perguntar is None:
         from .engine import modelo_local_liberado, perguntar_local, resultado_adiado
         if not modelo_local_liberado(cfg):
@@ -150,10 +160,14 @@ def extrair_pendentes(vault, maximo: int = 40, perguntar=None, prazo_s: float = 
             fatos = _sem_segredo(cfg, extrair(texto, perguntar, titulo=Path(rel).stem))
         except Exception as e:  # noqa: BLE001 - uma nota ruim nao para a fila
             falhas.append({"note": rel, "error": str(e)[:200]})
+            falharam[rel] = falharam.get(rel, 0) + 1
             continue
+        falharam.pop(rel, None)
         arm.substituir(rel, data, assinatura(texto), fatos)
         feitas.append(rel)
         fatos_n += len(fatos)
+    if falharam != ler_json(_arquivo_das_falhas()):
+        gravar_json(_arquivo_das_falhas(), falharam)
     return {"extracted_notes": len(feitas), "facts": fatos_n, "failed": falhas,
             "pending_left": len(fila) - len(feitas) - len(falhas), "forgotten_notes": esquecidas,
             **segurou, "seconds": round(time.time() - inicio, 1)}

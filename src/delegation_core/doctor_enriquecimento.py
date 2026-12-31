@@ -111,15 +111,15 @@ def check_agenda(cfg, config_dir: Path | None = None) -> dict:
                  "fix": "restart the daemon (delegation-core service install)"}
     else:
         try:
-            estado = json.loads(arq.read_text(encoding="utf-8"))
+            estado = _objeto(arq)
         except ValueError as e:
             aviso = {"check": "scheduler", "status": "warn", "detail": f"agenda.json unreadable: {e}",
                      "fix": f"delete {arq}; the daemon rebuilds it"}
     # So as tarefas que a agenda ainda roda: a desligada ou tirada da lista fica no arquivo com a
     # falha antiga, que nunca mais zera, e o `schedule_list` que o fix manda olhar nem a mostra.
     em_vigor = {t.nome for t in tarefas if t.ligada}
-    falhando = {n: e.get("ultimo_erro", "") for n, e in estado.items()
-                if n in em_vigor and int(e.get("falhas_seguidas", 0)) >= 2}
+    falhando = {n: str(e.get("ultimo_erro") or "") for n, e in estado.items()
+                if n in em_vigor and isinstance(e, dict) and str(e.get("falhas_seguidas")).isdigit() and int(e["falhas_seguidas"]) >= 2}
     if falhando:
         problemas += [f"{n} failing: {erro[:80]}" for n, erro in falhando.items()]
         consertos.append("schedule_list shows the error; logs(source='server', grep='agenda') shows context")
@@ -127,8 +127,16 @@ def check_agenda(cfg, config_dir: Path | None = None) -> dict:
         return {"check": "scheduler", "status": "error", "detail": "; ".join(problemas), "fix": "; ".join(consertos)}
     if aviso:
         return aviso
-    rodaram = sum(1 for e in estado.values() if e.get("execucoes"))
+    rodaram = sum(1 for e in estado.values() if isinstance(e, dict) and e.get("execucoes"))
     return {"check": "scheduler", "status": "ok", "detail": f"{len(estado)} task(s), {rodaram} have run, none failing"}
+
+
+def _objeto(arq: Path) -> dict:
+    """O JSON de `arq`, que tem de ser um objeto. ValueError se nao for: quem chama ja responde a arquivo ilegivel."""
+    dados = json.loads(arq.read_text(encoding="utf-8"))
+    if not isinstance(dados, dict):
+        raise ValueError(f"expected an object, found {type(dados).__name__}")
+    return dados
 
 
 def check_alertas(config_dir: Path | None = None) -> dict:
@@ -138,7 +146,9 @@ def check_alertas(config_dir: Path | None = None) -> dict:
     if not arq.is_file():
         return {"check": "alerts", "status": "ok", "detail": "no alerts evaluated yet"}
     try:
-        alertas = json.loads(arq.read_text(encoding="utf-8")).get("alertas", {})
+        alertas = _objeto(arq).get("alertas") or {}
+        if not isinstance(alertas, dict) or not all(isinstance(a, dict) for a in alertas.values()):
+            raise ValueError("alertas")
     except ValueError:
         return {"check": "alerts", "status": "warn", "detail": "alertas.json unreadable", "fix": f"delete {arq}"}
     abertos = [a for a in alertas.values() if a.get("estado") == "disparando"]
@@ -146,7 +156,7 @@ def check_alertas(config_dir: Path | None = None) -> dict:
         return {"check": "alerts", "status": "ok", "detail": "no alert firing"}
     criticos = [a for a in abertos if a.get("severidade") == "critico"]
     return {"check": "alerts", "status": "error" if criticos else "warn",
-            "detail": "; ".join(a.get("mensagem", "")[:90] for a in abertos[:4]),
+            "detail": "; ".join(str(a.get("mensagem") or "")[:90] for a in abertos[:4]),
             "fix": "alerts() lists them; each message names what to look at"}
 
 
@@ -237,8 +247,10 @@ def check_atencao(config_dir: Path | None = None, agora: float | None = None) ->
     if not arq.is_file():
         return {"check": "attention", "status": "ok", "detail": "not composed yet (the alerts task writes it)"}
     try:
-        d = json.loads(arq.read_text(encoding="utf-8"))
-    except ValueError:
+        d = _objeto(arq)
+        d = {**d, "gerado_em": float(d.get("gerado_em") or 0), "itens": list(d.get("itens") or []),
+             "erros": sorted(d.get("erros") or [])}
+    except (ValueError, TypeError):
         return {"check": "attention", "status": "warn", "detail": "atencao.json unreadable", "fix": f"delete {arq}"}
     idade = (agora or time.time()) - float(d.get("gerado_em") or 0)
     r = {"check": "attention", "status": "ok",

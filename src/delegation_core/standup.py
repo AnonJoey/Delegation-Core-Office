@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 import time
+import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -57,6 +58,7 @@ def _nasceu_na_janela(p: Path, nome: str, st, desde: float) -> bool:
 
 def notas_recentes(cfg, desde: float, filtro: str = "", limite: int = 40) -> dict:
     raiz = Path(cfg.vault)
+    filtro = unicodedata.normalize("NFC", filtro or "").lower()  # o macOS grava o acento separado da letra
     criadas, mudadas = [], []
     for pasta in getattr(cfg, "vault_folders", []) or []:
         base = raiz / pasta
@@ -69,9 +71,12 @@ def notas_recentes(cfg, desde: float, filtro: str = "", limite: int = 40) -> dic
                     continue
                 p = Path(dirpath) / a
                 rel = p.relative_to(raiz).as_posix()
-                if filtro and filtro.lower() not in rel.lower():
+                if filtro and filtro not in unicodedata.normalize("NFC", rel).lower():
                     continue
-                st = p.stat()
+                try:
+                    st = p.stat()
+                except OSError:  # atalho sem destino, como a trava `.#nota.md` do Emacs
+                    continue
                 if st.st_mtime < desde:
                     continue
                 nova = _nasceu_na_janela(p, a, st, desde)

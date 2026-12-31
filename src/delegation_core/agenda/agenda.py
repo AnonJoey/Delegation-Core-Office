@@ -62,6 +62,16 @@ ATRASO_TOLERADO = timedelta(minutes=5)
 RECUO_TOLERADO = timedelta(minutes=5)
 
 
+def _ancora(estado: dict) -> datetime | None:
+    """A ancora gravada, ou None. Uma ilegivel no agenda.json levantava ValueError no laco e nenhuma
+    tarefa rodava, nem as outras (medido em 29/12/2026). Com fuso, a comparacao com `agora` levantaria."""
+    try:
+        d = datetime.fromisoformat(str(estado.get("ancora") or ""))
+        return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+    except (ValueError, OverflowError):  # OverflowError: com fuso, no ano 1 ou 9999
+        return None
+
+
 @dataclass
 class Tarefa:
     nome: str
@@ -118,6 +128,10 @@ def tarefas_de_config(lista: list[dict]) -> tuple[list[Tarefa], list[str]]:
     return ok, erros
 
 
+class EmSegundoPlano(dict):
+    """Resultado de uma acao que so disparou o trabalho; o desfecho chega depois, por `Agenda.concluir`."""
+
+
 class Agenda:
     def __init__(self, caminho_estado: str | Path, tarefas: list[Tarefa],
                  substituir: Callable[[Path, Path], object] | None = None):
@@ -135,7 +149,7 @@ class Agenda:
     def _ler(self) -> dict:
         try:
             d = json.loads(self.caminho.read_text(encoding="utf-8"))
-            return d if isinstance(d, dict) else {}
+            return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
         except (OSError, ValueError):
             return {}
 
@@ -164,13 +178,13 @@ class Agenda:
                 if not t.ligada:
                     continue
                 e = self._estado.setdefault(t.nome, {})
-                if "ancora" not in e:
+                if _ancora(e) is None:  # ausente, ou texto que nao e data: vale como tarefa nova
                     e["ancora"] = agora.isoformat(timespec="seconds")
                     mudou = True
                     continue
                 if e.get("rodando"):
                     continue
-                ancora = datetime.fromisoformat(e["ancora"])
+                ancora = _ancora(e)
                 if ancora - agora > RECUO_TOLERADO:
                     e["ancora"] = agora.isoformat(timespec="seconds")
                     mudou = True
@@ -202,7 +216,7 @@ class Agenda:
         with self._trava:
             for t in self.tarefas.values():
                 e = self._estado.get(t.nome, {})
-                base = datetime.fromisoformat(e["ancora"]) if "ancora" in e else agora
+                base = _ancora(e) or agora
                 proxima, erro = None, {}
                 if t.ligada:
                     try:
@@ -218,6 +232,28 @@ class Agenda:
         return sorted(saida, key=lambda d: d["proxima"] or "9999")
 
     # ── executar ───────────────────────────────────────────────────────────
+
+    def concluir(self, nome: str, rodada: str, erro: str | None, contar: bool = True) -> None:
+        """O desfecho de um trabalho que a tarefa entregou a outra thread (`EmSegundoPlano`).
+
+        `rodada` e a ancora de quando ela foi disparada. Sem isto a agenda dizia ok e zerava
+        `falhas_seguidas` na entrega, e um reindex que falhava toda noite nao virava alerta (30/12/2026).
+        `contar=False`: a mesma falha ja foi somada por outro pedido desta tarefa.
+        """
+        with self._trava:
+            e = self._estado.setdefault(nome, {})
+            e["concluida_da"] = rodada
+            if erro is None:
+                e["ultimo_status"] = "ok"
+                e["falhas_seguidas"] = 0
+                e.pop("ultimo_erro", None)
+                e.pop("ultimo_detalhe", None)
+            else:
+                e["ultimo_status"] = "erro"
+                e["falhas_seguidas"] = int(e.get("falhas_seguidas", 0)) + int(contar)
+                e["ultimo_erro"] = erro
+                e.pop("ultimo_detalhe", None)
+            self._gravar()
 
     def executar(self, tarefa: Tarefa, executor: Callable[[dict], object],
                  agora: datetime | None = None) -> dict:
@@ -269,7 +305,12 @@ class Agenda:
             e["ultima_execucao"] = agora.isoformat(timespec="seconds")
             e["ultima_duracao_s"] = dur
             e["execucoes"] = int(e.get("execucoes", 0)) + 1
-            if erro is None:
+            if erro is None and isinstance(resultado, EmSegundoPlano):
+                # So foi entregue a outra thread: quem diz ok ou erro e `concluir`, que pode ter vindo antes.
+                e["ultimo_resultado"] = _resumo(dict(resultado))
+                if e.get("concluida_da") != e["ancora"]:
+                    e["ultimo_status"] = "em_segundo_plano"
+            elif erro is None:
                 e["ultimo_status"] = "ok"
                 e["falhas_seguidas"] = 0
                 e.pop("ultimo_erro", None)

@@ -64,9 +64,14 @@ fn read_server_token() -> String {
     cfg_path.push("config.json");
     std::fs::read_to_string(&cfg_path)
         .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(sem_bom(&raw)).ok())
         .and_then(|cfg| cfg.get("server_token").and_then(|v| v.as_str()).map(str::to_owned))
         .unwrap_or_default()
+}
+
+/// O texto sem a marca de ordem de bytes que o Bloco de Notas poe no comeco: o serde_json a recusa.
+fn sem_bom(texto: &str) -> &str {
+    texto.strip_prefix('\u{feff}').unwrap_or(texto)
 }
 
 fn venv_python() -> Result<PathBuf, SidecarError> {
@@ -154,7 +159,7 @@ fn config_dashboard_port_at(cfg_path: &std::path::Path) -> Result<u16, SidecarEr
         return Err(SidecarError::NoConfig);
     }
     let raw = std::fs::read_to_string(cfg_path).map_err(|_| SidecarError::PanelOff)?;
-    let cfg: serde_json::Value = serde_json::from_str(&raw).map_err(|_| SidecarError::PanelOff)?;
+    let cfg: serde_json::Value = serde_json::from_str(sem_bom(&raw)).map_err(|_| SidecarError::PanelOff)?;
     // Absent means a config written before this existed, which the Python side
     // reads as its own default rather than as "off". 0 is the explicit "off".
     let port = cfg

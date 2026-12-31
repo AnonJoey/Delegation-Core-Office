@@ -74,3 +74,49 @@ def test_notas_que_voltam_desfazem_o_aviso(vm, tmp_path):
         p.write_text(texto, encoding="utf-8")
     vm.reindex_vault()
     assert sumico.ler() is None
+
+
+def test_reindex_em_que_nada_entrou_e_falha_e_uma_nota_avulsa_nao(vm, monkeypatch):
+    monkeypatch.setattr(vm, "index_note", lambda *a, **k: False)
+    with pytest.raises(vault_mod.ReindexFalhou, match="20 failed"):
+        vm.reindex_vault(force=True)
+    (vm.cfg.vault / "Decisions" / "nova.md").write_text("texto novo")
+    assert vm.reindex_vault() == 0
+
+
+def test_as_mesmas_notas_que_nunca_entram_so_alertam_uma_vez(vm, monkeypatch):
+    def nova(i):
+        (vm.cfg.vault / "Decisions" / f"n{i}.md").write_text(f"texto {i}", encoding="utf-8")
+    monkeypatch.setattr(vm, "index_note", lambda *a, **k: False)
+    for i in range(10):
+        nova(i)
+    with pytest.raises(vault_mod.ReindexFalhou, match="10 failed"):
+        vm.reindex_vault()
+    assert vm.reindex_vault() == 0
+    nova(10)
+    with pytest.raises(vault_mod.ReindexFalhou, match="11 failed"):
+        vm.reindex_vault()
+
+
+def test_falha_que_comeca_junto_de_notas_novas_alerta_na_rodada_seguinte(vm, monkeypatch):
+    original = vm.index_note
+    for i in range(24):
+        (vm.cfg.vault / "Decisions" / f"n{i}.md").write_text(f"texto {i}", encoding="utf-8")
+    ruins = {f"Decisions/n{i}.md" for i in range(12)}
+    monkeypatch.setattr(vm, "index_note", lambda texto, meta, *a, **k: meta["path"] not in ruins and original(texto, meta, *a, **k))
+    assert vm.reindex_vault() == 12
+    with pytest.raises(vault_mod.ReindexFalhou, match="12 failed"):
+        vm.reindex_vault()
+    assert vm.reindex_vault() == 0
+
+
+def test_menos_notas_falhando_nao_alerta_de_novo(vm, monkeypatch):
+    original, ruins = vm.index_note, {f"Decisions/n{i}.md" for i in range(12)}
+    for i in range(12):
+        (vm.cfg.vault / "Decisions" / f"n{i}.md").write_text(f"texto {i}", encoding="utf-8")
+    monkeypatch.setattr(vm, "index_note", lambda texto, meta, *a, **k: meta["path"] not in ruins and original(texto, meta, *a, **k))
+    with pytest.raises(vault_mod.ReindexFalhou):
+        vm.reindex_vault()
+    ruins.discard("Decisions/n0.md")
+    assert vm.reindex_vault() == 1
+    assert vm.reindex_vault() == 0

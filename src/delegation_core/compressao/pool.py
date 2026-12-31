@@ -155,17 +155,21 @@ def _trabalho(conteudo: str, contexto: str, tipo: str, bias: float, guardar: boo
         execucao._COLETOR = None
 
 
-def _gravar_do_worker(volta: dict) -> dict:
+def _gravar_do_worker(volta: dict) -> dict | None:
     """Grava no processo do daemon o que o worker juntou, e devolve o resultado da compressao.
 
     A ordem importa: o original vai para a guarda ANTES de o texto comprimido, que aponta para
-    ele (`Retrieve more: hash=...`), chegar a quem pediu."""
+    ele (`Retrieve more: hash=...`), chegar a quem pediu. None se nao deu para guardar."""
     pendentes = volta.get("ccr") or []
     if pendentes:
-        from .ccr import Guarda
+        from .ccr import Guarda, GuardaIndisponivel
         g = Guarda()
         for chave, conteudo in pendentes:
-            g.put(chave, conteudo)
+            try:
+                g.put(chave, conteudo)
+            except GuardaIndisponivel as e:
+                logger.warning("saida nao comprimida, o original nao pode ser guardado (%s)", e)
+                return None
     return volta["resultado"]
 
 
@@ -232,6 +236,8 @@ async def comprimir(conteudo: str, contexto: str = "", tipo: str = "auto", bias:
         caiu = True
     finally:
         portao.sair()   # a vaga volta antes da queda para a thread, que nao usa worker
+    if not caiu and r is None:
+        return roteador.inteiro(conteudo)
     if caiu:
         return await asyncio.to_thread(roteador.comprimir, conteudo, contexto, tipo, bias, guardar, kompress)
     if kompress and _candidato_a_kompress(r):

@@ -132,19 +132,24 @@ def cmd_run(args):
     from . import filtro_de_log
     filtro_de_log.instalar()
 
-    if cfg.budget_mode == "auto" and calibracao.ler(cfg.tok_sec) == 0.0:
+    if cfg.budget_mode == "auto" and not cfg.is_agent_mode and calibracao.ler(cfg.tok_sec) == 0.0:
         from .engine import DelegationEngine
 
         async def _calibrate():
             engine = DelegationEngine(cfg)
             try:
                 logging.info("Auto-calibration: starting llama.cpp and measuring tok/sec...")
-                await engine.ensure_running()
-                await engine.calibrate()
+                if await engine.ensure_running():
+                    await engine.calibrate()
+                else:
+                    logging.warning("Auto-calibration skipped: the local model did not start")
             finally:
                 await engine.aclose()
 
-        asyncio.run(_calibrate())
+        try:
+            asyncio.run(_calibrate())
+        except Exception as e:  # noqa: BLE001 - busca e notas nao dependem do modelo local
+            logging.warning("Auto-calibration skipped (%s: %s); the default budgets apply", type(e).__name__, e)
 
     from . import instancia
     instancia.vigiar_pai_do_ambiente()
@@ -185,13 +190,19 @@ def cmd_update(args):
             return 1
         if ref:
             console.print(f"[bold]target[/bold]: {ref} ({'rollback' if reverter else canal})")
+            menos = 0 if reverter else canais.commits_a_menos(raiz, ref)
+            if menos:
+                console.print(f"[yellow]{ref} is OLDER than the current checkout: this goes back {menos} "
+                              f"commit(s). `delegation-core update --rollback` returns to it.[/yellow]")
+    # Importado antes: depois de um --rollback o arquivo em disco e o da versao antiga, que pode nao ter o modulo.
+    from . import chaves_novas
     resultado = installer.update(check_only=args.check, restart=not args.no_restart, ref=ref)
     estado = resultado.get("status")
 
     if estado == "cannot_locate_source":
         console.print(f"[red]Cannot update:[/red] {resultado['detail']}")
         return 1
-    if estado in ("refused_dirty_checkout", "refused_no_upstream"):
+    if estado in ("refused_dirty_checkout", "refused_no_upstream", "git_failed"):
         console.print(f"[yellow]Refused:[/yellow] {resultado['detail']}")
         return 1
 
@@ -230,8 +241,9 @@ def cmd_update(args):
                       f"-> run `delegation-core status` to confirm the new version.")
     else:
         console.print(f"\n[red]{estado}[/red]: {resultado.get('detail', '')}")
+    if resultado.get("service_left_stopped"):
+        console.print("[yellow]The daemon was not started.[/yellow] Start it with `delegation-core service start`.")
 
-    from . import chaves_novas
     for passo in resultado.get("steps", []):
         if passo.get("step") == "new_default_on":
             for linha in chaves_novas.linhas_de_aviso(passo):
@@ -448,7 +460,7 @@ def cmd_post_install(args):
     console.print(f"  service: {r['service'].get('status')}")
     for cliente, estado in r["clients"].items():
         console.print(f"  {cliente}: {estado.get('status')}")
-        if estado.get("status") == "not_configured":
+        if estado.get("detail"):
             console.print(f"    [dim]{estado.get('detail', '')}[/dim]")
     console.print("\n[green]Upgrade complete.[/green] Restart your MCP client to load the new code.")
     return 0
@@ -498,7 +510,7 @@ def cmd_uninstall(args):
         marca = "[green]OK[/green]  " if passo["ok"] else "[red]FALHOU[/red]"
         console.print(f"  {marca} {passo['step']}")
 
-    if estado in ("refused_vault_inside_config_dir", "refused_daemon_still_up"):
+    if estado.startswith("refused_"):
         console.print(f"\n[red]{estado}[/red]: {resultado['detail']}")
         return 1
     if estado == "nothing_to_uninstall":
@@ -508,6 +520,9 @@ def cmd_uninstall(args):
     console.print(f"\n[green]Uninstalled.[/green] {len(resultado.get('removed', []))} item(s) removed.")
     for chave, valor in resultado["kept"].items():
         console.print(f"  kept {chave}: {valor}")
+    if resultado.get("left"):
+        console.print(f"  still in {resultado['config_dir']}: {', '.join(resultado['left'])}")
+    console.print("  The MCP clients keep their delegation-core entry: remove it in each client's config.")
     for falha in resultado.get("failures", []):
         console.print(f"  [red]failed[/red] {falha['path']}: {falha['error']}")
     return 0 if estado == "ok" else 1
@@ -566,10 +581,14 @@ def cmd_clients(args):
 
     if args.claude_code:
         result = _clients.install_claude_code(cfg)
-        console.print(f"[green]claude-code[/green] {result['status']}: {result['path']}")
+        colour = "red" if result["status"] == "error" else "green"
+        console.print(f"[{colour}]claude-code[/{colour}] {result['status']}: {result['path']}")
         if result.get("replaced"):
             console.print(f"  [dim]replaced: {result['replaced']}[/dim]")
-        console.print("  [yellow]Reconnect the client for this to take effect.[/yellow]")
+        if result.get("detail"):
+            console.print(f"  [yellow]{result['detail']}[/yellow]")
+        elif result["status"] != "already-configured":
+            console.print("  [yellow]Reconnect the client for this to take effect.[/yellow]")
 
     if args.claude_desktop:
         result = _clients.install_claude_desktop(cfg)
@@ -582,10 +601,12 @@ def cmd_clients(args):
 
     if args.codex:
         result = _clients.install_codex(cfg)
-        console.print(f"[green]codex[/green] {result['status']}: {result['path']}")
-        if result.get("note"):
-            console.print(f"  [yellow]{result['note']}[/yellow]")
-            console.print(result["block"])
+        colour = "red" if result["status"] == "error" else "green"
+        console.print(f"[{colour}]codex[/{colour}] {result['status']}: {result['path']}")
+        if result.get("note") or result.get("detail"):
+            # Sem marcacao: o Rich lia `[mcp_servers.delegation-core]` como estilo e o cabecalho da tabela sumia.
+            console.print(f"  {result.get('note') or result['detail']}", style="yellow", markup=False)
+            console.print(result["block"], markup=False, highlight=False)
         console.print(f"  [yellow]Export the token before starting Codex:[/yellow] "
                       f"export {_clients.CODEX_TOKEN_ENV_VAR}={token}")
 
@@ -913,9 +934,13 @@ def cmd_reindex(args):
         console.print(f"[green]✓[/green]  {job.get('result')} notes indexed (by the daemon).")
         return
 
-    from .vault import VaultManager
+    from .vault import ReindexFalhou, VaultManager
     vault = VaultManager(cfg)
-    count = vault.reindex_vault(force=force, **({"aceitar_sumico": True} if aceitar else {}))
+    try:
+        count = vault.reindex_vault(force=force, **({"aceitar_sumico": True} if aceitar else {}))
+    except ReindexFalhou as e:
+        console.print(f"[red]Reindex failed:[/red] {e}", highlight=False)
+        sys.exit(1)
     console.print(f"[green]✓[/green]  {count} notes indexed.")
 
 
@@ -1180,18 +1205,30 @@ def cmd_relink(args):
                     lambda msg: console.print(f"[dim]{msg}[/dim]"))
     if job is not None:
         r = job.get("result") or {}
-        console.print(f"[green]✓[/green]  {r.get('linked_notes', 0)} notes updated, "
+        if r.get("error"):
+            console.print(f"[red]{r['error']}[/red]")
+            return 1
+        console.print(f"[green]✓[/green]  {r.get('updated', 0)} notes updated, "
                       f"{r.get('links_added', 0)} links added (by the daemon).")
         return
 
     vault  = VaultManager(cfg)
     result = relink_folder(vault, args.folder, days=days,
                            min_similarity=min_sim, max_links_per_note=max_links)
-    console.print(f"[green]✓[/green]  {result.get('linked_notes', 0)} notes updated, "
+    if result.get("error"):
+        console.print(f"[red]{result['error']}[/red]")
+        return 1
+    console.print(f"[green]✓[/green]  {result.get('updated', 0)} notes updated, "
                   f"{result.get('links_added', 0)} links added.")
     if result.get("errors"):
         for e in result["errors"]:
             console.print(f"  [red]{e}[/red]")
+
+
+def _cru(texto) -> str:
+    """Texto da nota dentro de uma linha do rich: `[x]` some e `[/etc]` derruba o comando, lidos como marcacao."""
+    from rich.markup import escape
+    return escape(str(texto))
 
 
 def cmd_search(args):
@@ -1230,8 +1267,8 @@ def cmd_search(args):
     for h in hits:
         # achada so pelas palavras nao tem similaridade: "0.00" pareceria um acerto ruim
         nota = f"{h['similarity']:.2f}" if h.get("similarity") else "words"
-        console.print(f"[bold]{h['title']}[/bold]  [dim]({nota}) {h['path']}[/dim]")
-        console.print(f"  {h['snippet'][:240].strip()}")
+        console.print(f"[bold]{_cru(h['title'])}[/bold]  [dim]({nota}) {_cru(h['path'])}[/dim]")
+        console.print("  " + _cru(h["snippet"][:240].strip()))
         console.print()
 
 
@@ -1249,6 +1286,9 @@ def cmd_compress(args):
 
     raw = _read_content(args.file, "content to compress")
     limit = 1500 if cfg.is_cpu_budget else 6000
+    if len(raw) > limit:
+        print(f"compress: only the first {limit} of {len(raw)} characters are read; split the text to cover the rest",
+              file=sys.stderr)
 
     async def _run():
         engine = DelegationEngine(cfg)
@@ -1264,29 +1304,16 @@ def cmd_compress(args):
         finally:
             await engine.aclose()
 
-    result = asyncio.run(_run())
-    console.print(result)
+    print(asyncio.run(_run()))
 
 
 # ── note ─────────────────────────────────────────────────────────────────────
 
 def _inject_related_links(vault, note_path, rel_path: str, folder: str, stem: str) -> None:
-    """Best-effort forward wikilinks + backlinks after a direct CLI write, mirroring
-    server.py's _post_write_links(): BGE search only, no llama.cpp call needed."""
-    from .linker import inject_backlinks, wikilinks
-    from .notes import gravar_nota
-    try:
-        content = note_path.read_text(encoding="utf-8-sig")
-        hits = [h for h in vault.search(content[:600], limit=6) if h.get("path") != rel_path][:5]
-        links = wikilinks(hits, vault.cfg.merge_threshold, vault.cfg.vault)
-        if links:
-            updated = content.rstrip() + f"\n\n## Related\n{links}\n"
-            gravar_nota(note_path, updated)
-            vault.index_note(updated, {"title": stem, "path": rel_path, "folder": folder})
-            inject_backlinks(vault, stem, [h["path"] for h in hits
-                                           if h.get("similarity", 0) >= vault.cfg.merge_threshold])
-    except Exception:
-        pass  # best-effort, matches server.py's tolerance for this step
+    """Delegate to notewriter.post_write_links so CLI and server share one link-injection path."""
+    from .notewriter import post_write_links
+
+    post_write_links(vault, note_path, rel_path, folder, stem)
 
 
 def cmd_note_write(args):
@@ -1367,7 +1394,8 @@ def cmd_note_read(args):
         for c in erro.get("candidates", []):
             console.print(f"  {c}")
         sys.exit(1)
-    console.print(alvo.read_text(encoding="utf-8"))
+    from .notes import ler_nota
+    print(ler_nota(alvo))  # sem o rich, que tirava `[x]` e `[[link]]` e quebrava linha na largura do terminal
 
 
 def cmd_note_update(args):
@@ -1431,7 +1459,7 @@ def cmd_note_list(args):
         console.print("[dim]No notes.[/dim]")
         return
     for n in notes:
-        console.print(f"[bold]{n['title']}[/bold]  [dim]{n['date']}  {n['path']}[/dim]")
+        console.print(f"[bold]{_cru(n['title'])}[/bold]  [dim]{n['date']}  {_cru(n['path'])}[/dim]")
 
 
 def cmd_note_find_similar(args):
@@ -1464,7 +1492,7 @@ def cmd_note_find_similar(args):
         console.print("[dim]No similar notes found.[/dim]")
         return
     for r in results:
-        console.print(f"[bold]{r['title']}[/bold]  [dim]({r['similarity']:.2f}) {r['path']}[/dim]")
+        console.print(f"[bold]{_cru(r['title'])}[/bold]  [dim]({r['similarity']:.2f}) {_cru(r['path'])}[/dim]")
 
 
 # ── graph ────────────────────────────────────────────────────────────────────
@@ -1681,6 +1709,8 @@ def cmd_embed_model(args):
     collection = collection_name_for(target)
     if target == cfg.bge_model:
         console.print(f"[yellow]Já em uso:[/yellow] {target}")
+        if args.reindex:  # e o que a propria troca manda rodar quando a colecao nova esta vazia
+            _reindex_everything(console, cfg)
         return
 
     previous, previous_threshold = cfg.bge_model, cfg.search_threshold
@@ -1748,11 +1778,15 @@ def _reindex_everything(console, cfg):
     import json
     from .config import CONFIG_DIR
     from .ingest import IngestManager
-    from .vault import VaultManager
+    from .vault import ReindexFalhou, VaultManager
 
     vault = VaultManager(cfg)
     console.print(f"  reindexando {cfg.vault_path} ...")
-    count = vault.reindex_vault(force=True)
+    try:
+        count = vault.reindex_vault(force=True)
+    except ReindexFalhou as e:
+        console.print(f"  [red]Reindex failed:[/red] {e}", highlight=False)
+        sys.exit(1)
     console.print(f"  [green]✓[/green]  {count} notas indexadas")
 
     registry_path = CONFIG_DIR / "ingested_sources.json"
@@ -1783,7 +1817,7 @@ def _reindex_everything(console, cfg):
         missing = _source_row_count(vault, source) == 0
         recovered += missing
         result = ingest.ingest(source, recursive=meta.get("recursive", True),
-                               force=missing)
+                               force=missing, exclude=meta.get("exclude") or None)
         total += result.get("indexed", 0)
     if registry:
         note = f" ({recovered} recuperada(s) do zero)" if recovered else " (nenhuma faltando)"
@@ -2088,7 +2122,7 @@ def cmd_graph_report(args):
     if "error" in result:
         console.print(f"[red]Error:[/red] {result['error']}")
         sys.exit(1)
-    console.print(result["report"])
+    print(result["report"])
 
 
 def cmd_graph_affected(args):
@@ -2108,7 +2142,7 @@ def cmd_graph_affected(args):
     if "error" in result:
         console.print(f"[red]Error:[/red] {result['error']}")
         sys.exit(1)
-    console.print(result["report"])
+    print(result["report"])
 
 
 def cmd_graph_hook_install(args):
@@ -2156,7 +2190,7 @@ def _process_tracker():
     cfg = Config.load()
     if not cfg.is_configured():
         return None
-    return ProcessTracker(cfg.processes_path)
+    return ProcessTracker(cfg.processes_path, cfg)
 
 
 def _processos_desligados() -> bool:
@@ -2214,7 +2248,7 @@ def cmd_process_list(args):
     for p in processes:
         done = sum(s["done"] for s in p["steps"]) if p["steps"] else 0
         total = len(p["steps"])
-        console.print(f"[bold]{p['id']}[/bold]  {p['name']}  [dim]({done}/{total}: {p['status']})[/dim]")
+        console.print(f"[bold]{p['id']}[/bold]  {_cru(p['name'])}  [dim]({done}/{total}: {p['status']})[/dim]")
 
 
 def cmd_process_update(args):
@@ -2249,7 +2283,7 @@ def cmd_process_get(args):
     if proc is None:
         console.print(f"[red]Not found:[/red] {args.process_id}")
         sys.exit(1)
-    console.print(json.dumps(proc, indent=2))
+    print(json.dumps(proc, indent=2))
 
 
 def construir_parser():
@@ -2674,7 +2708,12 @@ def main():
         else:
             p_session.print_help()
     elif args.command in extras:
-        return extras[args.command](args) or 0
+        from .arquivos_json import ArquivoIlegivel
+        try:
+            return extras[args.command](args) or 0
+        except ArquivoIlegivel as e:
+            print(e, file=sys.stderr)
+            return 1
     elif args.command in dispatch:
         # O retorno inteiro do comando e o codigo de saida do processo. bool e subclasse
         # de int e nao e codigo (True viraria 1); dict e texto tambem nao.

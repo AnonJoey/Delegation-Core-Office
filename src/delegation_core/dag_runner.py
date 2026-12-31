@@ -7,6 +7,7 @@ retentativas automáticas e persistência de histórico de execuções em SQLite
 from __future__ import annotations
 
 import os
+import shlex
 import sqlite3
 import subprocess
 import time
@@ -18,7 +19,7 @@ from typing import Dict, List, Optional, Any
 import networkx as nx
 import yaml
 
-from .procs import sem_janela
+from .procs import rodar_com_prazo
 
 DB_PATH = Path(os.environ.get("DELEGATION_CORE_HOME") or Path.home() / ".delegation_core") / "dag_executions.db"
 
@@ -83,6 +84,32 @@ class DAGExecutionError(Exception):
     pass
 
 
+def _comando(passo: str, valor) -> str:
+    """O `command` do YAML como linha de shell. A lista (`[touch, a b]`) vira uma linha com cada argumento entre aspas:
+    dada como lista ao shell, so o primeiro item rodava e o passo saia `success` (30/12/2026)."""
+    if isinstance(valor, list) and valor and not any(isinstance(x, (list, dict)) or x is None for x in valor):
+        if len(valor) == 1 and isinstance(valor[0], str):
+            return valor[0]  # `[a && b]` ja rodava como linha de shell, e segue assim
+        partes = [str(x).lower() if isinstance(x, bool) else str(x) for x in valor]
+        return subprocess.list2cmdline(partes) if os.name == "nt" else shlex.join(partes)
+    if isinstance(valor, str):
+        return valor
+    raise ValueError(f"step '{passo}': `command` must be text or a list of arguments, got {valor!r}. "
+                     f"Quote it when YAML reads it as something else (command: \"true\").")
+
+
+def _dependencias(valor) -> list[str]:
+    """`depends_on: build` e o mesmo que `[build]`: lido como lista, cada letra virava um passo."""
+    return [str(x) for x in (valor if isinstance(valor, list) else [] if valor is None else [valor])]
+
+
+def _guardar(texto: str, teto: int = 2000) -> str:
+    """O comeco e o fim de uma saida longa. O erro costuma estar no fim, que era a parte cortada."""
+    if len(texto) <= teto:
+        return texto
+    return f"{texto[:500]}\n[... {len(texto) - teto} characters left out ...]\n{texto[500 - teto:]}"
+
+
 class DAGRunner:
     """Executor de fluxos baseados em grafos direcionados acíclicos."""
 
@@ -96,7 +123,7 @@ class DAGRunner:
         if not isinstance(data, dict):
             raise ValueError("O conteúdo YAML deve definir um dicionário no topo.")
 
-        name = data.get("name", "unnamed_workflow")
+        name = data.get("name") or "unnamed_workflow"
         raw_steps = data.get("steps", [])
         if not raw_steps:
             raise ValueError("O workflow deve conter ao menos um passo em 'steps'.")
@@ -106,9 +133,9 @@ class DAGRunner:
             if not isinstance(s, dict) or "id" not in s or "command" not in s:
                 raise ValueError("Cada passo deve conter 'id' e 'command'.")
             steps.append(DAGStep(
-                id=s["id"],
-                command=s["command"],
-                depends_on=s.get("depends_on", []),
+                id=str(s["id"]),
+                command=_comando(s["id"], s["command"]),
+                depends_on=_dependencias(s.get("depends_on")),
                 timeout=int(s.get("timeout", 120)),
                 retries=int(s.get("retries", 0)),
                 cwd=s.get("cwd")
@@ -123,6 +150,9 @@ class DAGRunner:
 
         step_map: Dict[str, DAGStep] = {}
         for s in workflow.steps:
+            if s.id in step_map:
+                # O segundo tomava o lugar do primeiro, que nunca rodava, e o fluxo respondia `success`.
+                raise DAGExecutionError(f"Passo '{s.id}' aparece mais de uma vez no workflow.")
             step_map[s.id] = s
             g.add_node(s.id)
             for dep in s.depends_on:
@@ -151,33 +181,36 @@ class DAGRunner:
 
         step_results: Dict[str, bool] = {}
 
-        for step_id in order:
-            step = step_map[step_id]
-            # Verificar se alguma dependência falhou
-            deps_failed = any(not step_results.get(dep, False) for dep in step.depends_on)
-            if deps_failed:
-                self._record_step(run_id, step_id, "skipped", 0.0, -1, "", "Dependência anterior falhou.")
-                step_results[step_id] = False
-                continue
+        try:
+            for step_id in order:
+                step = step_map[step_id]
+                # Verificar se alguma dependência falhou
+                deps_failed = any(not step_results.get(dep, False) for dep in step.depends_on)
+                if deps_failed:
+                    self._record_step(run_id, step_id, "skipped", 0.0, -1, "", "Dependência anterior falhou.")
+                    step_results[step_id] = False
+                    continue
 
-            success, duration_ms, code, out, err = self._run_single_step(step)
-            step_results[step_id] = success
-            self._record_step(run_id, step_id, "success" if success else "failed", duration_ms, code, out, err)
+                success, duration_ms, code, out, err = self._run_single_step(step)
+                step_results[step_id] = success
+                self._record_step(run_id, step_id, "success" if success else "failed", duration_ms, code, out, err)
+        except BaseException as e:
+            # Sem isto a rodada ficava `running` para sempre.
+            self._fechar_rodada(run_id, "failed", step_results, str(e) or type(e).__name__)
+            raise
 
-        finished_at = time.time()
-        final_status = "success" if all(step_results.values()) else "failed"
-        completed_cnt = sum(1 for v in step_results.values() if v)
+        self._fechar_rodada(run_id, "success" if all(step_results.values()) else "failed", step_results)
+        return run_id
 
+    def _fechar_rodada(self, run_id: str, status: str, resultados: Dict[str, bool], erro: str = "") -> None:
         conn = _get_db(self.db_path)
         conn.execute("""
             UPDATE dag_runs
-            SET status = ?, completed_steps = ?, finished_at = ?
+            SET status = ?, completed_steps = ?, finished_at = ?, error = ?
             WHERE run_id = ?
-        """, (final_status, completed_cnt, finished_at, run_id))
+        """, (status, sum(1 for v in resultados.values() if v), time.time(), erro or None, run_id))
         conn.commit()
         conn.close()
-
-        return run_id
 
     def _run_single_step(self, step: DAGStep):
         if not step.command or "\x00" in step.command:
@@ -200,14 +233,11 @@ class DAGRunner:
         while attempts < max_attempts:
             attempts += 1
             try:
-                proc = subprocess.run(
-                    step.command,
+                proc = rodar_com_prazo(
+                    step.command, step.timeout,
                     shell=True,
-                    capture_output=True,
                     text=True, encoding="utf-8", errors="replace",
-                    timeout=step.timeout,
                     cwd=resolved_cwd,
-                    **sem_janela(),
                 )
                 last_code = proc.returncode
                 last_out = proc.stdout
@@ -226,11 +256,13 @@ class DAGRunner:
         return False, duration_ms, last_code, last_out, last_err
 
     def _record_step(self, run_id: str, step_id: str, status: str, duration_ms: float, code: int, out: str, err: str):
+        from .segredos import redigir
+        out, err = redigir(out or "")[0], redigir(err or "")[0]
         conn = _get_db(self.db_path)
         conn.execute("""
             INSERT OR REPLACE INTO dag_step_runs (run_id, step_id, status, duration_ms, exit_code, output, error)
             VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, (run_id, step_id, status, duration_ms, code, out[:2000], err[:2000]))
+        """, (run_id, step_id, status, duration_ms, code, _guardar(out), _guardar(err)))
         conn.commit()
         conn.close()
 

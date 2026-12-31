@@ -326,6 +326,8 @@ def _processos_do_daemon(status: str):
             dados = json.loads(r.read().decode("utf-8"))
     except Exception:
         return None
+    if isinstance(dados, dict) and dados.get("registry_enabled") is False:
+        return []  # o registro esta desligado la: a secao mandaria chamar process_update, que nao existe
     lista = dados.get("processes") if isinstance(dados, dict) else None
     return [p for p in lista if isinstance(p, dict)] if isinstance(lista, list) else None
 

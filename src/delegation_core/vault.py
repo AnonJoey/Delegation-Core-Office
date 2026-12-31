@@ -60,6 +60,7 @@ logger = logging.getLogger("vault")
 from . import notes
 from .contagem_vault import contagens
 from .cabeca_da_nota import sem_frontmatter
+from .codificacao import decodificar_para_gravar
 from .notes import (  # noqa: F401
     _CHUNK_SUFFIX_RE,
     _CODE_SPAN_RE,
@@ -79,7 +80,10 @@ from .notes import (  # noqa: F401
     client_slug,
     compose_note,
     ingested_link_stems,
+    ler_nota,
     link_names_for_stem,
+    nome_de_link,
+    pasta_da_nota,
     resolve_in_vault,
     resolve_vault_folder,
     safe_filename,
@@ -106,6 +110,18 @@ def _load_registry_for_links() -> dict:
     sem tocar em disco. Import tardio: o `ingest` nao precisa carregar junto."""
     from .ingest import _load_registry
     return _load_registry()
+
+
+def _mtime(f: Path) -> float:
+    """O mtime, ou 0 para o arquivo que nao se le: um atalho sem alvo derrubava a listagem inteira."""
+    try:
+        return f.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+class ReindexFalhou(RuntimeError):
+    """O reindex terminou sem conseguir gravar nota nenhuma."""
 
 
 class VaultManager:
@@ -544,8 +560,17 @@ class VaultManager:
             esperado_texto = texto_indexavel(content)
             if not esperado_texto:
                 return False
-            guardado = self.collection.get(where={"path": rel}, include=["documents"])
+            guardado = self.collection.get(where={"path": rel}, include=["documents", "metadatas"])
             ids = guardado.get("ids") or []
+            # Linha com a pasta ou o titulo de uma escrita antiga: nao e igual, mesmo com o texto igual.
+            # Reindexar custa pouco, porque o vetor de texto igual e reaproveitado.
+            pasta = pasta_da_nota(rel, self.cfg.vault_folders) if "/" in rel else ""
+            titulo = self._parse_frontmatter(content).get("title")
+            for m in guardado.get("metadatas") or []:
+                if pasta and (m or {}).get("folder") != pasta:
+                    return False
+                if titulo and (m or {}).get("title") != titulo:
+                    return False
             docs = guardado.get("documents") or []
             if len(ids) != len(docs):
                 return False
@@ -710,6 +735,14 @@ class VaultManager:
         # the sloppier callers did.
         if chunkable and content:
             fm = self._parse_frontmatter(content)
+            # A pasta e o titulo saem daqui, com a regra do reindex, e nao de quem chama: cada caminho de
+            # escrita mandava uma convencao (pasta de topo, nome do pai, caminho do pai; nome do arquivo ou
+            # titulo), e o filtro `folder` da busca e igualdade exata. Um vault_update_note numa nota de
+            # subpasta a tirava do filtro, e as vizinhas que ganhavam o link de volta tambem (29/12/2026).
+            if "/" in raw_path:
+                metadata = {**metadata, "folder": pasta_da_nota(raw_path, self.cfg.vault_folders)}
+            if fm.get("title"):
+                metadata = {**metadata, "title": fm["title"]}
             if "client" not in metadata and "client" in fm:
                 declared = fm.get("client", "")
                 slug = client_slug(declared, aliases)
@@ -1046,6 +1079,7 @@ class VaultManager:
         count = 0
         skipped = 0
         igual = 0
+        falhou: set[str] = set()
         on_disk: set[str] = set()
 
         for folder in self.cfg.vault_folders:
@@ -1060,12 +1094,16 @@ class VaultManager:
             for f in folder_path.rglob("*.md"):
                 rel = f.relative_to(self.cfg.vault).as_posix()
                 on_disk.add(rel)
-                mtime = f.stat().st_mtime
+                try:
+                    mtime = f.stat().st_mtime
+                except OSError as e:   # atalho sem alvo (a trava do Emacs, `.#nota.md`) ou nota apagada no meio
+                    logger.warning("Could not stat %s: %s", f.name, e)
+                    continue
                 if not force and abs(state.get(rel, 0) - mtime) < 0.001:
                     skipped += 1
                     continue
                 try:
-                    content = f.read_text(encoding="utf-8-sig")
+                    content = ler_nota(f)
                     if not force and self._indexada_igual(rel, content):
                         # So a data mudou. Carimba a data nova e nao reembute.
                         state[rel] = mtime
@@ -1088,9 +1126,13 @@ class VaultManager:
                         # deleted but not rewritten hides it from every later
                         # incremental run — the note would stay missing from search
                         # until someone thought to force a full reindex.
+                        falhou.add(rel)
                         logger.warning("Index write failed for %s — left unstamped for retry", rel)
                 except Exception as e:
+                    falhou.add(rel)
                     logger.warning("Could not index %s: %s", f.name, e)
+        if falhou:
+            logger.warning("Reindex: %d note(s) could not be read or indexed; left for the next run", len(falhou))
 
         try:
             with _chroma_write_lock:
@@ -1171,8 +1213,7 @@ class VaultManager:
 
         # Mesclar, e nao sobrescrever: a passagem acima leva minutos, e um
         # `stamp_indexed` de outra thread nesse meio tempo era perdido aqui.
-        # Em `force` (ou esquema trocado) o descarte e deliberado, entao o
-        # estado em disco e ignorado de proposito.
+        # Em `force` (ou esquema trocado) o estado em disco e ignorado de proposito.
         def resultado_da_passagem(estado):
             base = {} if descartou_o_estado else estado
             base.update(state)
@@ -1180,9 +1221,15 @@ class VaultManager:
             return base
         self._update_index_state(resultado_da_passagem)
         if skipped or igual:
-            logger.info("Reindex: %d indexed, %d unchanged (skipped), "
-                        "%d with new mtime but same text (stamped only)",
+            logger.info("Reindex: %d indexed, %d unchanged (skipped), %d with new mtime but same text (stamped only)",
                         count, skipped, igual)
+        # Nada entrou: o servidor de embedding caiu, o disco encheu. Devolver 0 dizia "feito" a agenda, ao job e a
+        # reconstrucao, que apagava o pedido. Nota avulsa que nunca entra nao repete o alerta em toda rodada.
+        ditas = getattr(self, "_falharam", set())  # as que ja alertaram nao alertam de novo
+        alerta = falhou and not count and (not (skipped or igual) or (falhou - ditas and len(falhou) >= 10))
+        self._falharam = falhou if alerta or not falhou else ditas
+        if alerta:
+            raise ReindexFalhou(f"{len(falhou)} failed and no note was written to the index; the log has the reason for each")
         return count
 
     # ── maintenance helpers ───────────────────────────────────────────────────
@@ -1212,7 +1259,7 @@ class VaultManager:
         if not folder_path.exists():
             return []
         from .facetas import data_do_arquivo  # pela data da nota: o mtime muda com o sync e a manutencao
-        files = sorted(folder_path.rglob("*.md"), key=lambda f: (data_do_arquivo(f), f.stat().st_mtime), reverse=True)
+        files = sorted(folder_path.rglob("*.md"), key=lambda f: (data_do_arquivo(f), _mtime(f)), reverse=True)
         return [self._note_row(f) for f in files[:limit]]
 
     def _note_row(self, f: Path) -> dict:
@@ -1270,7 +1317,7 @@ class VaultManager:
         if not target.is_dir():
             return {"error": f"Not a directory: {dir_rel}"}
 
-        files = sorted(target.glob("*.md"), key=lambda f: f.stat().st_mtime, reverse=True)
+        files = sorted(target.glob("*.md"), key=_mtime, reverse=True)
         page = files[offset:offset + limit]
         return {"dir": dir_rel, "total": len(files), "offset": offset,
                 "limit": limit, "has_more": offset + len(page) < len(files),
@@ -1331,7 +1378,8 @@ class VaultManager:
         Broken outbound links are returned rather than dropped — 63 of them exist
         and a panel that silently omitted them would misreport the note.
         """
-        target = resolve_in_vault(self.cfg.vault, rel_path)
+        from .nome_de_nota import grafia_do_disco
+        target = resolve_in_vault(self.cfg.vault, grafia_do_disco(self.cfg.vault, rel_path) or rel_path)
         if target is None:
             return {"error": f"Path outside the vault: {rel_path}"}
         if not target.is_file():
@@ -1339,31 +1387,32 @@ class VaultManager:
 
         by_stem = self.resolvable_link_targets()
         own_stem = target.stem.lower()
-        own_text = target.read_text(encoding="utf-8-sig", errors="ignore")
+        own_text = ler_nota(target)
         outbound = []
         for link in _countable_wikilinks(own_text):
-            hit = by_stem.get(link.strip().lower())
+            hit = by_stem.get(nome_de_link(link))
             outbound.append({"target": link.strip(),
-                             "path": hit.relative_to(self.cfg.vault).as_posix() if hit else None,
+                             "path": None if hit is None else (hit.relative_to(self.cfg.vault).as_posix()
+                                                               if hit.is_relative_to(self.cfg.vault) else str(hit)),
                              "broken": hit is None})
 
         # Iterate distinct files, not by_stem keys: an aliased note appears under
         # every one of its names, which listed it once per alias.
         # A link may address this note by stem or by any alias it declares.
         own_names = link_names_for_stem(own_stem) | {
-            a.lower() for a in frontmatter_aliases(own_text)}
+            nome_de_link(a) for a in frontmatter_aliases(own_text)}
 
         # Iterate distinct files, not by_stem keys: an aliased note appears under
         # every one of its names, which listed it once per alias.
         inbound = []
         for f in dict.fromkeys(by_stem.values()):
-            if f == target:
+            if f == target or not f.is_relative_to(self.cfg.vault):  # documento de `external_link_dirs`
                 continue
             try:
-                content = f.read_text(encoding="utf-8-sig", errors="ignore")
+                content = ler_nota(f)
             except OSError:
                 continue
-            if any(t.strip().lower() in own_names for t in _countable_wikilinks(content)):
+            if any(nome_de_link(t) in own_names for t in _countable_wikilinks(content)):
                 inbound.append(self._note_row(f))
 
         inbound.sort(key=lambda n: n["title"].lower())
@@ -1379,7 +1428,7 @@ class VaultManager:
             return {"count": 0, "files": [], "unsupported": [], "inbox_path": str(inbox)}
 
         supported, unsupported = [], []
-        for f in sorted(inbox.iterdir(), key=lambda f: f.stat().st_mtime, reverse=True):
+        for f in sorted(inbox.iterdir(), key=_mtime, reverse=True):
             if not f.is_file():
                 continue
             entry = {
@@ -1401,13 +1450,15 @@ class VaultManager:
         vault_update_note, and vault_find_similar all silently miss any note
         nested one level down (e.g. research/Client/...).
         """
+        from .nome_de_nota import forma
         matches: list[Path] = []
+        procurado = forma(note_name)
         for folder in self.cfg.vault_folders:
             folder_path = self.cfg.vault / folder
             if not folder_path.exists():
                 continue
             for f in folder_path.rglob("*.md"):
-                if note_name.lower() in f.name[:-3].lower():
+                if procurado in forma(f.name[:-3]):
                     matches.append(f)
         if len(matches) > 1:
             logger.warning(
@@ -1428,7 +1479,7 @@ class VaultManager:
         if erro:
             return [erro]
         try:
-            source_content = f.read_text(encoding="utf-8-sig")
+            source_content = ler_nota(f)
         except Exception as e:
             return [{"error": f"Could not read note: {note_name} — {e}"}]
         source_path = f.relative_to(self.cfg.vault).as_posix()
@@ -1436,10 +1487,15 @@ class VaultManager:
         # caracteres era title, date, written_by e aliases, iguais em toda nota
         # gerada pelo mesmo agente, e as "parecidas" saiam parecidas no cabecalho.
         hits = self.search(sem_frontmatter(source_content)[:1000], limit=limit + 1, snippet_chars=snippet_chars)
+        if hits and "error" in hits[0]:
+            return hits  # o indice falhou: lista vazia diria que nao ha nota parecida
         return [h for h in hits if h.get("path") != source_path and h.get("similarity", 0) >= threshold][:limit]
 
-    def update_note(self, note_name: str, append_content: str) -> dict:
+    def update_note(self, note_name: str, append_content: str, conferir=None) -> dict:
         """Append content to an existing note and re-index it.
+
+        `conferir`, quando passado, recebe os bytes lidos e devolve um erro ou None: a conferencia do
+        `expected_hash` e a escrita usam a mesma leitura.
 
         O nome segue `nome_de_nota.resolver_unica`: parte que varias notas tem e recusada
         com os candidatos, em vez de cair na primeira delas.
@@ -1450,7 +1506,16 @@ class VaultManager:
             return erro
         folder = f.parent.name
         try:
-            existing = f.read_text(encoding="utf-8-sig")
+            dados = f.read_bytes()
+            conflito = conferir(dados) if conferir else None
+            if conflito:
+                return conflito
+            existing = decodificar_para_gravar(dados)
+            cru = dados.removeprefix(b"\xef\xbb\xbf").decode("utf-8", "replace")
+            if cru.replace("\r\n", "\n").replace("\r", "\n") != existing:
+                # outra codificacao: o arquivo passa a UTF-8, e os bytes de antes ficam no historico
+                from .historico_vault import guardar_versao
+                guardar_versao(self.cfg, f.relative_to(self.cfg.vault).as_posix(), dados, "antes de passar a UTF-8")
             stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
             append_content = append_content.replace("\x00", " ")  # o .md nao leva NUL, como o indice
             # O texto anexado passa pela mesma cobertura de segredo que write_note e save_note: este

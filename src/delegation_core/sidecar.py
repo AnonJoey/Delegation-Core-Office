@@ -78,7 +78,7 @@ def resolve_folder_hint(hint, vault_folders: list) -> str | None:
     Subcaminho e preservado: `meetings/Nortex/2026-2027` continua valendo, e so
     o segmento raiz e canonizado.
     """
-    if not hint or not isinstance(hint, str):
+    if not hint or not isinstance(hint, str) or ".." in hint.replace("\\", "/").split("/"):
         return None
     partes = hint.strip("/").split("/", 1)
     from .config import resolve_folder

@@ -25,19 +25,23 @@ import json
 import logging
 import os
 import re
+import shutil
 import stat
 import sys
 import tempfile
 import threading
 import unicodedata
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from .codificacao import decodificar, decodificar_para_gravar
 from . import locking
 from .arquivos_json import substituir
 
 logger = logging.getLogger("notes")
 
-_INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+# `#`, `^`, `[` e `]` valem em arquivo e nao em link: `[[PR #62]]` aponta para `PR `, e a nota nasce sem quem a ache.
+_INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*#^\[\]\x00-\x1f]')
+_INVALID_ANTIGOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 # v0.12: a vault note is stored as one row per chunk, keyed "<rel path>::chunk_N".
 # Anchored at the end because "::" is a legal character in a POSIX filename — an
@@ -63,7 +67,11 @@ _EXTRA_CHUNK_SUFFIX_RE = re.compile(r"::chunk_(?!0$)\d+$")
 # shifted inline pairing for the rest of the file and exposed the `[[...]]`
 # examples in it as "broken links". Lookarounds pin the run to its exact length so
 # ``` never closes against one backtick of a longer run.
-_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:.*?)(?<!`)\1(?!`)", re.DOTALL)
+#
+# Trecho de uma ou duas crases nao atravessa linha em branco: em Markdown o codigo inline fica no paragrafo, e uma
+# crase sem par casava com a primeira de outro paragrafo. Tres ou mais (cerca) atravessam.
+_CODE_SPAN_RE = re.compile(r"(?<!`)(`{3,})(?!`).*?(?<!`)\1(?!`)"
+                           r"|(?<!`)(`{1,2})(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\2(?!`)", re.DOTALL)
 # O alvo so conta se o link FECHA com ]] na mesma linha (medido em 19/10/2026 num vault de
 # 39.878 notas: 5 dos 103 "quebrados" nao tinham ocorrencia fechada). O `\|` de tabela
 # do Obsidian (`[[a\|b]]`) entrega `a`, nao `a\`.
@@ -104,6 +112,24 @@ def _countable_wikilinks(content: str) -> list[str]:
 _DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[-_ ]")
 
 
+def nome_de_link(nome: str) -> str:
+    """O nome de um link ou de uma nota para comparar: sem caixa e com o acento numa forma so.
+
+    Um arquivo vindo de Mac guarda o acento separado da letra, e o `[[link]]` digitado noutra maquina nao:
+    comparados crus, o link contava como quebrado e a renomeacao nao o reescrevia (30/12/2026).
+    """
+    return unicodedata.normalize("NFC", (nome or "").strip()).lower()
+
+
+def pasta_da_nota(rel: str, pastas) -> str:
+    """A pasta configurada que contem a nota (a mais funda), ou a primeira parte do caminho sem nenhuma.
+
+    `vault_folders` aceita `Reference/sub`, e o filtro `folder` da busca e igualdade exata.
+    """
+    donas = [p.strip("/") for p in pastas or [] if rel.startswith(p.strip("/") + "/")]
+    return max(donas, key=len) if donas else rel.split("/", 1)[0]
+
+
 def link_names_for_stem(stem: str) -> set[str]:
     """Every name a note with this filename stem can be linked by, lowercased.
 
@@ -116,7 +142,7 @@ def link_names_for_stem(stem: str) -> set[str]:
     backlinks panel called nine live targets missing while the health count did
     not, which is the exact class of drift this centralises away.
     """
-    s = (stem or "").strip().lower()
+    s = nome_de_link(stem)
     if not s:
         return set()
     names = {s}
@@ -267,7 +293,7 @@ _NOMES_RESERVADOS_WINDOWS = frozenset(
 )
 
 
-def safe_filename(title: str, max_len: int = 50) -> str:
+def safe_filename(title: str, max_len: int = 50, antigo: bool = False) -> str:
     """Sanitize a title into a filesystem-safe filename stem.
 
     Truncation cuts on a word boundary when one is available, then strips
@@ -278,7 +304,8 @@ def safe_filename(title: str, max_len: int = 50) -> str:
     Um titulo que e nome de dispositivo do Windows ("CON", "nul", "COM1", com ou sem
     extensao) ganha um `_` depois do nome: "CON" vira "CON_" (ver `_NOMES_RESERVADOS_WINDOWS`).
     """
-    safe = _INVALID_FILENAME_CHARS.sub("_", title)
+    # `antigo` da o nome de antes de 30/12/2026, que guardava `# ^ [ ]`: quem procura nota ja escrita usa os dois.
+    safe = (_INVALID_ANTIGOS if antigo else _INVALID_FILENAME_CHARS).sub("_", title)
     safe = re.sub(r"_+", "_", safe).strip().rstrip(" .")
     if len(safe) > max_len:
         safe = safe[:max_len]
@@ -892,6 +919,129 @@ def external_link_targets(dirs) -> dict[str, "Path"]:
     return alvos
 
 
+def ler_nota(caminho) -> str:
+    """O texto da nota: UTF-8, e cp1252 quando o arquivo nao e UTF-8.
+
+    Nota salva por editor antigo do Windows chega em cp1252. Lida so como UTF-8, ela nunca entrava no
+    indice (o reindex avisava e tentava de novo a cada rodada), sumia da saude sem aviso e derrubava o
+    `alias_link_targets`, e com ele os links de todas as notas. cp1252 decodifica as aspas (0x92) e os
+    acentos (0xe3) que estavam la; os 5 bytes que ele nao define viram o caractere de troca. A nota em UTF-8 com
+    um byte estragado segue UTF-8 (ver `codificacao.decodificar`).
+    """
+    return decodificar(Path(caminho).read_bytes()).replace("\r\n", "\n").replace("\r", "\n")  # como no read_text
+
+
+def ler_nota_para_gravar(caminho) -> str:
+    """`ler_nota` de quem vai gravar o texto de volta: levanta ValueError se ele sairia trocado."""
+    return decodificar_para_gravar(Path(caminho).read_bytes())
+
+
+def ler_texto_de_fora(caminho) -> str:
+    """O texto de um arquivo do usuario (do `_inbox` ou de uma pasta ingerida), na codificacao em que ele esta.
+
+    Lido so como UTF-8 com `errors="replace"`, um `.txt` em cp1252 virava "Reuni\ufffdo" na nota e no indice, e um
+    em UTF-16 (o "Unicode" do Bloco de Notas) gravava um NUL entre as letras, os dois sem erro (30/12/2026).
+    """
+    dados = Path(caminho).read_bytes()
+    if dados[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        texto = dados.decode("utf-16", errors="replace")
+    else:
+        texto = decodificar(dados)
+    return texto.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def nota_do_indice(vault_root, rel) -> "Path | None":
+    """O arquivo da nota que um resultado de busca aponta, ou None se ele nao e nota deste vault.
+
+    O arquivo ingerido fica no indice pelo caminho absoluto, e `vault / "/caminho"` e o proprio arquivo do
+    usuario: a fusao e os backlinks escreviam nele (30/12/2026).
+    """
+    rel = str(rel or "")
+    if not rel or PurePosixPath(rel).is_absolute() or PureWindowsPath(rel).is_absolute():
+        return None
+    if ".." in rel.replace("\\", "/").split("/"):
+        return None
+    f = Path(vault_root) / rel
+    return f if f.is_file() else None
+
+
+def mover_sem_sobrescrever(origem: Path, pasta: Path) -> Path:
+    """Move `origem` para `pasta`, com -2, -3, ... no nome se ja houver um igual, e devolve onde ficou.
+
+    `shutil.move` troca o que esta la: o segundo `relatorio.txt` do `_inbox` apagava o primeiro de `_processed`.
+    """
+    destino = Path(pasta) / origem.name
+    n = 1
+    while destino.exists() or destino.is_symlink():
+        n += 1
+        destino = Path(pasta) / f"{origem.stem}-{n}{origem.suffix}"
+    try:
+        shutil.move(str(origem), str(destino))
+    except OSError:
+        # Sem poder renomear, o `move` copia e so depois apaga a origem. Se ela ficou, a copia sai: ficava mais uma
+        # em `_processed` a cada rodada.
+        if origem.exists():
+            destino.unlink(missing_ok=True)
+        raise
+    return destino
+
+
+#: Uma chave de primeiro nivel do frontmatter, com ou sem aspas.
+_CHAVE_YAML = re.compile(r"([^\s:#-][^:]*):(?:\s|$)")
+
+
+def _blocos_do_frontmatter(fm: str) -> dict[str, str]:
+    """{chave: linhas dela como estao escritas}, com as listas e textos de varias linhas junto da chave.
+
+    O comentario tem um bloco so dele, e a linha antes da primeira chave tambem: nada do que esta entre as cercas
+    some quando os blocos sao juntados de novo.
+    """
+    blocos: dict[str, str] = {}
+    chave = ""
+    linhas = fm.splitlines()
+    for i, linha in enumerate(linhas):
+        m = _CHAVE_YAML.match(linha)
+        nova = m.group(1).strip().strip("\"'") if m else ""
+        if linha.startswith("#"):
+            # Comentario no meio de uma lista e da chave da lista: separado, ele levava os itens embora.
+            depois = next((x for x in linhas[i + 1:] if x.strip() and not x.startswith("#")), "")
+            nova = linha if not depois or _CHAVE_YAML.match(depois) else ""
+        if nova and nova not in blocos:
+            chave = nova
+            blocos[chave] = linha
+        else:
+            blocos[chave] = f"{blocos[chave]}\n{linha}" if chave in blocos else linha
+    return blocos
+
+
+def partir_frontmatter(texto: str) -> tuple[str, str]:
+    """(frontmatter sem as cercas, corpo); frontmatter vazio se a nota nao tem um.
+
+    Texto entre duas reguas `---` no comeco do arquivo nao e frontmatter: a primeira linha dele nao e uma chave.
+    Tomado por um, ele sumia da nota sem erro nenhum (30/12/2026).
+    """
+    if texto.startswith("---\n"):
+        fim = texto.find("\n---\n", 3)
+        linhas = [x for x in texto[4:max(fim, 3) + 1].splitlines() if x.strip()]
+        primeira = next((x for x in linhas if not x.startswith("#")), "")
+        if fim != -1 and (not linhas or _CHAVE_YAML.match(primeira)):
+            return texto[4:fim + 1].rstrip("\n"), texto[fim + 5:]
+    return "", texto
+
+
+def herdar_frontmatter(texto: str, fm_origem: str, *, vence: bool = False, fora=()) -> str:
+    """`texto` com as chaves de `fm_origem` que lhe faltam; com `vence`, a de origem troca a que ja existe."""
+    fm, corpo = partir_frontmatter(texto)
+    blocos = _blocos_do_frontmatter(fm)
+    antes = dict(blocos)
+    for chave, linhas in _blocos_do_frontmatter(fm_origem).items():
+        if chave not in fora and (vence or chave not in blocos):
+            blocos[chave] = linhas
+    if blocos == antes:
+        return texto
+    return "---\n" + "\n".join(blocos.values()) + "\n---\n" + (corpo if fm else "\n" + corpo)
+
+
 def alias_link_targets(vault_root, folders) -> dict[str, "Path"]:
     """Nomes declarados em `aliases:` no frontmatter das notas gerenciadas.
 
@@ -913,11 +1063,11 @@ def alias_link_targets(vault_root, folders) -> dict[str, "Path"]:
             continue
         for f in raiz.rglob("*.md"):
             try:
-                conteudo = f.read_text(encoding="utf-8-sig")
+                conteudo = ler_nota(f)
             except OSError:
                 continue
             for alias in frontmatter_aliases(conteudo):
-                alvos.setdefault(alias.lower(), f)
+                alvos.setdefault(nome_de_link(alias), f)
     return alvos
 
 

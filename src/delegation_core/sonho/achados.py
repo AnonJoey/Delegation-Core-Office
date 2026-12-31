@@ -58,6 +58,12 @@ class RegistroDeAchados:
                 "citacao_nova = excluded.citacao_nova, em = excluded.em",
                 (velha, nova, relacao, citacao_velha, citacao_nova, time.time() if em is None else em))
 
+    def renomear(self, de: str, para: str) -> None:
+        """O achado acompanha a nota, seja ela a velha ou a nova do par."""
+        with self._trava, self._con:
+            for coluna in ("velha", "nova"):
+                self._con.execute(f"UPDATE OR REPLACE achados SET {coluna} = ? WHERE {coluna} = ?", (para, de))
+
     def descartar(self, velha: str, nova: str) -> bool:
         """Alguem conferiu e o achado nao vale: some da busca e nao volta no proximo sonho."""
         with self._trava, self._con:

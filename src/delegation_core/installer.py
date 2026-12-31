@@ -131,6 +131,7 @@ def is_editable() -> bool:
 
 # Mora em git_local.py: canais.py precisa dele, e importar o installer por isso
 # fechava o ciclo installer -> canais -> installer.
+from .arquivos_json import substituir  # noqa: E402
 from .git_local import _git  # noqa: E402,F401
 
 
@@ -151,7 +152,10 @@ def git_state(root: Path) -> dict:
 
     _, branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
     _, commit = _git(root, "rev-parse", "--short", "HEAD")
-    sujo = _git(root, "status", "--porcelain")[1]
+    # Com o git falhando (fora do PATH, "dubious ownership") a saida e a mensagem de erro, e contar as
+    # linhas dela respondia "3 uncommitted change(s)".
+    codigo_status, sujo = _git(root, "status", "--porcelain")
+    git_erro, sujo = (sujo, "") if codigo_status != 0 else ("", sujo)
 
     codigo_fetch, saida_fetch = _git(root, "fetch", "--quiet")
     upstream_code, upstream = _git(root, "rev-parse", "--abbrev-ref", "@{upstream}")
@@ -170,6 +174,8 @@ def git_state(root: Path) -> dict:
         "commit": commit,
         "dirty": bool(sujo.strip()),
         "dirty_files": len([ln for ln in sujo.splitlines() if ln.strip()]),
+        "dirty_paths": [ln.strip() for ln in sujo.splitlines() if ln.strip()][:5],
+        "git_error": git_erro,
         "upstream": upstream if upstream_code == 0 else None,
         "behind": atras,
         "ahead": adiante,
@@ -181,6 +187,12 @@ def git_state(root: Path) -> dict:
 def _hash_arquivo(caminho: Path) -> str:
     """sha256 do arquivo com o fim de linha normalizado (o checkout do Windows grava CRLF)."""
     return hashlib.sha256(caminho.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _e_lixo_de_editor(nome: str) -> bool:
+    """Arquivo que o sistema ou o editor deixa ao lado do codigo e que o pip copia ou nao: nao e codigo."""
+    return (nome in (".DS_Store", "Thumbs.db", "desktop.ini") or nome.startswith("._")
+            or nome.endswith(("~", ".orig", ".rej", ".swp")))
 
 
 def instalado_difere_da_fonte(raiz: Path, instalado: Path | None = None) -> list[str] | None:
@@ -204,7 +216,7 @@ def instalado_difere_da_fonte(raiz: Path, instalado: Path | None = None) -> list
         return {str(f.relative_to(base)).replace("\\", "/"): _hash_arquivo(f)
                 for f in base.rglob("*")
                 if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"
-                and f.name != ".DS_Store"}  # o Finder cria um em cada pasta que mostra
+                and not _e_lixo_de_editor(f.name)}
 
     a, b = _mapa(fonte), _mapa(instalado)
     a.update({f"painel_web/{nome}": h for nome, h in _mapa(raiz / "dashboard" / "src").items()})
@@ -406,6 +418,10 @@ def update(check_only: bool = False, restart: bool = True,
     estado = git_state(raiz)
     _passo("locate_source", True, root=str(raiz), editable=is_editable(), **estado)
 
+    if estado.get("git") and estado.get("git_error"):
+        return {"status": "git_failed", "steps": passos,
+                "detail": f"git could not read the checkout in {raiz}: {estado['git_error'][:500]}"}
+
     if check_only:
         atras = estado.get("behind")
         status = (("behind" if atras else "up_to_date") if estado.get("git")
@@ -430,7 +446,8 @@ def update(check_only: bool = False, restart: bool = True,
             "status": "refused_dirty_checkout",
             "steps": passos,
             "detail": (
-                f"{estado['dirty_files']} uncommitted change(s) in {raiz}. "
+                f"{estado['dirty_files']} uncommitted change(s) in {raiz} "
+                f"({', '.join(estado.get('dirty_paths') or [])}{', ...' if estado['dirty_files'] > 5 else ''}). "
                 "Committing or stashing them is your call, not this command's: "
                 "a pull here could conflict or discard work."
             ),
@@ -451,8 +468,13 @@ def update(check_only: bool = False, restart: bool = True,
             ),
         }
 
-    estava_no_ar = service.is_up()
+    # O processo conta, e nao so a porta: o daemon que ainda carregava o modelo, ou travado, era parado e nada o
+    # religava, porque o registro nao liga mais o servico (30/12/2026).
+    estava_no_ar = service.is_up() or service.daemon_rodando()
     parada = service.stop()
+    if parada["status"] == "failed" and not estava_no_ar:
+        # O gerenciador recusou (sem systemctl, agente nao carregado) e nao ha daemon: nada a parar.
+        parada = {**parada, "status": "not_running"}
     if parada["status"] == "failed":
         _passo("stop_service", False, **parada)
         return {"status": "failed", "steps": passos,
@@ -517,6 +539,8 @@ def update(check_only: bool = False, restart: bool = True,
                                 "not answer on its port within 60s. Check its log.")
                 # o detalhe de uma falha anterior (registro do servico) continua, depois deste
                 resultado["detail"] = "\n".join(filter(None, [sem_resposta, resultado.get("detail")]))
+        elif not service.is_up():
+            resultado["service_left_stopped"] = True
 
     resultado["steps"] = passos
     resultado["stale_dist_copies"] = stale_dist_copies()
@@ -546,7 +570,8 @@ def finish_update(root: Path) -> list[dict]:
     passos.append({"step": "register_hooks", "ok": ganchos["status"] != "error", **ganchos})
     codex_hooks = register_codex_session_hook()
     passos.append({"step": "register_codex_hooks", "ok": codex_hooks["status"] != "error", **codex_hooks})
-    registro = service.install()
+    # So o registro: quem liga e o `update`, e so se o daemon estava no ar e sem `--no-restart`.
+    registro = service.install(iniciar=False)
     passos.append({"step": "register_service",
                    "ok": registro.get("status") in SERVICO_REGISTRADO, **registro})
     if not is_editable():
@@ -875,7 +900,15 @@ def uninstall(dry_run: bool = False) -> dict:
         for alvo in sorted(CONFIG_DIR.glob(padrao)):
             _remover(alvo)
 
+    atalho = Path.home() / ".local" / "share" / "applications" / "delegation-core-dashboard.desktop"
+    try:
+        if str(CONFIG_DIR / "app") in atalho.read_text(encoding="utf-8", errors="replace"):
+            atalho.unlink()  # abria o AppImage que acabou de sair
+    except OSError:
+        pass
+
     _passo("remove_state", not falhas, removed=len(removidos), failures=falhas)
+    relatorio["left"] = sorted(p.name for p in CONFIG_DIR.iterdir() if p.name not in KEEP_ALWAYS)
 
     relatorio.update(
         status="ok" if not falhas else "partial",
@@ -939,6 +972,18 @@ def repo_slug(root: Path) -> str:
     return DEFAULT_REPO_SLUG
 
 
+def _copiar_pasta(origem: Path, destino: Path) -> None:
+    """A pasta inteira ou nada: a copia que parava no meio ficava, e a instalacao seguinte a tomava pela do usuario."""
+    parcial = destino.with_name(f".{destino.name}.partial")
+    shutil.rmtree(parcial, ignore_errors=True)
+    try:
+        shutil.copytree(origem, parcial)
+        substituir(parcial, destino)
+    except OSError:
+        shutil.rmtree(parcial, ignore_errors=True)
+        raise
+
+
 def install_skills(root: Path) -> dict:
     """Copy bundled Claude skills into ~/.claude/skills, never clobbering.
 
@@ -959,7 +1004,7 @@ def install_skills(root: Path) -> dict:
             resultado["kept_yours"].append(pasta.name)
             continue
         try:
-            shutil.copytree(pasta, destino)
+            _copiar_pasta(pasta, destino)
             resultado["installed"].append(pasta.name)
         except OSError as e:
             resultado.setdefault("errors", []).append({"skill": pasta.name, "error": str(e)})
@@ -988,7 +1033,7 @@ def install_codex_skills(root: Path, nomes: tuple[str, ...] | None = None) -> di
             resultado["kept_yours"].append(pasta.name)
             continue
         try:
-            shutil.copytree(pasta, destino)
+            _copiar_pasta(pasta, destino)
             resultado["installed"].append(pasta.name)
         except OSError as e:
             resultado.setdefault("errors", []).append({"skill": pasta.name, "error": str(e)})
@@ -1027,8 +1072,8 @@ def _dashboard_artifact(root: Path, subdir: str, sufixo: str) -> Path | None:
     pasta = root / "dashboard" / "src-tauri" / "target" / "release" / "bundle" / subdir
     if not pasta.is_dir():
         return None
-    achados = sorted(pasta.glob(f"*{sufixo}"))
-    return achados[0] if achados else None
+    # O Tauri deixa ali o pacote de cada versao ja construida: vale o ultimo, e nao o primeiro nome.
+    return max(pasta.glob(f"*{sufixo}"), key=lambda p: p.stat().st_mtime, default=None)
 
 
 def _download_release_asset(root: Path, padrao: str, destino: Path) -> Path | None:
@@ -1075,8 +1120,11 @@ def _install_appimage(root: Path, appimage: Path) -> dict:
     destino_dir = CONFIG_DIR / "app"
     destino_dir.mkdir(parents=True, exist_ok=True)
     destino = destino_dir / "delegation-core-dashboard.AppImage"
-    shutil.copyfile(appimage, destino)
-    destino.chmod(0o755)
+    # Por troca: com o painel aberto, escrever por cima do executavel da "Text file busy".
+    novo = destino.with_suffix(".new")
+    shutil.copyfile(appimage, novo)
+    novo.chmod(0o755)
+    substituir(novo, destino)
 
     icones = root / "dashboard" / "src-tauri" / "icons"
     nome_icone = "utilities-terminal"
@@ -1147,7 +1195,7 @@ def install_dashboard(root: Path) -> dict:
                 return {"method": "deb", "status": "installed" if p.returncode == 0 else "failed",
                         "path": str(deb), "detail": (p.stdout + p.stderr).strip()[-400:]}
             if rpm and shutil.which("rpm"):
-                p = subprocess.run(["sudo", "rpm", "-i", str(rpm)],
+                p = subprocess.run(["sudo", "rpm", "-U", str(rpm)],
                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, **sem_janela())
                 if p.returncode != 0 and shutil.which("dnf"):
                     p = subprocess.run(["sudo", "dnf", "install", "-y", str(rpm)],
@@ -1264,7 +1312,7 @@ def repair_client_configs() -> dict:
         try:
             dados = json.loads(alvo.read_text(encoding="utf-8-sig"))  # com ou sem BOM
             ja_configurado = "delegation-core" in (dados.get("mcpServers") or {})
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError, AttributeError, TypeError):
             ja_configurado = False
 
     if ja_configurado:

@@ -5,7 +5,7 @@ When a file exceeds cfg.split_min_chars or is a multi-page PDF, should_split()
 returns a list of (title, content) sections instead of a single blob.
 
 Tier 1 (zero inference cost): structural
-  - PDFs  → page-grouped sections via extract_pages()
+  - PDFs  → page-grouped sections via paginas_do_pdf()
   - .md/.txt → heading-based split (H1/H2 via regex)
 
 Tier 2 (zero inference cost): size-based
@@ -26,20 +26,38 @@ import math
 import re
 from pathlib import Path
 
-from .extractor import extract_pages
+from .extractor import aviso_de_paginas_sem_texto, paginas_do_pdf
 from .linker import add_related_links, existing_targets, format_link
 from .notes import gravar_nota
 
 logger = logging.getLogger("splitter")
 
 _HEADING_RE = re.compile(r"^(#{1,2})\s+(.+)$", re.MULTILINE)
+#: Abre tambem dentro de item de lista; crase no rotulo e codigo na linha (```npm install```), e nao uma cerca.
+_ABRE_CERCA_RE = re.compile(r"[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}(?!.*`)|~{3,})")
+_FECHA_CERCA_RE = re.compile(r"[ \t]*(`{3,}|~{3,})\s*$")
+
+
+def trechos_cercados(text: str) -> list[tuple[int, int]]:
+    """Onde estao os blocos de codigo. O `# comentario` de um script virava titulo e partia o bloco em duas notas."""
+    trechos, abre, inicio, pos = [], "", 0, 0
+    for linha in text.splitlines(keepends=True):
+        m = (_FECHA_CERCA_RE if abre else _ABRE_CERCA_RE).match(linha)
+        if m and not abre:
+            abre, inicio = m.group(1), pos
+        elif m and m.group(1)[0] == abre[0] and len(m.group(1)) >= len(abre):
+            trechos.append((inicio, pos))
+            abre = ""
+        pos += len(linha)
+    return trechos  # a cerca que nao fecha nao conta: o resto do texto ficaria sem nenhuma secao
 
 
 # ── Tier-1: structural splits ─────────────────────────────────────────────────
 
 def _split_by_headings(text: str) -> list[tuple[str, str]]:
     """Split markdown/plain text by H1/H2 headings. Returns [] if < 2 found."""
-    matches = list(_HEADING_RE.finditer(text))
+    cercados = trechos_cercados(text)
+    matches = [m for m in _HEADING_RE.finditer(text) if not any(a <= m.start() < b for a, b in cercados)]
     if len(matches) < 2:
         return []
 
@@ -59,14 +77,15 @@ def _split_by_headings(text: str) -> list[tuple[str, str]]:
     return sections
 
 
-def _split_pdf_pages(pages: list[str], max_notes: int) -> list[tuple[str, str]]:
-    """Group PDF pages into at most max_notes sections."""
+def _split_pdf_pages(pages: list[str], max_notes: int, numeros: list[int] | None = None) -> list[tuple[str, str]]:
+    """Group PDF pages into at most max_notes sections. `numeros`: the real number of each page in the file."""
+    numeros = numeros or list(range(1, len(pages) + 1))
     total = len(pages)
     group_size = math.ceil(total / max_notes)
     sections: list[tuple[str, str]] = []
     for i in range(0, total, group_size):
         group = pages[i:i + group_size]
-        start, end = i + 1, min(i + group_size, total)
+        start, end = numeros[i], numeros[min(i + group_size, total) - 1]
         title = f"Page {start}" if start == end else f"Pages {start}–{end}"
         sections.append((title, "\n\n".join(group)))
     return sections
@@ -123,9 +142,14 @@ def should_split(raw_text: str, src: Path, cfg) -> list[tuple[str, str]]:
     max_notes = getattr(cfg, "split_max_notes", 10)
 
     # Tier 1a: PDF page split (always attempted for PDFs)
-    pages = extract_pages(src)
+    todas = paginas_do_pdf(src)
+    pages = [p for p in todas if p]
     if pages and len(pages) > 1:
-        sections = _split_pdf_pages(pages, max_notes)
+        sections = _split_pdf_pages(pages, max_notes, [i for i, p in enumerate(todas, 1) if p])
+        aviso = aviso_de_paginas_sem_texto([i for i, p in enumerate(todas, 1) if not p])
+        if aviso:
+            titulo, corpo = sections[-1]
+            sections[-1] = (titulo, corpo + aviso)
         logger.info("%s: PDF split → %d sections (%d pages)", src.name, len(sections), len(pages))
         return sections
 

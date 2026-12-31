@@ -134,6 +134,6 @@ def test_nota_de_proposta_aplicada_usa_temporario_oculto_e_unico(tmp_path, monke
     assert gravar("Fixes/deploy.md", "deste escritor\n") == {"status": "ok"}
     assert nota.read_text(encoding="utf-8") == "deste escritor\n"
     assert len(set(origens)) == 2, f"os dois escritores usaram o mesmo temporario: {origens}"
-    assert all(o.startswith(".deploy.md.") and o.endswith(".tmp") for o in origens), origens
+    assert all(o.startswith(".") and o.endswith(".tmp") for o in origens), origens
     assert notas_a_vista == [["deploy.md"], ["deploy.md"]]
     assert [p.name for p in nota.parent.iterdir()] == ["deploy.md"]

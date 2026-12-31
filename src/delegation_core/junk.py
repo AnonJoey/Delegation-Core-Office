@@ -46,12 +46,19 @@ _OFFICE_LOCK_RE = re.compile(r"^~\$")
 # License/boilerplate content signals — matched against the first 500 chars.
 _CONTENT_MARKERS = (
     "permission is hereby granted, free of charge",  # MIT
-    "apache license",
-    "gnu general public license",
-    "bsd 2-clause",
-    "bsd 3-clause",
-    "mozilla public license",
-    "creative commons",
+    "redistribution and use in source and binary forms",  # BSD
+    "you may not use this file except in compliance with the license",  # Apache, MPL
+    "everyone is permitted to copy and distribute verbatim copies",  # GPL
+)
+
+# O nome da licenca so conta quando e o titulo do texto, sozinho na primeira linha. Em qualquer lugar do comeco, a nota
+# "O produto sai sob Apache License 2.0" era descartada do inbox como se fosse a licenca (30/12/2026).
+_TITULO_DE_LICENCA = re.compile(
+    r"(?:the )?(?:apache license|(?:gnu )?(?:lesser |affero )?general public license|gnu (?:lesser |affero )?general "
+    r"public license|bsd [23]-clause(?: \"[a-z]+\")?(?: license)?|mozilla public license"
+    r"|attribution(?:-[a-z]+)* \d\.\d international|creative commons"
+    r"(?: legal code| [a-z0-9 .\-]{0,60}(?:license|public domain|universal))?)"
+    r"(?:,? *(?:version|v)? *\d[\d.]*)?(?:,? *[a-z]+ \d{4})?"
 )
 
 
@@ -81,5 +88,8 @@ def is_junk(filename: str, content: str = "") -> str | None:
         for marker in _CONTENT_MARKERS:
             if marker in head:
                 return f"content matches license/boilerplate text ({marker!r})"
+        primeira = next((linha for linha in head.splitlines() if linha.strip()), "").strip(" \t#*=_-")
+        if _TITULO_DE_LICENCA.fullmatch(primeira):
+            return f"content matches license/boilerplate text ({primeira!r})"
 
     return None

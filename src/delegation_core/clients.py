@@ -50,11 +50,13 @@ import logging
 import platform
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 from .config import Config
-from .windows import SELF, read_client_config, write_client_config
-from .arquivos_json import substituir
+from .arquivos_json import ArquivoIlegivel
+from . import windows
+from .windows import SELF, _atomic_write, read_client_config, texto_json, write_client_config
 
 logger = logging.getLogger("clients")
 
@@ -151,138 +153,82 @@ def antigravity_entry(cfg: Config) -> dict:
     }
 
 
-def install_antigravity(cfg: Config) -> dict:
-    """Point Antigravity / the Gemini CLI at the daemon.
+def gravar_entrada(cliente: str, path: Path, nome: str, entrada: dict, raiz: str = "mcpServers") -> dict:
+    """Poe so a nossa entrada em `path`. O arquivo que nao se entende fica como esta, com `status: error`.
 
-    The file ships empty (0 bytes on this machine, untouched since it was
-    created), and json.load on an empty file raises rather than returning {}:
-    so emptiness is treated as "no servers yet" instead of as corruption.
-
-    Other servers in the file are preserved; only this one entry is rewritten.
+    Os outros servidores do arquivo sao do usuario. A primeira versao vira `.dc-backup`, a escrita e atomica, um atalho
+    continua atalho, e o arquivo com o nosso token so o dono le (saia 0644 ate 30/12/2026).
     """
-    ANTIGRAVITY_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    r = {"client": cliente, "path": str(path)}
+    dados, erro = _ler_settings(path)
+    if erro:
+        return {**r, "status": "error", "detail": erro}
+    servidores = dados.setdefault(raiz, {})
+    if not isinstance(servidores, dict):
+        return {**r, "status": "error", "detail": f"{raiz} is not an object, not touching it"}
+    antes = servidores.get(nome)
+    servidores[nome] = entrada
+    # Antes de gravar: a copia e a troca levam o modo do arquivo, e o token nao fica legivel nem por um instante.
+    if any(isinstance(s, dict) and "headers" in s for s in servidores.values()):
+        _so_o_dono(path)
+    if antes != entrada and (erro := _gravar_settings(path, dados)):
+        return {**r, "status": "error", "detail": erro}
+    return {**r, "status": "already-configured" if antes == entrada else "updated" if antes else "installed",
+            "replaced": antes}
 
-    data: dict = {}
-    if ANTIGRAVITY_CONFIG.exists():
-        raw = ANTIGRAVITY_CONFIG.read_text(encoding="utf-8-sig").strip()  # com ou sem BOM, como _ler_settings
-        if raw:
-            try:
-                loaded = json.loads(raw)
-                data = loaded if isinstance(loaded, dict) else {}
-            except json.JSONDecodeError:
-                # Refuse rather than overwrite: this file may hold another
-                # client's servers, and clobbering them to add ours is a worse
-                # outcome than telling the user to look at it.
-                return {
-                    "client": "antigravity",
-                    "path": str(ANTIGRAVITY_CONFIG),
-                    "status": "error",
-                    "detail": "mcp_config.json is not valid JSON: not touching it",
-                }
 
-    servers = data.setdefault("mcpServers", {})
-    if not isinstance(servers, dict):
-        return {
-            "client": "antigravity",
-            "path": str(ANTIGRAVITY_CONFIG),
-            "status": "error",
-            "detail": "mcpServers is not an object: not touching it",
-        }
+def _so_o_dono(path: Path) -> None:
+    """O arquivo com token e a copia dele: a `.dc-backup` de um arquivo 0644 ficava 0644, com o token (30/12/2026)."""
+    for p in (path, path.with_suffix(".json.dc-backup")):
+        try:
+            if p.exists():
+                p.chmod(p.stat().st_mode & 0o700)
+        except OSError as e:
+            logger.warning("could not restrict %s to its owner: %s", p, e)
 
-    before = servers.get(SELF)
-    servers[SELF] = antigravity_entry(cfg)
-    if before == servers[SELF]:
-        return {"client": "antigravity", "path": str(ANTIGRAVITY_CONFIG),
-                "status": "already-configured"}
 
-    if ANTIGRAVITY_CONFIG.exists() and ANTIGRAVITY_CONFIG.stat().st_size:
-        backup = ANTIGRAVITY_CONFIG.with_suffix(".json.dc-backup")
-        if not backup.exists():
-            shutil.copy2(ANTIGRAVITY_CONFIG, backup)
-
-    # Atomic: a half-written config leaves the client unable to start, and this
-    # one is read by every agy session.
-    tmp = ANTIGRAVITY_CONFIG.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    substituir(tmp, ANTIGRAVITY_CONFIG)
-    return {"client": "antigravity", "path": str(ANTIGRAVITY_CONFIG),
-            "status": "updated" if before else "installed"}
+def install_antigravity(cfg: Config) -> dict:
+    """Point Antigravity / the Gemini CLI at the daemon. The file ships empty (0 bytes): that is "no servers yet"."""
+    return gravar_entrada("antigravity", ANTIGRAVITY_CONFIG, SELF, antigravity_entry(cfg))
 
 
 def install_claude_desktop(cfg: Config, target_path: Path | None = None) -> dict:
     """Point Claude Desktop at the HTTP daemon in claude_desktop_config.json."""
-    config_file = target_path or claude_desktop_config_path()
-    config_file.parent.mkdir(parents=True, exist_ok=True)
+    r = gravar_entrada("claude-desktop", target_path or claude_desktop_config_path(), SELF, claude_desktop_entry(cfg))
+    if r["status"] in ("installed", "updated"):
+        # Writing the right entry IS the repair: the dangerous one is the value
+        # being replaced. Reported so the user learns their file was at risk, and
+        # so a support conversation has something concrete to point at.
+        r["repaired_unsafe_url_entry"] = isinstance(r["replaced"], dict) and "url" in r["replaced"]
+    return r
 
-    data: dict = {}
-    if config_file.exists():
-        raw = config_file.read_text(encoding="utf-8-sig").strip()  # com ou sem BOM, como _ler_settings
-        if raw:
-            try:
-                loaded = json.loads(raw)
-                data = loaded if isinstance(loaded, dict) else {}
-            except json.JSONDecodeError:
-                return {
-                    "client": "claude-desktop",
-                    "path": str(config_file),
-                    "status": "error",
-                    "detail": "claude_desktop_config.json is not valid JSON, not touching it",
-                }
 
-    servers = data.setdefault("mcpServers", {})
-    if not isinstance(servers, dict):
-        return {
-            "client": "claude-desktop",
-            "path": str(config_file),
-            "status": "error",
-            "detail": "mcpServers is not an object, not touching it",
-        }
-
-    before = servers.get(SELF)
-    servers[SELF] = claude_desktop_entry(cfg)
-    if before == servers[SELF]:
-        return {"client": "claude-desktop", "path": str(config_file),
-                "status": "already-configured"}
-
-    # Writing the right entry IS the repair: the dangerous one is the value
-    # being replaced. Reported so the user learns their file was at risk, and
-    # so a support conversation has something concrete to point at.
-    reparado = isinstance(before, dict) and "url" in before
-
-    if config_file.exists() and config_file.stat().st_size:
-        backup = config_file.with_suffix(".json.dc-backup")
-        if not backup.exists():
-            shutil.copy2(config_file, backup)
-
-    tmp = config_file.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    substituir(tmp, config_file)
-    return {"client": "claude-desktop", "path": str(config_file),
-            "status": "updated" if before else "installed",
-            "repaired_unsafe_url_entry": reparado}
+def _na_config_do_claude_code(nome: str, entrada: dict) -> dict:
+    """Uma entrada em ~/.claude.json, por windows.write_client_config: copia da primeira versao, troca atomica, e a
+    chave `projects` intocada."""
+    r = {"client": "claude-code", "path": str(Path.home() / ".claude.json")}
+    try:
+        client_cfg = read_client_config()
+    except ArquivoIlegivel as e:
+        return {**r, "status": "error", "detail": str(e)}
+    servers = client_cfg.get("mcpServers") or {}
+    previous = servers.get(nome)
+    if "headers" in entrada:
+        _so_o_dono(windows.CLIENT_CONFIG)
+    if previous == entrada:
+        return {**r, "status": "already-configured"}
+    client_cfg["mcpServers"] = {**servers, nome: entrada}
+    try:
+        write_client_config(client_cfg)
+    except OSError as e:
+        return {**r, "status": "error", "detail": f"cannot be written ({e})"}
+    return {**r, "replaced": previous, "status": "updated"}
 
 
 def install_claude_code(cfg: Config) -> dict:
-    """Rewrite delegation-core's entry in ~/.claude.json to the HTTP form.
-
-    Goes through windows.write_client_config so the invariants that module
-    already guarantees still hold: one-shot backup before the first edit, atomic
-    replace (a half-written ~/.claude.json leaves the client unable to start),
-    and the `projects` key untouched.
-    """
-    client_cfg = read_client_config()
-    servers = dict(client_cfg.get("mcpServers") or {})
-    previous = servers.get(SELF)
-    servers[SELF] = claude_code_entry(cfg)
-    client_cfg["mcpServers"] = servers
-    write_client_config(client_cfg)
-    return {
-        "client": "claude-code",
-        "path": str(Path.home() / ".claude.json"),
-        "replaced": previous,
-        "status": "updated",
-        "reconnect_required": True,
-    }
+    """Rewrite delegation-core's entry in ~/.claude.json to the HTTP form."""
+    r = _na_config_do_claude_code(SELF, claude_code_entry(cfg))
+    return {**r, "reconnect_required": True} if r["status"] == "updated" else r
 
 
 def install_codex(cfg: Config) -> dict:
@@ -292,31 +238,41 @@ def install_codex(cfg: Config) -> dict:
     TOML writer in the stdlib, so rewriting a table in place would mean
     hand-editing text around a parser that only reads: the failure mode is a
     corrupted config for a tool the user relies on. Reporting the block and
-    letting them replace it is the honest option.
+    letting them replace it is the honest option. The text is parsed before and
+    after: the same table can be written in several ways, and a second one makes
+    the file invalid.
     """
     block = codex_block(cfg)
+    r = {"client": "codex", "path": str(CODEX_CONFIG), "block": block, "env_var": CODEX_TOKEN_ENV_VAR}
     if not CODEX_CONFIG.exists():
         CODEX_CONFIG.parent.mkdir(parents=True, exist_ok=True)
         CODEX_CONFIG.write_text(block.lstrip("\n"), encoding="utf-8")
-        return {"client": "codex", "path": str(CODEX_CONFIG),
-                "status": "created", "block": block,
-                "env_var": CODEX_TOKEN_ENV_VAR}
+        return {**r, "status": "created"}
 
-    existing = CODEX_CONFIG.read_text(encoding="utf-8")
-    if f"[mcp_servers.{SELF}]" in existing:
-        return {"client": "codex", "path": str(CODEX_CONFIG),
-                "status": "already_present",
-                "block": block, "env_var": CODEX_TOKEN_ENV_VAR,
+    try:
+        existing = CODEX_CONFIG.read_text(encoding="utf-8-sig")
+        nosso = (tomllib.loads(existing).get("mcp_servers") or {}).get(SELF)
+    except (ValueError, AttributeError) as e:
+        return {**r, "status": "error", "detail": f"config.toml cannot be read ({e}), not touching it"}
+    if nosso is not None:
+        if nosso == tomllib.loads(block)["mcp_servers"][SELF]:
+            return {**r, "status": "already_present"}
+        return {**r, "status": "already_present",
                 "note": ("A [mcp_servers.delegation-core] table already exists. "
                          "Replace it by hand with the block above (this command "
                          "will not rewrite TOML it did not write).")}
+    novo = existing.rstrip("\n") + "\n" + block
+    try:
+        tomllib.loads(novo)
+    except ValueError as e:
+        return {**r, "status": "error", "detail": f"the block cannot be added at the end of config.toml ({e}), not "
+                                                  "touching it. Add it by hand."}
 
     backup = CODEX_CONFIG.with_suffix(".toml.dc-backup")
     if not backup.exists():
         shutil.copy2(CODEX_CONFIG, backup)
-    CODEX_CONFIG.write_text(existing.rstrip("\n") + "\n" + block, encoding="utf-8")
-    return {"client": "codex", "path": str(CODEX_CONFIG), "status": "appended",
-            "block": block, "env_var": CODEX_TOKEN_ENV_VAR}
+    _atomic_write(CODEX_CONFIG, novo)
+    return {**r, "status": "appended"}
 
 
 def entry_summary(cfg: Config) -> dict:
@@ -340,48 +296,13 @@ def chrome_mcp_entry() -> dict:
 
 def install_chrome_antigravity(target_path: Path | None = None) -> dict:
     """Register the chrome MCP server into Antigravity / Gemini config."""
-    config_file = target_path or ANTIGRAVITY_CONFIG
-    config_file.parent.mkdir(parents=True, exist_ok=True)
-    data: dict = {}
-    if config_file.exists():
-        raw = config_file.read_text(encoding="utf-8-sig").strip()  # com ou sem BOM, como _ler_settings
-        if raw:
-            try:
-                data = json.loads(raw)
-            except json.JSONDecodeError:
-                return {
-                    "client": "antigravity",
-                    "path": str(config_file),
-                    "status": "error",
-                    "detail": "mcp_config.json is not valid JSON, not touching it",
-                }
-
-    servers = data.setdefault("mcpServers", {})
-    before = servers.get("chrome")
-    servers["chrome"] = chrome_mcp_entry()
-    if before == servers["chrome"]:
-        return {"client": "antigravity", "path": str(config_file), "status": "already-configured"}
-
-    tmp = config_file.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    substituir(tmp, config_file)
-    return {"client": "antigravity", "path": str(config_file), "status": "updated" if before else "installed"}
+    return gravar_entrada("antigravity", target_path or ANTIGRAVITY_CONFIG, "chrome", chrome_mcp_entry())
 
 
 def install_chrome_claude_code() -> dict:
     """Register the chrome MCP server into Claude Code (~/.claude.json)."""
-    client_cfg = read_client_config()
-    servers = dict(client_cfg.get("mcpServers") or {})
-    previous = servers.get("chrome")
-    servers["chrome"] = chrome_mcp_entry()
-    client_cfg["mcpServers"] = servers
-    write_client_config(client_cfg)
-    return {
-        "client": "claude-code",
-        "path": str(Path.home() / ".claude.json"),
-        "replaced": previous,
-        "status": "updated" if previous else "installed",
-    }
+    r = _na_config_do_claude_code("chrome", chrome_mcp_entry())
+    return {**r, "status": "installed"} if r["status"] == "updated" and not r["replaced"] else r
 
 
 
@@ -422,27 +343,34 @@ def _ler_settings(path: Path) -> tuple[dict | None, str | None]:
     # utf-8-sig: um BOM no inicio nao faz parte do texto JSON, e quem le pode ignora-lo (RFC 8259,
     # secao 8.1). O PowerShell 5.1 grava UTF-8 com BOM (`Out-File -Encoding utf8`), e com ele o
     # registro dos hooks parava em "not valid JSON" num arquivo valido. A gravacao sai sem BOM.
-    raw = path.read_text(encoding="utf-8-sig").strip()
-    if not raw:
-        return {}, None
     try:
-        dados = json.loads(raw)
-    except json.JSONDecodeError:
+        raw = path.read_text(encoding="utf-8-sig").strip()
+        dados = json.loads(raw) if raw else {}
+    except ValueError:  # JSON quebrado, ou bytes que nao sao UTF-8
         return None, f"{path.name} is not valid JSON, not touching it"
     if not isinstance(dados, dict):
         return None, f"{path.name} is not an object, not touching it"
     return dados, None
 
 
-def _gravar_settings(path: Path, dados: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and path.stat().st_size:
-        backup = path.with_suffix(".json.dc-backup")
-        if not backup.exists():
-            shutil.copy2(path, backup)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(dados, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    substituir(tmp, path)
+def _gravar_settings(path: Path, dados: dict) -> str:
+    """O motivo de nao ter gravado, ou "": um atalho para pasta que nao existe, uma pasta sem escrita."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size:
+            backup = path.with_suffix(".json.dc-backup")
+            if not backup.exists():
+                shutil.copy2(path, backup)
+        _atomic_write(path, texto_json(dados) + "\n")
+    except OSError as e:
+        return f"cannot be written ({e})"
+    return ""
+
+
+def _evento_que_nao_e_lista(hooks: dict, eventos) -> str:
+    """O aviso, ou "". `list()` de um objeto da so as chaves dele, e a gravacao perdia o resto."""
+    tortos = [e for e in eventos if hooks.get(e) and not isinstance(hooks[e], list)]
+    return f"hooks.{tortos[0]} is not a list, not touching it" if tortos else ""
 
 
 def _sem_os_nossos(grupos: list) -> tuple[list, int]:
@@ -485,6 +413,8 @@ def register_session_hooks(settings_path: Path | None = None,
     if not isinstance(hooks, dict):
         return {"client": "claude-code-hooks", "path": str(path), "status": "error",
                 "detail": "hooks is not an object, not touching it"}
+    if erro := _evento_que_nao_e_lista(hooks, HOOK_EVENTS):
+        return {"client": "claude-code-hooks", "path": str(path), "status": "error", "detail": erro}
 
     substituidos = 0
     for evento, argumento in HOOK_EVENTS.items():
@@ -495,7 +425,8 @@ def register_session_hooks(settings_path: Path | None = None,
         hooks[evento] = grupos
 
     if json.dumps(dados, sort_keys=True) != antes:
-        _gravar_settings(path, dados)
+        if erro := _gravar_settings(path, dados):
+            return {"client": "claude-code-hooks", "path": str(path), "status": "error", "detail": erro}
         status = "updated" if substituidos else "installed"
     else:
         status = "already-configured"
@@ -526,7 +457,7 @@ def unregister_session_hooks(settings_path: Path | None = None) -> dict:
     if not isinstance(hooks, dict):
         return {"client": "claude-code-hooks", "path": str(path), "status": "absent"}
     removidos = 0
-    for evento in list(hooks):
+    for evento in [e for e in hooks if isinstance(hooks[e], list)]:
         grupos, n = _sem_os_nossos(list(hooks.get(evento) or []))
         removidos += n
         if grupos:
@@ -535,7 +466,8 @@ def unregister_session_hooks(settings_path: Path | None = None) -> dict:
             del hooks[evento]
     if not removidos:
         return {"client": "claude-code-hooks", "path": str(path), "status": "absent"}
-    _gravar_settings(path, dados)
+    if erro := _gravar_settings(path, dados):
+        return {"client": "claude-code-hooks", "path": str(path), "status": "error", "detail": erro}
     return {"client": "claude-code-hooks", "path": str(path), "status": "removed",
             "removed": removidos}
 
@@ -609,6 +541,8 @@ def register_codex_session_hook(hooks_path: Path | None = None) -> dict:
     if not isinstance(hooks, dict):
         return {"client": "codex-hooks", "path": str(path), "status": "error",
                 "detail": "hooks is not an object, not touching it"}
+    if error := _evento_que_nao_e_lista(hooks, HOOK_EVENTS):
+        return {"client": "codex-hooks", "path": str(path), "status": "error", "detail": error}
     replaced = 0
     for event, argument, timeout in (("SessionStart", "codex-session-start", 30),
                                      ("SessionEnd", "codex-session-end", 3)):
@@ -618,7 +552,8 @@ def register_codex_session_hook(hooks_path: Path | None = None) -> dict:
         groups.append({"hooks": [{"type": "command", "command": command, "timeout": timeout}]})
         hooks[event] = groups
     if json.dumps(data, sort_keys=True) != before:
-        _gravar_settings(path, data)
+        if error := _gravar_settings(path, data):
+            return {"client": "codex-hooks", "path": str(path), "status": "error", "detail": error}
         status = "updated" if replaced else "installed"
     else:
         status = "already-configured"
@@ -638,7 +573,7 @@ def unregister_codex_session_hook(hooks_path: Path | None = None) -> dict:
     if not isinstance(hooks, dict):
         return {"client": "codex-hooks", "path": str(path), "status": "absent"}
     removed = 0
-    for event in ("SessionStart", "SessionEnd"):
+    for event in [e for e in HOOK_EVENTS if isinstance(hooks.get(e), list)]:
         groups, count = _codex_hook_groups_without_ours(list(hooks.get(event) or []))
         removed += count
         if groups:
@@ -647,5 +582,6 @@ def unregister_codex_session_hook(hooks_path: Path | None = None) -> dict:
             hooks.pop(event, None)
     if not removed:
         return {"client": "codex-hooks", "path": str(path), "status": "absent"}
-    _gravar_settings(path, data)
+    if error := _gravar_settings(path, data):
+        return {"client": "codex-hooks", "path": str(path), "status": "error", "detail": error}
     return {"client": "codex-hooks", "path": str(path), "status": "removed", "removed": removed}

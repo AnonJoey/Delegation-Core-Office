@@ -34,7 +34,7 @@ def repo(tmp_path, monkeypatch):
         is_up = staticmethod(lambda wait_seconds=0.0: True)
         stop = staticmethod(lambda timeout=None: {"status": "stopped"})
         start = staticmethod(lambda: {"status": "started"})
-        install = staticmethod(lambda: {"status": "installed"})
+        install = staticmethod(lambda visible=False, iniciar=True: {"status": "installed"})
 
     monkeypatch.setattr(installer, "service", Servico)
     monkeypatch.setattr(installer, "_pip_install", lambda r: (diario.append("pip"), (True, "ok"))[1])
@@ -144,3 +144,61 @@ def test_estavel_com_dois_remotos_e_nenhum_seguido_nem_origin_e_erro(repo, tmp_p
     _g(repo, "checkout", "-q", "--detach", "HEAD")
     ref, erro = canais.ref_para(repo, "stable")
     assert ref == "" and "which remote" in erro
+
+
+# ── rollback, candidatos e versao mais velha que o checkout ──────────────────
+
+def test_rollback_depois_de_update_repetido_volta_a_versao_de_antes(repo):
+    topo = _g(repo, "rev-parse", "HEAD")
+    for _ in range(3):  # os dois ultimos nao trazem nada e registram o commit em que ja se esta
+        assert installer.update(root=repo, ref="v0.10.0")["status"] == "ok"
+    assert canais.ref_para(repo, "branch", reverter=True) == (topo, "")
+
+
+def test_rollback_quando_so_ha_a_versao_atual_no_registro(repo):
+    canais.registrar_antes(repo, "pull")
+    assert "nothing to roll back" in canais.ref_para(repo, "branch", reverter=True)[1]
+
+
+@pytest.mark.parametrize("com_remoto", [False, True])
+def test_estavel_ignora_candidato(repo, tmp_path, com_remoto):
+    for tag in ("v0.10.0-rc1", "v0.11.0-rc1", "v0.11.0rc2", "v1"):
+        _g(repo, "tag", tag)
+    _g(repo, "tag", "-d", "v1")
+    if com_remoto:
+        _com_remoto(repo, tmp_path)
+    assert canais.ref_para(repo, "stable") == ("v0.10.0", "")
+
+
+def test_conta_os_commits_que_o_alvo_nao_tem(repo):
+    assert canais.commits_a_menos(repo, "v0.9.0") == 2
+    assert canais.commits_a_menos(repo, "HEAD") == 0
+    _g(repo, "checkout", "-q", "--detach", "v0.9.0")
+    assert canais.commits_a_menos(repo, "v0.10.0") == 0
+
+
+def test_cli_avisa_que_o_estavel_volta_commits(repo, monkeypatch, capsys):
+    import argparse
+
+    from delegation_core import cli
+    monkeypatch.setattr(installer, "source_root", lambda: repo)
+    monkeypatch.setenv("COLUMNS", "300")
+    assert cli.cmd_update(argparse.Namespace(check=False, no_restart=False, channel="stable", rollback=False)) == 0
+    assert "OLDER" in capsys.readouterr().out
+
+
+def test_o_modulo_do_aviso_e_importado_antes_da_troca(repo, monkeypatch):
+    """`--rollback` para uma versao sem chaves_novas.py terminava em ImportError, com tudo ja feito."""
+    import argparse
+    import sys
+
+    import delegation_core
+    from delegation_core import cli
+    monkeypatch.setattr(installer, "source_root", lambda: repo)
+    monkeypatch.delitem(sys.modules, "delegation_core.chaves_novas", raising=False)
+    monkeypatch.delattr(delegation_core, "chaves_novas", raising=False)
+    visto = []
+    monkeypatch.setattr(installer, "update", lambda **k: (
+        visto.append("delegation_core.chaves_novas" in sys.modules), {"status": "ok", "steps": []})[1])
+    cli.cmd_update(argparse.Namespace(check=False, no_restart=False, channel="branch", rollback=False))
+    assert visto == [True]

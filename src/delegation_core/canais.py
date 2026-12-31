@@ -17,6 +17,7 @@ devolve o checkout ao branch.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from .arquivos_json import ler_json, substituir
@@ -75,6 +76,25 @@ def _remoto(raiz: Path) -> tuple[str, str]:
                 "set an upstream branch or name one of them origin")
 
 
+def _versoes(tags: list[str]) -> list[str]:
+    """So as tags de versao lancada (`v1.2.3`), da mais nova para a mais velha.
+
+    `v[0-9]*` casa tambem `v0.19.0-rc1`, e a ordem de versao do git poe o sufixo depois da versao
+    lancada: o canal estavel instalava o candidato no lugar dela (29/12/2026).
+    """
+    limpas = [t for t in tags if re.fullmatch(r"v\d+(\.\d+)*", t)]
+    return sorted(limpas, key=lambda t: tuple(int(n) for n in t[1:].split(".")), reverse=True)
+
+
+def commits_a_menos(raiz: Path, ref: str) -> int:
+    """Quantos commits do HEAD o `ref` nao tem, quando o `ref` e um passado do HEAD; senao 0."""
+    from . import git_local
+    if git_local._git(raiz, "merge-base", "--is-ancestor", ref, "HEAD")[0] != 0:
+        return 0
+    codigo, n = git_local._git(raiz, "rev-list", "--count", f"{ref}..HEAD")
+    return int(n) if codigo == 0 and n.strip().isdigit() else 0
+
+
 def alvo_estavel(raiz: Path) -> tuple[str, str]:
     """(tag, erro): a tag de versao mais nova do remoto, ja trazida para o checkout.
 
@@ -90,13 +110,14 @@ def alvo_estavel(raiz: Path) -> tuple[str, str]:
         return "", erro
     if not remoto:
         codigo, saida = git_local._git(raiz, "tag", "--list", "v[0-9]*", "--sort=-v:refname")
-        tags = [t.strip() for t in saida.splitlines() if t.strip()] if codigo == 0 else []
+        tags = _versoes([t.strip() for t in saida.splitlines()]) if codigo == 0 else []
         return (tags[0], "") if tags else ("", "no version tag (v*) found for the stable channel")
     codigo, saida = git_local._git(raiz, "ls-remote", "--tags", "--refs", "--sort=-v:refname",
                                    remoto, "v[0-9]*")
     if codigo != 0:
         return "", f"could not list the tags of {remoto}: {saida.strip()[:200]}"
-    tags = [linha.split("refs/tags/", 1)[1] for linha in saida.splitlines() if "refs/tags/" in linha]
+    tags = _versoes([linha.split("refs/tags/", 1)[1].strip()
+                     for linha in saida.splitlines() if "refs/tags/" in linha])
     if not tags:
         return "", f"no version tag (v*) on {remoto}: the stable channel has nothing to follow"
     tag = tags[0]
@@ -122,7 +143,15 @@ def ref_para(raiz: Path, canal: str, reverter: bool = False) -> tuple[str, str]:
         hist = ler_historico()
         if not hist:
             return "", "no previous version recorded: nothing to roll back to"
-        return hist[-1]["sha"], ""
+        # Um update que nao trouxe commit novo tambem fica registrado, com o commit em que ja se estava:
+        # voltar para ele nao volta nada (29/12/2026). Vale o mais recente que difere do HEAD.
+        from . import git_local
+        codigo, atual = git_local._git(raiz, "rev-parse", "HEAD")
+        for item in reversed(hist):
+            sha = str(item.get("sha") or "") if isinstance(item, dict) else ""
+            if sha and (codigo != 0 or sha != atual.strip()):
+                return sha, ""
+        return "", "every recorded version is the current one: nothing to roll back to"
     if canal == "stable":
         return alvo_estavel(raiz)
     return "", ""

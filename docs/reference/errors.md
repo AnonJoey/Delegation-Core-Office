@@ -30,78 +30,79 @@ catalog of the visible ones, ranked by harm (`delegation-core errors-catalog` ke
 | 19 | `_memoria_paperclip` | unavailable | True | False | {str(e)} |
 | 20 | `local_task_cancel` | unavailable | True | False | {str(e)} |
 | 21 | `local_task_submit` | unavailable | True | False | {str(e)} |
-| 22 | `_atualizar_processo` | invalid_input | False | True | status 'blocked' does not exist: pass blocked_by=<process ids> for what it waits on, and status='paused' to stop work on it |
-| 23 | `_atualizar_processo` | invalid_input | False | True | Invalid status '{status}'. Valid: active, paused, done, cancelled |
-| 24 | `_erro_de_id_ambiguo` | invalid_input | False | False | {str(e)} |
-| 25 | `_memoria_paperclip` | invalid_input | False | False | {str(e)} |
-| 26 | `_perguntas` | invalid_input | False | False | {str(e)} |
-| 27 | `approval_list` | invalid_input | False | True | status must be one of {', '.join(ESTADOS)}, all |
-| 28 | `compress_output` | invalid_input | False | False | {str(e)} |
-| 29 | `graph_node` | invalid_input | False | True | direction must be one of: both, out, in |
-| 30 | `handoff_create` | invalid_input | False | False | {r["error"]} |
-| 31 | `local_task_list` | invalid_input | False | True | Invalid status '{status}'. Valid: {', '.join(_localqueue.STATES)}, or empty for all |
-| 32 | `local_task_submit` | invalid_input | False | True | Unknown task '{task}'. Valid: {', '.join(sorted(_TASK_BUDGETS))} |
-| 33 | `local_task_submit` | invalid_input | False | False | {str(e)} |
-| 34 | `logs` | invalid_input | False | False | {r["erro"]} |
-| 35 | `process_list` | invalid_input | False | True | Invalid status '{status}'. Valid: active, paused, done, cancelled, all |
-| 36 | `question_list` | invalid_input | False | True | Invalid status '{status}'. Valid: open, investigating, answered, wont_answer, all |
-| 37 | `rea_import_evidence` | invalid_input | False | False | {str(e)} |
-| 38 | `read_note` | invalid_input | False | True | pass section or outline, not both |
-| 39 | `read_note` | invalid_input | False | False | section {section}: {motivo['motivo']} in {alvo.name} |
-| 40 | `relink_folder` | invalid_input | False | False | {err} |
-| 41 | `relink_folder_bg` | invalid_input | False | False | {err} |
-| 42 | `search_feedback` | invalid_input | False | False | {str(e)} |
-| 43 | `search_vault` | invalid_input | False | True | Invalid scope '{scope}'. Valid: {', '.join(ESCOPOS_DE_BUSCA)} |
-| 44 | `search_vault` | invalid_input | False | True | Invalid folder '{folder}'. Valid: {_vault.cfg.vault_folders} |
-| 45 | `search_vault` | invalid_input | False | False | query is empty: say what to search for |
-| 46 | `search_vault` | invalid_input | False | True | since/until must be dates like 2026-09-20 |
-| 47 | `search_vault` | invalid_input | False | False | since ({desde}) is after until ({ate}): swap them |
-| 48 | `status_card_save` | invalid_input | False | True | Invalid scope '{scope}'. Valid: {', '.join(ESCOPOS_DE_BUSCA)} |
-| 49 | `status_card_save` | invalid_input | False | False | {str(e)} |
-| 50 | `vault_facts` | invalid_input | False | True | as_of must be YYYY-MM-DD, got {as_of} |
-| 51 | `vault_list_notes` | invalid_input | False | True | Invalid folder '{folder}'. Valid: {_vault.cfg.vault_folders} |
-| 52 | `vault_note_feedback` | invalid_input | False | False | {r["error"]} |
-| 53 | `vault_proposals` | invalid_input | False | True | status: pending\|applied\|rejected\|stale\|all |
-| 54 | `_atualizar_processo` | not_found | False | False | Process not found: {process_id} |
-| 55 | `dag_status` | not_found | False | True | DAG run not found: {run_id} |
-| 56 | `dream_apply` | not_found | False | False | No open finding for {old} updated by {new}. dream_findings lists them. |
-| 57 | `dream_apply` | not_found | False | False | Note not readable: {old} ({e}) |
-| 58 | `dream_dismiss` | not_found | False | False | No finding for {old} updated by {new} |
-| 59 | `graph_changed_notes` | not_found | False | False | No graph named '{name}'. graph_list shows the built graphs. |
-| 60 | `graph_node` | not_found | False | False | No node matching {term} in graph '{name}'. |
-| 61 | `graph_notes` | not_found | False | False | No graph named '{name}'. graph_list shows the built graphs. |
-| 62 | `graph_path` | not_found | False | False | No node matching {falta} in graph '{name}'. |
-| 63 | `local_task_cancel` | not_found | False | False | No local task {task_id}. |
-| 64 | `process_get` | not_found | False | False | Process not found: {process_id} |
-| 65 | `recall_output` | not_found | False | False | no saved output for {hash} |
-| 66 | `schedule_run` | not_found | False | False | {r["error"]} |
-| 67 | `status_card_delete` | not_found | False | False | card not found: {name} |
-| 68 | `vault_dead_refs` | not_found | False | False | Folder not found: {folder} |
-| 69 | `vault_note_diff` | not_found | False | False | Version {from_version} or {to_version} of {rel} not found |
-| 70 | `vault_note_restore` | not_found | False | False | {r["error"]} |
-| 71 | `_vigia_ou_erro` | disabled | False | True | scheduler and alerts are disabled (agenda_enabled=false), or this process is not the daemon |
-| 72 | `digest_transcripts` | disabled | False | True | transcript digests are disabled (digestao_enabled=false) |
-| 73 | `dream_apply` | disabled | False | True | dreaming is disabled (sonho_enabled=false) |
-| 74 | `dream_dismiss` | disabled | False | True | dreaming is disabled (sonho_enabled=false) |
-| 75 | `dream_findings` | disabled | False | True | dreaming is disabled (sonho_enabled=false) |
-| 76 | `dream_run` | disabled | False | True | dreaming is disabled (sonho_enabled=false) |
-| 77 | `graph_affected` | missing_dependency | False | True | code-graph pipeline not installed: {e}. Run: pip install "delegation-core[graph]" |
-| 78 | `graph_build` | missing_dependency | False | True | code-graph pipeline not installed: {e}. Run: pip install "delegation-core[graph]" |
-| 79 | `graph_changed_notes` | disabled | False | True | note-to-code links are disabled (codigo_enabled=false) |
-| 80 | `graph_notes` | disabled | False | True | note-to-code links are disabled (codigo_enabled=false) |
-| 81 | `graph_preview` | missing_dependency | False | True | code-graph pipeline not installed: {e}. Run: pip install "delegation-core[graph]" |
-| 82 | `handoff_cancel` | disabled | False | True | handoff is disabled (passagem_enabled=false) |
-| 83 | `handoff_create` | disabled | False | True | handoff is disabled (passagem_enabled=false) |
-| 84 | `handoff_list` | disabled | False | True | handoff is disabled (passagem_enabled=false) |
-| 85 | `handoff_pickup` | disabled | False | True | handoff is disabled (passagem_enabled=false) |
-| 86 | `recall_stats` | disabled | False | True | recall log is disabled (recordacao_enabled=false) |
-| 87 | `search_web` | disabled | False | True | web search is disabled. Set web_search_enabled=true in ~/.delegation_core/config.json and restart to enable. |
-| 88 | `search_web` | missing_dependency | False | True | web search backend not installed. Run: pip install "delegation-core[web]" |
-| 89 | `usage_report` | disabled | False | True | usage ledger is disabled (livro_enabled=false) |
-| 90 | `vault_dead_refs` | disabled | False | True | dead reference check is disabled (referencias_enabled=false) |
-| 91 | `vault_facts` | disabled | False | True | fact extraction is disabled (fatos_enabled=false) |
-| 92 | `vault_forget_sweep` | disabled | False | True | forget sweep is disabled (envelhecimento_enabled=false) |
-| 93 | `vault_note_code` | disabled | False | True | note-to-code links are disabled (codigo_enabled=false) |
-| 94 | `vault_note_diff` | disabled | False | True | note history is disabled (historico_enabled=false) |
-| 95 | `vault_note_feedback` | disabled | False | True | forget sweep is disabled (envelhecimento_enabled=false) |
-| 96 | `vault_note_history` | disabled | False | True | note history is disabled (historico_enabled=false) |
+| 22 | `recall_output` | unavailable | True | False | the file of saved outputs cannot be read: {e} |
+| 23 | `_atualizar_processo` | invalid_input | False | True | status 'blocked' does not exist: pass blocked_by=<process ids> for what it waits on, and status='paused' to stop work on it |
+| 24 | `_atualizar_processo` | invalid_input | False | True | Invalid status '{status}'. Valid: active, paused, done, cancelled |
+| 25 | `_buscar` | invalid_input | False | True | Invalid scope '{scope}'. Valid: {', '.join(ESCOPOS_DE_BUSCA)} |
+| 26 | `_buscar` | invalid_input | False | True | Invalid folder '{folder}'. Valid: {_vault.cfg.vault_folders} |
+| 27 | `_buscar` | invalid_input | False | False | query is empty: say what to search for |
+| 28 | `_buscar` | invalid_input | False | True | since/until must be dates like 2026-09-20 |
+| 29 | `_buscar` | invalid_input | False | False | since ({desde}) is after until ({ate}): swap them |
+| 30 | `_erro_de_id_ambiguo` | invalid_input | False | False | {str(e)} |
+| 31 | `_memoria_paperclip` | invalid_input | False | False | {str(e)} |
+| 32 | `_perguntas` | invalid_input | False | False | {str(e)} |
+| 33 | `approval_list` | invalid_input | False | True | status must be one of {', '.join(ESTADOS)}, all |
+| 34 | `compress_output` | invalid_input | False | False | {str(e)} |
+| 35 | `graph_node` | invalid_input | False | True | direction must be one of: both, out, in |
+| 36 | `handoff_create` | invalid_input | False | False | {r["error"]} |
+| 37 | `local_task_list` | invalid_input | False | True | Invalid status '{status}'. Valid: {', '.join(_localqueue.STATES)}, or empty for all |
+| 38 | `local_task_submit` | invalid_input | False | True | Unknown task '{task}'. Valid: {', '.join(sorted(_TASK_BUDGETS))} |
+| 39 | `local_task_submit` | invalid_input | False | False | {str(e)} |
+| 40 | `logs` | invalid_input | False | False | {r["erro"]} |
+| 41 | `process_list` | invalid_input | False | True | Invalid status '{status}'. Valid: active, paused, done, cancelled, all |
+| 42 | `question_list` | invalid_input | False | True | Invalid status '{status}'. Valid: open, investigating, answered, wont_answer, all |
+| 43 | `rea_import_evidence` | invalid_input | False | False | {str(e)} |
+| 44 | `read_note` | invalid_input | False | True | pass section or outline, not both |
+| 45 | `read_note` | invalid_input | False | False | section {section}: {motivo['motivo']} in {alvo.name} |
+| 46 | `relink_folder` | invalid_input | False | False | {err} |
+| 47 | `relink_folder_bg` | invalid_input | False | False | {err} |
+| 48 | `search_feedback` | invalid_input | False | False | {str(e)} |
+| 49 | `status_card_save` | invalid_input | False | True | Invalid scope '{scope}'. Valid: {', '.join(ESCOPOS_DE_BUSCA)} |
+| 50 | `status_card_save` | invalid_input | False | False | {str(e)} |
+| 51 | `vault_facts` | invalid_input | False | True | as_of must be YYYY-MM-DD, got {as_of} |
+| 52 | `vault_list_notes` | invalid_input | False | True | Invalid folder '{folder}'. Valid: {_vault.cfg.vault_folders} |
+| 53 | `vault_note_feedback` | invalid_input | False | False | {r["error"]} |
+| 54 | `vault_proposals` | invalid_input | False | True | status: pending\|applied\|rejected\|stale\|all |
+| 55 | `_atualizar_processo` | not_found | False | False | Process not found: {process_id} |
+| 56 | `dag_status` | not_found | False | True | DAG run not found: {run_id} |
+| 57 | `dream_apply` | not_found | False | False | No open finding for {old} updated by {new}. dream_findings lists them. |
+| 58 | `dream_apply` | not_found | False | False | Note not readable: {old} ({e}) |
+| 59 | `dream_dismiss` | not_found | False | False | No finding for {old} updated by {new} |
+| 60 | `graph_changed_notes` | not_found | False | False | No graph named '{name}'. graph_list shows the built graphs. |
+| 61 | `graph_node` | not_found | False | False | No node matching {term} in graph '{name}'. |
+| 62 | `graph_notes` | not_found | False | False | No graph named '{name}'. graph_list shows the built graphs. |
+| 63 | `graph_path` | not_found | False | False | No node matching {falta} in graph '{name}'. |
+| 64 | `local_task_cancel` | not_found | False | False | No local task {task_id}. |
+| 65 | `process_get` | not_found | False | False | Process not found: {process_id} |
+| 66 | `recall_output` | not_found | False | False | no saved output for {hash} |
+| 67 | `schedule_run` | not_found | False | False | {r["error"]} |
+| 68 | `status_card_delete` | not_found | False | False | card not found: {name} |
+| 69 | `vault_dead_refs` | not_found | False | False | Folder not found: {folder} |
+| 70 | `vault_note_diff` | not_found | False | False | Version {from_version} or {to_version} of {rel} not found |
+| 71 | `vault_note_restore` | not_found | False | False | {r["error"]} |
+| 72 | `_vigia_ou_erro` | disabled | False | True | scheduler and alerts are disabled (agenda_enabled=false), or this process is not the daemon |
+| 73 | `digest_transcripts` | disabled | False | True | transcript digests are disabled (digestao_enabled=false) |
+| 74 | `dream_apply` | disabled | False | True | dreaming is disabled (sonho_enabled=false) |
+| 75 | `dream_dismiss` | disabled | False | True | dreaming is disabled (sonho_enabled=false) |
+| 76 | `dream_findings` | disabled | False | True | dreaming is disabled (sonho_enabled=false) |
+| 77 | `dream_run` | disabled | False | True | dreaming is disabled (sonho_enabled=false) |
+| 78 | `graph_affected` | missing_dependency | False | True | code-graph pipeline not installed: {e}. Run: pip install "delegation-core[graph]" |
+| 79 | `graph_build` | missing_dependency | False | True | code-graph pipeline not installed: {e}. Run: pip install "delegation-core[graph]" |
+| 80 | `graph_changed_notes` | disabled | False | True | note-to-code links are disabled (codigo_enabled=false) |
+| 81 | `graph_notes` | disabled | False | True | note-to-code links are disabled (codigo_enabled=false) |
+| 82 | `graph_preview` | missing_dependency | False | True | code-graph pipeline not installed: {e}. Run: pip install "delegation-core[graph]" |
+| 83 | `handoff_cancel` | disabled | False | True | handoff is disabled (passagem_enabled=false) |
+| 84 | `handoff_create` | disabled | False | True | handoff is disabled (passagem_enabled=false) |
+| 85 | `handoff_list` | disabled | False | True | handoff is disabled (passagem_enabled=false) |
+| 86 | `handoff_pickup` | disabled | False | True | handoff is disabled (passagem_enabled=false) |
+| 87 | `recall_stats` | disabled | False | True | recall log is disabled (recordacao_enabled=false) |
+| 88 | `search_web` | disabled | False | True | web search is disabled. Set web_search_enabled=true in ~/.delegation_core/config.json and restart to enable. |
+| 89 | `search_web` | missing_dependency | False | True | web search backend not installed. Run: pip install "delegation-core[web]" |
+| 90 | `usage_report` | disabled | False | True | usage ledger is disabled (livro_enabled=false) |
+| 91 | `vault_dead_refs` | disabled | False | True | dead reference check is disabled (referencias_enabled=false) |
+| 92 | `vault_facts` | disabled | False | True | fact extraction is disabled (fatos_enabled=false) |
+| 93 | `vault_forget_sweep` | disabled | False | True | forget sweep is disabled (envelhecimento_enabled=false) |
+| 94 | `vault_note_code` | disabled | False | True | note-to-code links are disabled (codigo_enabled=false) |
+| 95 | `vault_note_diff` | disabled | False | True | note history is disabled (historico_enabled=false) |
+| 96 | `vault_note_feedback` | disabled | False | True | forget sweep is disabled (envelhecimento_enabled=false) |
+| 97 | `vault_note_history` | disabled | False | True | note history is disabled (historico_enabled=false) |

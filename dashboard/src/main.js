@@ -834,6 +834,9 @@ function explorerRows(nodes, out) {
         data-path="${escapeHtml(note.path)}" tabindex="-1"
         role="treeitem">${escapeHtml(note.title)}</div>`);
     }
+    if (listing.error) {
+      out.push(`<div class="list-item ${indentClass(n.depth + 1)}">Could not load: ${escapeHtml(listing.error)}</div>`);
+    }
     if (listing.has_more) {
       const shown = listing.offset + listing.notes.length;
       out.push(`<button class="list-more ${indentClass(n.depth + 1)}" data-more="${escapeHtml(n.path)}"
@@ -977,7 +980,7 @@ function toggleFolder(dir) {
   else collapsedDirs.add(dir);
   renderExplorer();
   // Fetch on first open only; the cache is what makes reopening instant.
-  if (!collapsedDirs.has(dir) && !notesByDir.has(dir)) loadNotes(dir);
+  if (!collapsedDirs.has(dir) && (!notesByDir.has(dir) || notesByDir.get(dir).failed)) loadNotes(dir);
 }
 
 async function loadNotesBrowser() {
@@ -1010,11 +1013,16 @@ async function loadNotes(dir, offset = 0, append = false) {
     notesByDir.set(dir, listing);
     currentListing = listing;
   } catch (e) {
-    // Cache the failure too, so an unreadable directory does not re-request on
-    // every re-render; reopening it is what retries.
-    const empty = { dir, total: 0, offset: 0, notes: [], has_more: false };
-    notesByDir.set(dir, empty);
-    currentListing = empty;
+    // A failed "Load more" keeps the notes already listed. The failure of the
+    // first page is kept too, marked, so a re-render does not ask again;
+    // reopening the folder does.
+    const prev = append && notesByDir.get(dir);
+    const listing = {
+      ...(prev || { dir, total: 0, offset: 0, notes: [], has_more: false }),
+      failed: !prev, error: String(e.message || e),
+    };
+    notesByDir.set(dir, listing);
+    currentListing = listing;
   }
   renderExplorer();
 }
@@ -1026,14 +1034,16 @@ function selectFolder(dir) {
   const parts = dir.split("/");
   for (let i = 1; i <= parts.length; i++) collapsedDirs.delete(parts.slice(0, i).join("/"));
   renderExplorer();
-  if (!notesByDir.has(dir)) loadNotes(dir);
+  if (!notesByDir.has(dir) || notesByDir.get(dir).failed) loadNotes(dir);
 }
 
 function setupNotesFilter() {
   const input = document.getElementById("notes-filter");
   let timer = null;
+  let pedido = 0;   // a resposta que chega depois de o campo mudar nao troca a lista
   input.addEventListener("input", () => {
     const q = input.value.trim();
+    const meu = ++pedido;
     clearTimeout(timer);
     // Debounced because this is a server round-trip now, not a local filter.
     timer = setTimeout(async () => {
@@ -1042,22 +1052,28 @@ function setupNotesFilter() {
         renderNoteList();
         return;
       }
+      let achado;
       try {
-        findResults = await apiGet(`/api/vault/find?q=${encodeURIComponent(q)}&limit=100`);
+        achado = await apiGet(`/api/vault/find?q=${encodeURIComponent(q)}&limit=100`);
       } catch (e) {
-        findResults = { results: [], count: 0 };
+        achado = { results: [], count: 0 };
       }
+      if (meu !== pedido) return;
+      findResults = achado;
       renderNoteList();
     }, 180);
   });
 }
 
-async function selectNoteByTitle(title) {
+async function selectNoteByTitle(target) {
   // Literal lookup: the semantic endpoint cannot be trusted to return an exact
   // title — one written minutes earlier did not make its own top 3.
   try {
-    const data = await apiGet(`/api/vault/find?q=${encodeURIComponent(title)}&limit=1`);
-    if (data.results && data.results.length) selectNote(data.results[0].path, null);
+    // The whole target first: an old file name can carry a `#`. Then `[[note#section]]` opens the note.
+    for (const title of new Set([target, target.split("#")[0].trim()])) {
+      const data = title ? await apiGet(`/api/vault/find?q=${encodeURIComponent(title)}&limit=1`) : {};
+      if (data.results && data.results.length) return selectNote(data.results[0].path, null);
+    }
   } catch (e) {
     /* nothing to open */
   }
@@ -1076,6 +1092,10 @@ async function renderNoteLinks(path) {
   try {
     data = await apiGet(`/api/vault/backlinks?path=${encodeURIComponent(path)}`);
   } catch (e) {
+    if (currentNotePath === path) {
+      el.textContent = `Could not load the links: ${e.message || e}`;
+      el.hidden = false;
+    }
     return;
   }
   if (data.error) return;
@@ -1112,7 +1132,7 @@ async function selectNote(path, el) {
   // Leaving edit mode on switch: otherwise the editor keeps the previous note's
   // text while the header shows the new one, and Save would overwrite the wrong
   // file with it.
-  if (editing) setEditChrome(false);
+  if (editing) keepDraft();
   const hist = document.getElementById("note-history");
   if (hist) hist.hidden = true;
   currentNotePath = path;
@@ -1135,6 +1155,9 @@ async function selectNote(path, el) {
 
   try {
     const note = await apiGet(`/api/vault/note?path=${encodeURIComponent(path)}`);
+    // Another note was opened while this one was loading: showing it would leave
+    // one note on screen and the other as the target of Rename and Save.
+    if (currentNotePath !== path) return;
     currentNoteContent = note.content;
     currentNoteHash = note.hash || "";
     noteChangedSinceOpened = false;
@@ -1173,6 +1196,7 @@ async function selectNote(path, el) {
     wrapper.hidden = false;
     activateTab("notes");
   } catch (e) {
+    if (currentNotePath !== path) return;
     state.innerHTML = paneState("Could not load note", "The file may have been moved or deleted.");
   }
 }
@@ -1201,9 +1225,10 @@ function renderMarkdown(text) {
   html = html.replace(/\*(.*?)\*/g, "<em>$1</em>");
   html = html.replace(/```([\s\S]*?)```/g, "<pre><code>$1</code></pre>");
 
+  // `html` ja vem escapado do comeco: escapar o alvo de novo fazia `[[R&D]]` procurar por `R&amp;D`.
   html = html.replace(/\[\[([^\]\|]+)(?:\|([^\]]+))?\]\]/g, (match, target, display) => {
     const label = display || target;
-    return `<a class="wikilink-badge" data-target="${escapeHtml(target.trim())}"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7'></path><path d='M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7'></path></svg> ${escapeHtml(label.trim())}</a>`;
+    return `<a class="wikilink-badge" data-target="${target.trim()}"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7'></path><path d='M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7'></path></svg> ${label.trim()}</a>`;
   });
 
   html = html.replace(/\n\n/g, "</p><p>");
@@ -1244,6 +1269,11 @@ function setupNoteActions() {
 // from the one the MCP tools use.
 
 let editing = false;
+let editorOpenedWith = "";
+
+window.addEventListener("beforeunload", (ev) => {
+  if (noteDrafts.size || (editing && document.getElementById("note-editor").value !== editorOpenedWith)) ev.preventDefault();
+});
 
 function setEditChrome(on) {
   editing = on;
@@ -1269,8 +1299,28 @@ function enterEditMode() {
   // which is what save writes back, so the editor starts from it verbatim.
   document.getElementById("note-editor").value =
     document.getElementById("note-content").textContent;
+  editorOpenedWith = document.getElementById("note-editor").value;
   setEditChrome(true);
   editorStatus("");
+  const draft = noteDrafts.get(currentNotePath);
+  if (!draft) return;
+  document.getElementById("note-editor").value = draft.text;
+  // The hash the draft was written over: if the note changed since then, Save answers with the conflict.
+  if (draft.hash !== currentNoteHash) noteChangedSinceOpened = true;
+  currentNoteHash = draft.hash;
+  editorStatus("Your unsaved text is back in the editor. Press Cancel to drop it.");
+}
+
+// Unsaved text by note path. Leaving a note keeps it, and Edit on that note brings it back; only Cancel and Save
+// drop it. No question is asked: `window.confirm` does not work in the desktop app.
+const noteDrafts = new Map();
+
+function keepDraft() {
+  if (!editing) return;
+  const text = document.getElementById("note-editor").value;
+  if (text !== editorOpenedWith) noteDrafts.set(currentNotePath, { text, hash: currentNoteHash });
+  else noteDrafts.delete(currentNotePath);
+  exitEditMode();
 }
 
 function exitEditMode() {
@@ -1279,23 +1329,54 @@ function exitEditMode() {
 }
 
 async function cancelEdit() {
+  noteDrafts.delete(currentNotePath);
   exitEditMode();
   // After a refused save the panes still show the text from before the change: load the note as it is now.
   if (noteChangedSinceOpened && currentNotePath) await selectNote(currentNotePath, null);
 }
 
 async function saveCurrentNote() {
-  if (!currentNotePath) return;
+  const button = document.getElementById("btn-save-note");
+  if (!currentNotePath || button.disabled) return;
+  button.disabled = true; // a second Save before the answer would carry the old hash and be refused as a conflict
+  try {
+    await sendCurrentNote();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function sendCurrentNote() {
   const content = document.getElementById("note-editor").value;
+  const path = currentNotePath; // another note can be opened before the answer comes
   editorStatus("Saving…");
   try {
-    const payload = { path: currentNotePath, content };
+    const payload = { path, content };
     if (currentNoteHash) payload.expected_hash = currentNoteHash;
     const res = await apiPost("/api/vault/note/save", payload);
     if (res.error) throw new Error(res.error);
+    const here = currentNotePath === path;
+    const typed = here && editing ? document.getElementById("note-editor").value : content;
+    const draft = noteDrafts.get(path);
+    if (draft && draft.text !== content && typed === content) draft.hash = res.hash || draft.hash;
+    else noteDrafts.delete(path);
+    if (!here) return;
+    if (typed !== content) {
+      // Typed while the save was on its way: it stays in the editor, over the version that was just saved.
+      editorOpenedWith = content;
+      currentNoteHash = res.hash || currentNoteHash;
+      document.getElementById("note-content").textContent = content; // Edit opens from here
+      noteChangedSinceOpened = true; // Cancel loads the note again: the panes still show the text from before the save
+      editorStatus("Saved. What you typed after pressing Save is not saved yet.");
+      return;
+    }
     exitEditMode();
-    await selectNote(currentNotePath, null);   // re-read from disk, re-render, refresh links
+    await selectNote(path, null);   // re-read from disk, re-render, refresh links
   } catch (e) {
+    if (currentNotePath !== path) {
+      editorStatus(`${path} was not saved: ${e.message}. Its text is kept: open the note and press Edit.`, true);
+      return;
+    }
     if (e.status === 409) {
       // The note changed after it was opened. Nothing was written; the text typed here stays in the editor.
       noteChangedSinceOpened = true;
@@ -1309,13 +1390,20 @@ async function saveCurrentNote() {
 
 async function renameCurrentNote() {
   if (!currentNotePath) return;
+  keepDraft();
+  const path = currentNotePath;
+  if (noteDrafts.has(path)) {
+    // Renaming also rewrites the title in the file, and the unsaved text could no longer be saved over it.
+    editorStatus("This note has text that was not saved. Press Edit, then Save or Cancel, before you rename it.", true);
+    return;
+  }
   const current = currentNotePath.split("/").pop().replace(/\.md$/, "");
   const title = prompt("Rename note to:", current);
   if (!title || !title.trim() || title.trim() === current) return;
   editorStatus("Renaming…");
   try {
     const res = await apiPost("/api/vault/note/rename", {
-      path: currentNotePath,
+      path,
       new_title: title.trim(),
     });
     if (res.error) throw new Error(res.error);
@@ -1323,7 +1411,7 @@ async function renameCurrentNote() {
     // many, since that is the part a user cannot verify by looking.
     editorStatus(`Renamed: ${res.links_rewritten} note(s) repointed`);
     await loadNotes(selectedFolder);
-    await selectNote(res.path, null);
+    if (currentNotePath === path) await selectNote(res.path, null);
   } catch (e) {
     editorStatus(`Rename failed: ${e.message}`, true);
   }
@@ -1332,6 +1420,7 @@ async function renameCurrentNote() {
 async function createNoteHere() {
   const folder = (selectedFolder || "").split("/")[0];
   if (!folder) return;
+  keepDraft();
   const title = prompt(`New note in ${folder}:`);
   if (!title || !title.trim()) return;
   try {
@@ -1355,13 +1444,16 @@ function setupVectorSearch() {
   const btn = document.getElementById("vector-search-btn");
   const resultsPane = document.getElementById("vector-search-results");
 
+  let pedido = 0;   // Search e Ask dividem o painel: so a resposta do ultimo pedido entra
   async function executeSearch() {
     const query = input.value.trim();
     if (!query) return;
+    const meu = ++pedido;
 
     resultsPane.innerHTML = paneState("Searching vector space…", "", "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><circle cx='11' cy='11' r='8'></circle><line x1='21' y1='21' x2='16.65' y2='16.65'></line></svg>");
     try {
       const data = await apiGet(`/api/vault/search?q=${encodeURIComponent(query)}&limit=8`);
+      if (meu !== pedido) return;
       if (!data.results || !data.results.length) {
         resultsPane.innerHTML = paneState("No Vector Matches", "No notes exceeded similarity threshold.");
         return;
@@ -1389,6 +1481,7 @@ function setupVectorSearch() {
         });
       });
     } catch (e) {
+      if (meu !== pedido) return;
       resultsPane.innerHTML = paneState("Search Error", e.message, "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'></path><line x1='12' y1='9' x2='12' y2='13'></line><line x1='12' y1='17' x2='12.01' y2='17'></line></svg>");
     }
   }
@@ -1404,12 +1497,16 @@ function setupVectorSearch() {
   if (askBtn) askBtn.addEventListener("click", async () => {
     const question = input.value.trim();
     if (!question) return;
+    const meu = ++pedido;
     resultsPane.innerHTML = paneState("Asking the local model…", "Takes about 10 seconds.");
     try {
-      resultsPane.innerHTML = renderAnswer(await apiPost("/api/ask", { question }));
+      const resposta = await apiPost("/api/ask", { question });
+      if (meu !== pedido) return;
+      resultsPane.innerHTML = renderAnswer(resposta);
       resultsPane.querySelectorAll(".answer-claim").forEach((c) =>
         c.addEventListener("click", () => selectNote(c.dataset.path, null)));
     } catch (e) {
+      if (meu !== pedido) return;
       resultsPane.innerHTML = paneState("Ask Error", e.message);
     }
   });
@@ -1456,12 +1553,14 @@ async function loadCodeGraphs() {
       details.innerHTML = paneState("Loading graph report…", "", "⏳");
       try {
         const report = await apiGet(`/api/graphs/get?name=${encodeURIComponent(val)}`);
+        if (select.value !== val) return;
         details.innerHTML = `
           <div class="relatorio-grafo">
             <h3 class="relatorio-grafo-titulo">${escapeHtml(val)} Code Graph</h3>
             <pre class="relatorio-grafo-texto">${escapeHtml(report.report)}</pre>
           </div>`;
       } catch (err) {
+        if (select.value !== val) return;
         details.innerHTML = paneState("Could not load report", err.message, "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'></path><line x1='12' y1='9' x2='12' y2='13'></line><line x1='12' y1='17' x2='12.01' y2='17'></line></svg>");
       }
     };
@@ -1510,8 +1609,10 @@ function setupProcesses() {
 
 async function loadProcessList() {
   const listEl = document.getElementById("task-list");
+  const filtro = currentProcessStatusFilter;
   try {
-    const data = await apiGet(`/api/processes?status=${currentProcessStatusFilter}`);
+    const data = await apiGet(`/api/processes?status=${filtro}`);
+    if (filtro !== currentProcessStatusFilter) return;
     const procs = data.processes || [];
 
     if (!procs.length) {
@@ -1557,6 +1658,7 @@ async function selectProcess(id) {
 
   try {
     const p = await apiGet(`/api/processes/get?id=${encodeURIComponent(id)}`);
+    if (id !== selectedProcessId) return;   // outro foi aberto: os botoes agiriam sobre este
     const total = p.steps ? p.steps.length : 0;
     const doneCount = p.steps ? p.steps.filter((s) => s.done).length : 0;
 
@@ -1581,7 +1683,7 @@ async function selectProcess(id) {
       <div class="processo-passos">
         ${(p.steps || []).map((s, idx) => `
           <label class="processo-passo">
-            <input type="checkbox" ${s.done ? "checked" : ""} data-passo="${idx}" />
+            <input type="checkbox" ${s.done ? 'checked disabled title="Done steps stay done"' : ""} data-passo="${idx}" />
             <span class="processo-passo-nome${s.done ? " feito" : ""}">${escapeHtml(s.description)}</span>
           </label>
         `).join("")}
@@ -1595,6 +1697,7 @@ async function selectProcess(id) {
     detailEl.querySelectorAll("input[data-passo]").forEach((c) =>
       c.addEventListener("change", () => toggleStepDone(p.id, Number(c.dataset.passo))));
   } catch (e) {
+    if (id !== selectedProcessId) return;
     detailEl.innerHTML = paneState("Process Error", e.message, "<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'></path><line x1='12' y1='9' x2='12' y2='13'></line><line x1='12' y1='17' x2='12.01' y2='17'></line></svg>");
   }
 }
@@ -2040,6 +2143,31 @@ async function initVaultGraph() {
 // ── Obsidian-Style Settings Modal & Orchestration Configuration ────────────────
 
 let currentSettingsData = null;
+let ajustesCarregados = null;   // o que a tela mostrava ao carregar: Save manda so o que mudou desde entao
+
+/** Os ajustes como estao nos campos. O numero que nao se le sai como null. */
+function lerAjustes() {
+  const texto = (id) => document.getElementById(id).value.trim();
+  const numero = (id) => {
+    const n = texto(id) === "" ? NaN : Number(texto(id));
+    return Number.isFinite(n) ? n : null;
+  };
+  return {
+    engine_mode: selectedEngineMode,
+    budget_mode: texto("cfg-budget-mode"),
+    synthesis_enabled: document.getElementById("cfg-synthesis-enabled").checked,
+    synthesis_lang: texto("cfg-synthesis-lang"),
+    web_search_enabled: document.getElementById("cfg-web-search").checked,
+    llama_model: texto("cfg-llama-model"),
+    llama_binary: texto("cfg-llama-binary"),
+    llama_ctx: numero("cfg-llama-ctx"),
+    llama_ngl: numero("cfg-llama-ngl"),
+    bge_model: texto("cfg-bge-model"),
+    search_threshold: numero("cfg-search-threshold"),
+    merge_threshold: numero("cfg-merge-threshold"),
+    max_tokens: numero("cfg-max-tokens"),
+  };
+}
 let selectedEngineMode = "local";
 
 function setupSettingsModal() {
@@ -2099,27 +2227,21 @@ function setupSettingsModal() {
   }
 
   saveBtn.addEventListener("click", async () => {
+    // Sem a carga, os campos tem os valores do HTML: salvar gravava por cima da configuracao inteira.
+    if (!ajustesCarregados) return;
+    const agora = lerAjustes();
+    const payload = Object.fromEntries(Object.entries(agora).filter(([k, v]) => v !== ajustesCarregados[k]));
+    const invalidos = Object.keys(payload).filter((k) => payload[k] === null);
+    if (invalidos.length) {
+      alert(`Not a number: ${invalidos.join(", ")}`);
+      return;
+    }
     saveBtn.disabled = true;
     saveBtn.textContent = "Saving…";
 
-    const payload = {
-      engine_mode: selectedEngineMode,
-      budget_mode: document.getElementById("cfg-budget-mode").value,
-      synthesis_enabled: document.getElementById("cfg-synthesis-enabled").checked,
-      synthesis_lang: document.getElementById("cfg-synthesis-lang").value,
-      web_search_enabled: document.getElementById("cfg-web-search").checked,
-      llama_model: document.getElementById("cfg-llama-model").value.trim(),
-      llama_binary: document.getElementById("cfg-llama-binary").value.trim(),
-      llama_ctx: parseInt(document.getElementById("cfg-llama-ctx").value) || 4096,
-      llama_ngl: parseInt(document.getElementById("cfg-llama-ngl").value) || 999,
-      bge_model: document.getElementById("cfg-bge-model").value.trim(),
-      search_threshold: parseFloat(document.getElementById("cfg-search-threshold").value) || 0.55,
-      merge_threshold: parseFloat(document.getElementById("cfg-merge-threshold").value) || 0.88,
-      max_tokens: parseInt(document.getElementById("cfg-max-tokens").value) || 2048,
-    };
-
     try {
-      await apiPost("/api/config/update", payload);
+      if (Object.keys(payload).length) await apiPost("/api/config/update", payload);
+      ajustesCarregados = agora;
       toast.hidden = false;
       setTimeout(() => (toast.hidden = true), 2500);
       refreshStatus();
@@ -2132,9 +2254,16 @@ function setupSettingsModal() {
   });
 }
 
+let pedidoDeAjustes = 0;
+
 async function loadSettings() {
+  const saveBtn = document.getElementById("settings-save-btn");
+  const meu = ++pedidoDeAjustes;   // aberta duas vezes seguidas, a carga atrasada apagava o que ja se digitou
+  ajustesCarregados = null;
+  saveBtn.disabled = true;
   try {
     const data = await apiGet("/api/config");
+    if (meu !== pedidoDeAjustes) return;
     currentSettingsData = data;
     const cfg = data.config || {};
 
@@ -2150,17 +2279,17 @@ async function loadSettings() {
 
     document.getElementById("cfg-llama-model").value = cfg.llama_model || "";
     document.getElementById("cfg-llama-binary").value = cfg.llama_binary || "";
-    document.getElementById("cfg-llama-ctx").value = cfg.llama_ctx || 4096;
-    document.getElementById("cfg-llama-ngl").value = cfg.llama_ngl || 999;
+    document.getElementById("cfg-llama-ctx").value = cfg.llama_ctx ?? 4096;
+    document.getElementById("cfg-llama-ngl").value = cfg.llama_ngl ?? 999;
 
     document.getElementById("cfg-bge-model").value = cfg.bge_model || "BAAI/bge-base-en-v1.5";
-    document.getElementById("cfg-search-threshold").value = cfg.search_threshold || 0.55;
-    document.getElementById("search-thresh-val").textContent = cfg.search_threshold || 0.55;
+    document.getElementById("cfg-search-threshold").value = cfg.search_threshold ?? 0.55;
+    document.getElementById("search-thresh-val").textContent = cfg.search_threshold ?? 0.55;
 
-    document.getElementById("cfg-merge-threshold").value = cfg.merge_threshold || 0.88;
-    document.getElementById("merge-thresh-val").textContent = cfg.merge_threshold || 0.88;
+    document.getElementById("cfg-merge-threshold").value = cfg.merge_threshold ?? 0.88;
+    document.getElementById("merge-thresh-val").textContent = cfg.merge_threshold ?? 0.88;
 
-    document.getElementById("cfg-max-tokens").value = cfg.max_tokens || 2048;
+    document.getElementById("cfg-max-tokens").value = cfg.max_tokens ?? 2048;
 
     document.getElementById("cfg-vault-path").value = cfg.vault_path || "";
 
@@ -2178,8 +2307,12 @@ async function loadSettings() {
     folderChips.innerHTML = folders
       .map((f) => `<span class="count chip-pasta"><svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><path d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'></path></svg> ${escapeHtml(f)}</span>`)
       .join("");
+    ajustesCarregados = lerAjustes();
+    saveBtn.disabled = false;
   } catch (e) {
+    if (meu !== pedidoDeAjustes) return;
     console.error("Could not load settings:", e);
+    alert(`Could not load the settings: ${e.message}. Save stays off until they load.`);
   }
 }
 
@@ -2379,6 +2512,15 @@ async function getApiPort() {
     : PORTA_PADRAO_DO_PAINEL;
 }
 
+// Aberto pela propria porta do painel (ou pela porta unica do MCP, de outra maquina), a API esta na mesma origem. Ate
+// 29/12/2026 o painel aberto em http://servidor:8700/ chamava 127.0.0.1 de quem abria, e todas as abas ficavam vazias.
+// Servido de outro lugar, vale o ?port=.
+function origemDoPainel() {
+  if (window.__TAURI_INTERNALS__ || !/^https?:$/.test(window.location.protocol)) return null;
+  if (new URLSearchParams(window.location.search).has("port")) return null;
+  return ["/", "/index.html"].includes(window.location.pathname) ? window.location.origin : null;
+}
+
 async function getApiToken() {
   if (window.__TAURI_INTERNALS__) {
     const { invoke } = window.__TAURI_INTERNALS__;
@@ -2459,6 +2601,7 @@ async function main() {
     const port = await getApiPort();
     apiToken = await getApiToken();
     apiBase = `http://127.0.0.1:${port}`;
+    apiBase = origemDoPainel() || apiBase;
     _resolverApi();
   } catch (e) {
     _rejeitarApi(e);
@@ -2478,6 +2621,10 @@ async function main() {
     mostrarPrimeiraAbertura(primeira);
     return;
   }
+
+  // O Observatorio e outra pagina: sem o endereco e o token desta, ele recebia 401 e dizia que o daemon nao respondia.
+  const observatorio = document.querySelector('a[href="grimstone/index.html"]');
+  if (observatorio) observatorio.setAttribute("href", `grimstone/index.html${window.location.search}`);
 
   const fleetRefreshBtn = document.getElementById("fleet-refresh-btn");
   if (fleetRefreshBtn) fleetRefreshBtn.addEventListener("click", refreshClients);
@@ -2918,7 +3065,7 @@ async function toggleNoteHistory() {
       <td>v${v.n}</td><td>${escapeHtml(new Date(v.registrado_em * 1000).toLocaleString())}</td>
       <td>${escapeHtml(v.origem || "")}</td><td>${v.tamanho} B</td>
       <td>${v.n > 1 ? `<button class="btn-secondary-sm hist-diff" data-n="${v.n}">Diff vs current</button>
-        <button class="btn-secondary-sm hist-restore" data-n="${v.n}">Restore</button>` : "current"}</td></tr>`).join("");
+        <button class="btn-secondary-sm hist-restore" data-id="${v.id}">Restore</button>` : "current"}</td></tr>`).join("");
   el.innerHTML = `<h4>Versions</h4><table class="vigia-table">${linhas}</table><pre class="hist-diff-out" hidden></pre>`;
   const saida = el.querySelector(".hist-diff-out");
   el.querySelectorAll(".hist-diff").forEach((b) => b.addEventListener("click", async () => {
@@ -2929,9 +3076,10 @@ async function toggleNoteHistory() {
     } catch (err) { saida.hidden = false; saida.textContent = String(err); }
   }));
   el.querySelectorAll(".hist-restore").forEach((b) => b.addEventListener("click", async () => {
+    keepDraft();
     b.disabled = true; b.textContent = "Restoring…";
     try {
-      await apiPost("/api/vault/note/restore", { path: currentNotePath, version: Number(b.dataset.n) });
+      await apiPost("/api/vault/note/restore", { path: currentNotePath, version_id: Number(b.dataset.id) });
       el.hidden = true;
       selectNote(currentNotePath, null);
     } catch (err) { b.textContent = "Failed"; }

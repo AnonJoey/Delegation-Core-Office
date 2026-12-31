@@ -1427,74 +1427,74 @@
  ],
  "modulos": [
   {
-   "arquivos": 142,
+   "arquivos": 145,
    "caminho": "",
-   "linhas": 37048,
+   "linhas": 39059,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 37048
+    "autoral": 39059
    }
   },
   {
    "arquivos": 56,
    "caminho": "graph/",
-   "linhas": 29865,
+   "linhas": 29878,
    "nome": "graph",
    "origem": "graphify",
    "por_origem": {
-    "graphify": 29865
+    "graphify": 29878
    }
   },
   {
    "arquivos": 37,
    "caminho": "compressao/",
-   "linhas": 10875,
+   "linhas": 10968,
    "nome": "compressao",
    "origem": "headroom",
    "por_origem": {
-    "headroom": 10875
+    "headroom": 10968
    }
   },
   {
    "arquivos": 24,
    "caminho": "filtros_saida/",
-   "linhas": 4148,
+   "linhas": 4183,
    "nome": "filtros_saida",
    "origem": "rtk",
    "por_origem": {
-    "rtk": 4148
+    "rtk": 4183
    }
   },
   {
    "arquivos": 28,
    "caminho": "cores/",
-   "linhas": 1707,
+   "linhas": 1709,
    "nome": "cores",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1204,
+    "autoral": 1206,
     "humanizer": 503
    }
   },
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1520,
+   "linhas": 1560,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1520
+    "autoral": 1560
    }
   },
   {
    "arquivos": 7,
    "caminho": "proxy/",
-   "linhas": 1010,
+   "linhas": 1034,
    "nome": "proxy",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1010
+    "autoral": 1034
    }
   },
   {
@@ -1508,24 +1508,34 @@
    }
   },
   {
+   "arquivos": 3,
+   "caminho": "historico/",
+   "linhas": 500,
+   "nome": "historico",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 500
+   }
+  },
+  {
    "arquivos": 6,
    "caminho": "ranqueamento/",
-   "linhas": 492,
+   "linhas": 498,
    "nome": "ranqueamento",
    "origem": "autoral",
    "por_origem": {
     "ai-memory": 122,
-    "autoral": 370
+    "autoral": 376
    }
   },
   {
-   "arquivos": 3,
-   "caminho": "historico/",
-   "linhas": 490,
-   "nome": "historico",
+   "arquivos": 6,
+   "caminho": "governanca/",
+   "linhas": 453,
+   "nome": "governanca",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 490
+    "autoral": 453
    }
   },
   {
@@ -1539,43 +1549,33 @@
    }
   },
   {
-   "arquivos": 4,
-   "caminho": "passagem/",
-   "linhas": 425,
-   "nome": "passagem",
-   "origem": "ai-memory",
-   "por_origem": {
-    "ai-memory": 425
-   }
-  },
-  {
-   "arquivos": 6,
-   "caminho": "governanca/",
-   "linhas": 419,
-   "nome": "governanca",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 419
-   }
-  },
-  {
    "arquivos": 3,
    "caminho": "agenda/",
-   "linhas": 407,
+   "linhas": 442,
    "nome": "agenda",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 407
+    "autoral": 442
+   }
+  },
+  {
+   "arquivos": 4,
+   "caminho": "passagem/",
+   "linhas": 432,
+   "nome": "passagem",
+   "origem": "ai-memory",
+   "por_origem": {
+    "ai-memory": 432
    }
   },
   {
    "arquivos": 4,
    "caminho": "sonho/",
-   "linhas": 383,
+   "linhas": 396,
    "nome": "sonho",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 383
+    "autoral": 396
    }
   },
   {
@@ -1601,11 +1601,11 @@
   {
    "arquivos": 4,
    "caminho": "ligacao_codigo/",
-   "linhas": 294,
+   "linhas": 306,
    "nome": "ligacao_codigo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 294
+    "autoral": 306
    }
   },
   {
@@ -1621,31 +1621,31 @@
   {
    "arquivos": 2,
    "caminho": "segredos/",
-   "linhas": 166,
+   "linhas": 226,
    "nome": "segredos",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 166
-   }
-  },
-  {
-   "arquivos": 2,
-   "caminho": "imagens/",
-   "linhas": 161,
-   "nome": "imagens",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 161
+    "autoral": 226
    }
   },
   {
    "arquivos": 2,
    "caminho": "digestao/",
-   "linhas": 156,
+   "linhas": 163,
    "nome": "digestao",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 156
+    "autoral": 163
+   }
+  },
+  {
+   "arquivos": 2,
+   "caminho": "imagens/",
+   "linhas": 163,
+   "nome": "imagens",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 163
    }
   },
   {
@@ -1660,6 +1660,16 @@
   },
   {
    "arquivos": 2,
+   "caminho": "referencias/",
+   "linhas": 132,
+   "nome": "referencias",
+   "origem": "autoral",
+   "por_origem": {
+    "autoral": 132
+   }
+  },
+  {
+   "arquivos": 2,
    "caminho": "livro/",
    "linhas": 131,
    "nome": "livro",
@@ -1670,22 +1680,12 @@
   },
   {
    "arquivos": 2,
-   "caminho": "referencias/",
-   "linhas": 122,
-   "nome": "referencias",
-   "origem": "autoral",
-   "por_origem": {
-    "autoral": 122
-   }
-  },
-  {
-   "arquivos": 2,
    "caminho": "resposta/",
-   "linhas": 108,
+   "linhas": 121,
    "nome": "resposta",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 108
+    "autoral": 121
    }
   }
  ],
@@ -1699,7 +1699,7 @@
     "Apache-2.0",
     "MIT"
    ],
-   "linhas": 29865,
+   "linhas": 29878,
    "modo": [
     "vendorizado"
    ],
@@ -1718,7 +1718,7 @@
    "licencas": [
     "Apache-2.0"
    ],
-   "linhas": 4148,
+   "linhas": 4183,
    "modo": [
     "copiado",
     "portado"
@@ -1738,7 +1738,7 @@
    "licencas": [
     "Apache-2.0"
    ],
-   "linhas": 10875,
+   "linhas": 10968,
    "modo": [
     "copiado",
     "portado"
@@ -1761,7 +1761,7 @@
    "licencas": [
     "MIT"
    ],
-   "linhas": 1234,
+   "linhas": 1241,
    "modo": [
     "portado"
    ],
@@ -1796,19 +1796,19 @@
   }
  ],
  "totais": {
-  "arquivos": 373,
+  "arquivos": 376,
   "ferramentas": 128,
   "ferramentas_por_classe": {
    "destrutiva": 9,
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 92042,
-  "linhas_autorais": 45417,
+  "linhas": 94469,
+  "linhas_autorais": 47696,
   "modulos": 26,
   "testes": {
-   "arquivos": 455,
-   "funcoes": 4356
+   "arquivos": 481,
+   "funcoes": 4813
   }
  },
  "versao": "0.18.1"

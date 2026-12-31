@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 
 
 def _aprovacoes():
@@ -13,6 +14,15 @@ def _aprovacoes():
 
 
 def cmd_approvals(args) -> int:
+    from ..arquivos_json import ArquivoIlegivel
+    try:
+        return _approvals(args)
+    except ArquivoIlegivel as e:
+        print(f"approvals: {e}", file=sys.stderr)
+        return 1
+
+
+def _approvals(args) -> int:
     ap = _aprovacoes()
     if args.acao == "list":
         pedidos = ap.listar(args.status)
@@ -38,6 +48,16 @@ def cmd_approvals(args) -> int:
     return 1
 
 
+def _chaves() -> list[str]:
+    from .. import escopos
+    from .politica import CLASSES
+    return [*CLASSES, *sorted(escopos.LEITURA | escopos.ESCRITA)]
+
+
+def _chave_conhecida(chave: str) -> bool:
+    return chave in _chaves()
+
+
 def cmd_policy(args) -> int:
     from ..config import Config
     from .politica import acao_valida, politica_efetiva, validar_politicas
@@ -47,6 +67,10 @@ def cmd_policy(args) -> int:
         print(json.dumps(politicas, indent=2) if politicas else "no tool_policies (everything allowed)")
         for erro in validar_politicas(politicas):
             print(f"invalid: {erro}")
+        for cliente, regras in politicas.items():
+            for chave in regras if isinstance(regras, dict) else ():
+                if not _chave_conhecida(chave):
+                    print(f"no tool named {chave!r}: the rule for {cliente} never applies")
         return 0
     if args.acao == "check":
         acao, origem = politica_efetiva(politicas, args.client, args.tool)
@@ -55,6 +79,12 @@ def cmd_policy(args) -> int:
     if args.acao == "set":
         if not acao_valida(args.action):
             print(f"invalid action {args.action!r}: allow, block, require_approval, rate_limit:N/S")
+            return 1
+        if not _chave_conhecida(args.key):
+            # Gravada assim mesmo, a regra nunca casava: `vault_forget` no lugar de `vault_forget_note` nao bloqueava nada.
+            from difflib import get_close_matches
+            perto = get_close_matches(args.key, _chaves(), n=3)
+            print(f"no tool or class named {args.key!r}" + (f": did you mean {', '.join(perto)}?" if perto else ""))
             return 1
         politicas.setdefault(args.client, {})[args.key] = args.action
     elif args.acao == "unset":

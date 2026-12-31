@@ -66,6 +66,13 @@ def corpo(texto: str) -> str:
     return _FM.sub("", texto or "", count=1)
 
 
+def _linhas_ate(texto: str, alvo: int):
+    """As linhas do texto; a que passa do alvo (saida de ferramenta numa linha so) sai em partes."""
+    for linha in texto.splitlines(keepends=True):
+        for i in range(0, len(linha), alvo):
+            yield linha[i:i + alvo]
+
+
 def pedacos(texto: str, alvo: int = 10_000) -> list[str]:
     """Corta em fronteira de turno. Turno maior que o alvo sozinho vira um pedaco inteiro."""
     t = corpo(texto)
@@ -91,13 +98,15 @@ def pedacos(texto: str, alvo: int = 10_000) -> list[str]:
             final.append(p)
             continue
         bloco = ""
-        for linha in p.splitlines(keepends=True):
+        for linha in _linhas_ate(p, alvo):
             if bloco and len(bloco) + len(linha) > alvo:
                 final.append(bloco)
                 bloco = ""
             bloco += linha
-        if bloco.strip():
+        if bloco.strip() or not final:
             final.append(bloco)
+        else:
+            final[-1] += bloco  # a quebra que sobra da linha dividida
     return final
 
 

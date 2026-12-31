@@ -213,10 +213,14 @@ class EmbedServer:
                 logger.info("llama.cpp embeddings ready on port %s", cfg.embed_port)
                 return
             if self._proc.poll() is not None:
+                rc = self._proc.returncode
+                self.shutdown()
                 raise EmbedLlamaError(
-                    f"llama-server for embeddings exited with code {self._proc.returncode}: "
+                    f"llama-server for embeddings exited with code {rc}: "
                     f"see {log_path}")
             time.sleep(0.5)
+        # O que nao respondeu e encerrado: a chamada seguinte sobe outro, e este ficava orfao.
+        self.shutdown()
         raise EmbedLlamaError(f"llama-server for embeddings did not answer within "
                               f"{ESPERA_DE_PARTIDA_S}s: see {log_path}")
 
@@ -314,7 +318,9 @@ class LlamaCppEmbeddingFunction(_BaseDaFuncao):
                 grande = any(m in str(e).lower() for m in ("too large", "exceeds", "n_ubatch", "n_batch", "context"))
                 if not grande or corte == CORTES_MAXIMOS:
                     raise
-                # Mais tokens do que o servidor aceita: corta cada texto ao meio e tenta de novo.
+                if len(textos) > 1:  # um a um: o texto que cabe nao perde nada pelo que nao cabe
+                    return np.vstack([self._lote([t]) for t in textos])
+                # Mais tokens do que o servidor aceita: corta o texto ao meio e tenta de novo.
                 logger.warning("embedding input over the server limit; truncating (attempt %d)", corte + 1)
                 textos = [t[: max(1, len(t) // 2)] for t in textos]
         raise EmbedLlamaError("unreachable")  # pragma: no cover
@@ -327,13 +333,13 @@ class LlamaCppEmbeddingFunction(_BaseDaFuncao):
         if not saida:
             return []
         v = _normalizar(np.vstack(saida))
-        if self._dim is None:
-            self._dim = int(v.shape[1])
-            esperado = DIMENSAO.get(self.model_name)
-            if esperado and esperado != self._dim:
-                raise EmbedLlamaError(
-                    f"the GGUF returns {self._dim}-dimensional vectors but {self.model_name} "
-                    f"has {esperado}: embed_gguf points at the wrong model")
+        # Em toda chamada: conferida so na primeira, a segunda gravava no indice o vetor do modelo errado.
+        dim, esperado = int(v.shape[1]), DIMENSAO.get(self.model_name)
+        if esperado and esperado != dim:
+            raise EmbedLlamaError(
+                f"the GGUF returns {dim}-dimensional vectors but {self.model_name} "
+                f"has {esperado}: embed_gguf points at the wrong model")
+        self._dim = dim
         return [row for row in v]
 
 
@@ -373,7 +379,8 @@ def preparar(cfg, baixar: bool = True, verificar: bool = True) -> dict:
                           "or set embed_llama_binary in ~/.delegation_core/config.json"}
 
     gguf = (cfg.embed_gguf or "").strip()
-    if not gguf or not Path(gguf).expanduser().is_file():
+    de_outro = {arquivo for modelo, (_, arquivo, _) in GGUF_CATALOGO.items() if modelo != cfg.bge_model}
+    if not gguf or not Path(gguf).expanduser().is_file() or Path(gguf).name in de_outro:
         destino = gguf_padrao(cfg)
         if destino is None:  # pragma: no cover - coberto pelo catalogo acima
             return {"status": "error", "detail": "no GGUF known for this model"}
@@ -383,7 +390,8 @@ def preparar(cfg, baixar: bool = True, verificar: bool = True) -> dict:
             from .downloader import download_model
             repo, arquivo, _ = GGUF_CATALOGO[cfg.bge_model]
             baixado = download_model({"name": f"{cfg.bge_model} (GGUF)", "filename": arquivo,
-                                      "url": url_do_gguf(cfg.bge_model)}, cfg.models_dir)
+                                      "url": url_do_gguf(cfg.bge_model), "bytes": GGUF_CATALOGO[cfg.bge_model][2]},
+                                     cfg.models_dir)
             if not baixado:
                 return {"status": "error", "step": "gguf", "detail": "GGUF download failed"}
         gguf = str(destino)

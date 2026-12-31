@@ -776,7 +776,7 @@ Throwaway daemon with its own HOME, vault and port
 | Argument | Description |
 |---|---|
 | `--from` | copy this folder in as the test vault |
-| `--dir` | use this directory instead of a new temp dir |
+| `--dir` | use this directory instead of a new temp dir (kept at the end if it already existed) |
 | `--port` | port for the throwaway daemon (0 = a free one) |
 | `--keep` | keep the directory after it stops |
 | `--prepare-only` | set it up and print how to start it, without starting it |

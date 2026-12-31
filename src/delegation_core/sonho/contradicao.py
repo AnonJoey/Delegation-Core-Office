@@ -114,6 +114,9 @@ def citacao_existe(citacao: str, texto: str, min_chars: int = 12) -> bool:
         return False
     alvo = _norm(texto)
     pedacos = [p.strip() for p in re.split(r"\.\.\.|…", c) if p.strip()]
+    # Pontos, ou "a ... o ... e", passam do tamanho minimo sem dizer nada.
+    if sum(len(p) for p in pedacos) < min_chars or max(len(p) for p in pedacos) < 8:
+        return False
     pos = 0
     literal = True
     for p in pedacos:

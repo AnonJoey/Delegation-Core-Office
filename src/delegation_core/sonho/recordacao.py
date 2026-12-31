@@ -86,6 +86,12 @@ class RegistroDeRecordacao:
                                   [(cid, c, i + 1) for i, c in enumerate(caminhos)])
         return cid
 
+    def renomear(self, de: str, para: str) -> None:
+        """As buscas e aberturas de uma nota renomeada continuam sendo dela."""
+        with self._trava, self._con:
+            for tabela in ("devolvidas", "aberturas"):
+                self._con.execute(f"UPDATE {tabela} SET caminho = ? WHERE caminho = ?", (para, de))
+
     def mais_lembradas(self, desde: float = 0.0, min_consultas_unicas: int = 3, topo: int = 3,
                        meia_vida_dias: float = 14.0, agora: float | None = None, limite: int = 20) -> list[dict]:
         """Notas que voltaram entre as `topo` primeiras em varias consultas DIFERENTES.

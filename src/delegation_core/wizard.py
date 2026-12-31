@@ -148,7 +148,7 @@ def _step_system_check():
                       f"{', '.join(inalcancaveis)}.[/red]")
         console.print("  Behind a corporate proxy? Set [bold]HTTPS_PROXY[/bold] in this terminal and run "
                       "setup again. If the models are already on this machine, you can continue.\n")
-        raw = console.input("  Continue anyway? [y/N]: ").strip().lower()
+        raw = console.input("  Continue anyway? \\[y/N]: ").strip().lower()
         if raw not in ("y", "yes"):
             sys.exit(1)
         console.print()
@@ -214,7 +214,7 @@ def _install_linux_packages(missing: list[str]):
     try:
         subprocess.run(["sudo", "apt-get", "install", "-y"] + missing, check=True)
         console.print("\n  [green]✓[/green] System packages installed.\n")
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, OSError):  # OSError: maquina sem sudo
         console.print("\n  [red]Install failed.[/red] Try manually:")
         console.print(f"    sudo apt-get install {' '.join(missing)}\n")
 
@@ -265,7 +265,10 @@ def _step_vault() -> tuple[Path, list[str]]:
                   "optional). delegation-core reads and writes notes here.[/dim]\n")
 
     while True:
+        # "Copiar como caminho" do Windows e o Finder entregam o caminho entre aspas, e elas viravam parte do nome.
         raw = console.input("  Vault path (e.g. ~/Documents/Vault): ").strip()
+        if len(raw) > 1 and raw[0] == raw[-1] and raw[0] in "\"'":
+            raw = raw[1:-1].strip()
         if not raw:
             continue
         vault_path = Path(raw).expanduser().resolve()
@@ -528,7 +531,7 @@ def _pedir_modelo_mlx() -> str:
     console.print("  [dim]Bigger models need a lot of memory (a 27B model in 8 bits needs about 30 GB): "
                   "see docs/INSTALL_MAC_MLX.md.[/dim]\n")
     while True:
-        raw = console.input(f"  Model [{MODELO_MLX_PADRAO}]: ").strip() or MODELO_MLX_PADRAO
+        raw = console.input(f"  Model \\[{MODELO_MLX_PADRAO}]: ").strip() or MODELO_MLX_PADRAO
         pasta = Path(raw).expanduser()
         if pasta.exists():
             return str(pasta)
@@ -615,9 +618,13 @@ def _step_embedding_model(cfg: Config) -> None:
     if cfg.bge_model in conhecidos:
         console.print("  Which model should power search? Changing it later means re-indexing the "
                       "whole vault.\n")
-        recomendado = 1 if getattr(cfg, "synthesis_lang", "en") == "pt" else 0
+        # Com um indice ja feito, o Enter mantem o modelo dele: trocar pede reindexar o vault inteiro.
+        em_uso = Path(cfg.index_dir).exists()
+        recomendado = (conhecidos.index(cfg.bge_model) if em_uso
+                       else 1 if getattr(cfg, "synthesis_lang", "en") == "pt" else 0)
         for i, (modelo, tamanho, desc) in enumerate(MODELOS_DE_BUSCA):
-            marca = "  [yellow]★ recommended for your notes[/yellow]" if i == recomendado else ""
+            marca = ("  [yellow]★ in use now[/yellow]" if em_uso else
+                     "  [yellow]★ recommended for your notes[/yellow]") if i == recomendado else ""
             console.print(f"  [bold]{i + 1}. {modelo}[/bold]  [dim]{tamanho}[/dim]{marca}")
             console.print(f"     [dim]{desc}[/dim]\n")
         cfg.bge_model = MODELOS_DE_BUSCA[_menu_index("Choose the search model", len(MODELOS_DE_BUSCA), recomendado)][0]
@@ -848,6 +855,7 @@ def _startup_task_scheduler(cfg: Config):
          "/f"],
         check=True, capture_output=True, **sem_janela(),
     )
+    _svc.sem_limite_de_tempo(_svc.LLAMA_SERVICE_NAME)
     subprocess.run(["schtasks", "/run", "/tn", _svc.LLAMA_SERVICE_NAME], capture_output=True, **sem_janela())
 
 
@@ -872,7 +880,7 @@ def _clientes_detectados() -> list[tuple[str, str, str]]:
     return achados
 
 
-STATUS_CLIENTE_OK = ("installed", "updated", "created", "already-configured", "already_present")
+STATUS_CLIENTE_OK = ("installed", "updated", "created", "appended", "already-configured", "already_present")
 
 _INSTALADOR_DO_CLIENTE = {
     "claude_code": "install_claude_code",

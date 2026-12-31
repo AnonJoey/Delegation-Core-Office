@@ -19,8 +19,8 @@ import re
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from .notes import _aliases_em_ordem, frontmatter_aliases, yaml_quote_scalar  # noqa: F401  (mora no notes; reexportada)
-from .notes import gravar_nota
+from .notes import _CODE_SPAN_RE, _aliases_em_ordem, frontmatter_aliases, yaml_quote_scalar  # noqa: F401  (mora no notes; reexportada)
+from .notes import gravar_nota, ler_nota, ler_nota_para_gravar, nota_do_indice
 
 logger = logging.getLogger("linker")
 
@@ -144,6 +144,14 @@ def _alias_block(aliases: list) -> str:
     return f"aliases:\n{body}"
 
 
+def _yaml_abre(bloco: str) -> bool:
+    try:
+        import yaml
+        return isinstance(yaml.safe_load(bloco), dict)
+    except Exception:  # noqa: BLE001 - sem PyYAML ou bloco ilegivel
+        return False
+
+
 def ensure_aliases(content: str, new_aliases: list) -> str:
     """Merge entries into the note's `aliases:` frontmatter (creating frontmatter
     if absent). So `[[Human Title]]` resolves in Obsidian even though the file is
@@ -161,11 +169,14 @@ def ensure_aliases(content: str, new_aliases: list) -> str:
     if content.startswith("---\n") and (close := content.find("\n---\n", 4)) != -1:
         # strip any existing aliases: line + its block, then re-emit merged block
         lines = content[4:close].splitlines()
+        # Num frontmatter que nao abre, `have` so tem os itens `- x`: o resto do bloco fica no arquivo, e nao some.
+        do_bloco = r"\s|-\s|\]|$" if _yaml_abre(content[4:close]) else r"[^\S\n]*-\s+"
         kept, i = [], 0
         while i < len(lines):
             if re.match(r"^aliases:", lines[i]):
                 i += 1
-                while i < len(lines) and re.match(r"[^\S\n]*-\s+", lines[i]):
+                # ate a proxima chave: lista entre colchetes em varias linhas e linha em branco no meio sao do bloco
+                while i < len(lines) and re.match(do_bloco, lines[i]):
                     i += 1
                 continue
             kept.append(lines[i]); i += 1
@@ -180,7 +191,8 @@ def existing_targets(content: str) -> set:
     return {m.strip() for m in _WIKILINK_RE.findall(content)}
 
 
-_RELATED_LIST_RE = re.compile(r"(?:[ \t]*[-*+][ \t][^\n]*(?:\n|\Z)|[ \t]*\n)*")
+# O item leva as linhas recuadas logo abaixo dele: o link novo entrava entre o item e o comentario dele.
+_RELATED_LIST_RE = re.compile(r"(?:[ \t]*[-*+][ \t][^\n]*(?:\n|\Z)(?:[ \t]+(?!#{1,6}[ \t])[^\s\n][^\n]*(?:\n|\Z))*|[ \t]*\n)*")
 
 
 def add_related_links(content: str, new_links: list) -> str:
@@ -189,7 +201,8 @@ def add_related_links(content: str, new_links: list) -> str:
     if not new_links:
         return content
     block = "\n".join(new_links)
-    match = re.search(r"\n##+\s*Related\s*\n", content)
+    # O exemplo dentro de um bloco de codigo nao e a secao da nota.
+    match = re.search(r"\n##+\s*Related\s*\n", _CODE_SPAN_RE.sub(lambda m: " " * len(m.group()), content))
     if match:
         # The block is the heading plus the list and blank lines right below it (the rule of
         # busca_hibrida._RELATED): the new link goes at the end of that list. Until 29/12/2026 it went
@@ -212,10 +225,10 @@ def inject_backlinks(vault_manager, source_stem: str, target_paths: list,
     updated = 0
     for rel_path in target_paths:
         try:
-            f = cfg.vault / rel_path
-            if not f.exists():
+            f = nota_do_indice(cfg.vault, rel_path)
+            if f is None:
                 continue
-            content = f.read_text(encoding="utf-8-sig")
+            content = ler_nota_para_gravar(f)
             if source_stem in existing_targets(content):
                 continue
             updated_content = add_related_links(content, [f"- {format_link(source_stem, source_title)}"])
@@ -255,7 +268,7 @@ def relink_folder(
     """
     cfg = vault_manager.cfg
     target = cfg.vault / folder
-    if not target.exists():
+    if not target.exists() or ".." in Path(folder).parts or Path(folder).is_absolute():
         return {"error": f"Folder not found in vault: {folder}"}
 
     threshold = min_similarity if min_similarity is not None else cfg.search_threshold
@@ -271,9 +284,16 @@ def relink_folder(
 
     md_files = []
     for f in target.rglob("*.md"):
-        if cutoff is not None and f.stat().st_mtime < cutoff:
+        try:
+            if cutoff is not None and f.stat().st_mtime < cutoff:
+                continue
+        except OSError:   # atalho sem alvo (a trava do Emacs, `.#nota.md`) ou nota apagada no meio
             continue
         rel = f.relative_to(cfg.vault).as_posix()
+        # `_inbox`, `_processed` e `_dump` guardam originais, nao notas; `.lixeira` guarda o que foi esquecido, que
+        # voltava para a busca.
+        if rel.startswith("_") or any(p.startswith(".") for p in rel.split("/")):
+            continue
         if VaultManager.classify_path(rel)[0] == "generated":
             continue
         md_files.append(f)
@@ -292,7 +312,7 @@ def relink_folder(
 
     for f in md_files:
         try:
-            content = f.read_text(encoding="utf-8-sig")
+            content = ler_nota(f)
             results["processed"] += 1
 
             body = strip_frontmatter(content).strip()
@@ -341,7 +361,7 @@ def relink_folder(
 
             # Read again after the search, as in post_write_links: writing the copy from before it erased
             # what entered the note during the search. A link the note gained meanwhile is not added twice.
-            atual = f.read_text(encoding="utf-8-sig")
+            atual = ler_nota_para_gravar(f)
             if atual != content:
                 ja = existing_targets(atual)
                 pares = [(lk, cm) for lk, cm in zip(new_links, new_link_paths) if Path(cm).stem not in ja]

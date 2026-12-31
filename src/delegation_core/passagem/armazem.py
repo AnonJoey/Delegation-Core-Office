@@ -192,10 +192,18 @@ class Passagens:
         with self._trava:
             return [self._dict(x) for x in self._con.execute(sql, args).fetchall()]
 
-    def escolher(self, projeto: str, cwd_da_sessao: str | None = None, filtro_dono=None) -> dict | None:
-        """A passagem a entregar a uma sessao que comeca em `cwd_da_sessao`, entre as abertas do projeto."""
+    def escolher(self, projeto: str, cwd_da_sessao: str | None = None, filtro_dono=None, serve=None,
+                 menos_da_sessao: str | None = None) -> dict | None:
+        """A passagem a entregar a uma sessao que comeca em `cwd_da_sessao`, entre as abertas do projeto.
+
+        `serve(cwd da passagem)` tira as que nao sao desta sessao: o projeto e so o nome da pasta, e dois
+        repositorios chamados `api` dividem o nome."""
         with self._trava:
             linhas = self._con.execute("SELECT * FROM passagens WHERE projeto = ? AND estado = 'aberta'", (projeto,)).fetchall()
+        if serve is not None:
+            linhas = [x for x in linhas if serve(x["cwd"])]
+        if menos_da_sessao is not None:
+            linhas = [x for x in linhas if x["de_sessao"] != menos_da_sessao]
         por_id = {x["id"]: x for x in linhas}
         cand = [Candidata(bytes.fromhex(x["id"]), x["de_sessao"] is None, x["criada_em"], x["cwd"], x["dono"]) for x in linhas]
         e = escolher(cand, cwd_da_sessao, filtro_dono)

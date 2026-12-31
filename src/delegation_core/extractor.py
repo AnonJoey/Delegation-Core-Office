@@ -12,9 +12,12 @@ Recursive split helpers (v0.3):
 """
 
 import csv as _csv
+import io
 import json
 import logging
 from pathlib import Path
+from .notes import ler_texto_de_fora
+from .paginas_sem_texto import aviso_de_paginas_sem_texto  # noqa: F401  (o splitter usa por aqui)
 from .procs import sem_janela
 
 logger = logging.getLogger("extractor")
@@ -146,6 +149,7 @@ NO_TEXT_MARKER = "[no extractable text]"
 #: paragrafo e uma unidade pequena demais para a conta significar alguma coisa.
 MIN_CHARS_TOTAL = 200
 MIN_CHARS_POR_PAGINA = 40
+MIN_CHARS_PAGINA_CHEIA = 600  # cerca de dois paragrafos: mais que capa ou carimbo
 
 
 def sem_substancia(texto: str, *, paginas: int | None = None) -> bool:
@@ -267,11 +271,11 @@ def _imagem(path: Path) -> str:
 
 
 def _text(path: Path) -> str:
-    return path.read_text(encoding="utf-8", errors="replace")
+    return ler_texto_de_fora(path)
 
 
 def _json(path: Path) -> str:
-    raw = path.read_text(encoding="utf-8", errors="replace")
+    raw = ler_texto_de_fora(path)
     try:
         data = json.loads(raw)
         return json.dumps(data, indent=2, ensure_ascii=False)
@@ -280,9 +284,11 @@ def _json(path: Path) -> str:
 
 
 def _csv_to_md(path: Path) -> str:
+    from .markitdown import separador_do_csv
     rows = []
-    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
-        reader = _csv.reader(fh)
+    texto = ler_texto_de_fora(path)
+    with io.StringIO(texto, newline="") as fh:
+        reader = _csv.reader(fh, delimiter=separador_do_csv(texto))
         for i, row in enumerate(reader):
             if not any(c.strip() for c in row):
                 continue
@@ -316,7 +322,7 @@ def _html(path: Path) -> str:
     no inbox em 03/09 eram `.html`.
     """
     from bs4 import BeautifulSoup
-    raw = path.read_text(encoding="utf-8", errors="replace")
+    raw = ler_texto_de_fora(path)
     soup = BeautifulSoup(raw, "html.parser")
     for tag in soup(["script", "style", "head", "nav", "footer", "aside"]):
         tag.decompose()
@@ -337,29 +343,37 @@ def _pdf(path: Path) -> str:
     # verdade levanta excecao, e e essa que o chamador registra.
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     reader = pypdf.PdfReader(str(path))
-    pages = []
+    pages: list[str] = []
+    com_texto: set[int] = set()
     for i, page in enumerate(reader.pages):
         text = page.extract_text() or ""
         if text.strip():
             pages.append(f"[Page {i + 1}]\n{text.strip()}")
+            com_texto.add(i + 1)
     texto = "\n\n".join(pages)
-    if sem_substancia(texto, paginas=len(reader.pages)):
+    # Uma pagina cheia no meio de 60 escaneadas era descartada pelo piso por pagina. Capa curta e carimbo nao bastam:
+    # sintetizados, viram nota inventada.
+    cheia = any(len(p) >= MIN_CHARS_PAGINA_CHEIA for p in pages)
+    if not cheia and sem_substancia(texto, paginas=len(reader.pages)):
         return no_text_stub(path, formato="PDF (scanned or image-only)",
                             unidade="Pages", total=len(reader.pages),
                             extraido=len(texto.strip()))
-    return texto
+    return texto + aviso_de_paginas_sem_texto([i for i in range(1, len(reader.pages) + 1) if i not in com_texto])
 
 
 def _docx(path: Path) -> str:
     import docx
+    from .markitdown import blocos_do_docx, texto_do_docx
     doc = docx.Document(str(path))
     parts = []
-    for para in doc.paragraphs:
-        if para.text.strip():
-            parts.append(para.text.strip())
-    for table in doc.tables:
-        for row in table.rows:
-            cells = [cell.text.strip() for cell in row.cells]
+    for bloco in blocos_do_docx(doc):
+        if not hasattr(bloco, "rows"):
+            texto = texto_do_docx(bloco._p)
+            if texto:
+                parts.append(texto)
+            continue
+        for row in bloco.rows:  # os controles ja sairam (`blocos_do_docx`)
+            cells = [texto_do_docx(cell._tc) for cell in row.cells]
             if any(cells):
                 parts.append(" | ".join(cells))
     texto = "\n\n".join(parts)
@@ -374,8 +388,7 @@ def _xlsx(path: Path) -> str:
     import openpyxl
     wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
     parts = []
-    for sheet_name in wb.sheetnames:
-        ws = wb[sheet_name]
+    for ws in wb.worksheets:  # `sheetnames` traz a aba de grafico, que nao tem linhas
         rows = []
         for i, row in enumerate(ws.iter_rows(values_only=True)):
             cells = [str(c) if c is not None else "" for c in row]
@@ -388,7 +401,7 @@ def _xlsx(path: Path) -> str:
                 rows.append("| *(sheet truncated at 200 rows)* |")
                 break
         if rows:
-            parts.append(f"## {sheet_name}\n\n" + "\n".join(rows))
+            parts.append(f"## {ws.title}\n\n" + "\n".join(rows))
     n_abas = len(wb.sheetnames)
     wb.close()
     texto = "\n\n".join(parts)
@@ -401,14 +414,11 @@ def _xlsx(path: Path) -> str:
 
 def _pptx(path: Path) -> str:
     from pptx import Presentation
+    from .markitdown import textos_das_formas
     prs = Presentation(str(path))
     slides = []
     for i, slide in enumerate(prs.slides, 1):
-        texts = [
-            shape.text.strip()
-            for shape in slide.shapes
-            if hasattr(shape, "text") and shape.text.strip()
-        ]
+        texts = textos_das_formas(slide.shapes)
         if texts:
             slides.append(f"[Slide {i}]\n" + "\n".join(texts))
     texto = "\n\n".join(slides)
@@ -428,18 +438,18 @@ def extract_pages(path: Path) -> list[str]:
     """Return per-page text for PDFs. Returns [] for non-PDFs or on extraction error.
 
     Each element is the non-empty text of one page. Blank pages are dropped.
-    Used by splitter.py to decide whether to split a PDF by page groups.
     """
+    return [texto for texto in paginas_do_pdf(path) if texto]
+
+
+def paginas_do_pdf(path: Path) -> list[str]:
+    """O texto de cada pagina, "" na que nao tem: o splitter precisa do numero de verdade de cada uma."""
     if path.suffix.lower() != ".pdf":
         return []
     try:
         import pypdf
         reader = pypdf.PdfReader(str(path))
-        return [
-            page.extract_text().strip()
-            for page in reader.pages
-            if (page.extract_text() or "").strip()
-        ]
+        return [(page.extract_text() or "").strip() for page in reader.pages]
     except Exception as e:
         logger.warning("extract_pages failed for %s: %s", path.name, e)
         return []

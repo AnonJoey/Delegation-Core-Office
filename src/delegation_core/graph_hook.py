@@ -26,7 +26,10 @@ New in v0.7.1.
 
 from __future__ import annotations
 
+import os
 import platform
+import re
+import shlex
 import subprocess
 from pathlib import Path
 from .procs import sem_janela
@@ -73,17 +76,49 @@ def _hooks_dir(root: Path) -> Path:
 
 
 def _hook_script(repo_root: Path, graph_name: str | None) -> str:
-    name_arg = f' "{graph_name}"' if graph_name else ""
-    log_path = Path.home() / ".delegation_core" / "graph_rebuild.log"
-    python = str(_VENV_PYTHON)
+    # Literal: entre aspas duplas, `$` na pasta virava variavel e um nome com aspas virava comando em todo commit.
+    name_arg = f" {shlex.quote(graph_name)}" if graph_name else ""
+    log_path = shlex.quote(str(Path.home() / ".delegation_core" / "graph_rebuild.log"))
+    python = shlex.quote(str(_VENV_PYTHON))
     return (
         f"{_HOOK_MARKER}\n"
-        f'if [ -x "{python}" ]; then\n'
-        f'  ( "{python}" -m delegation_core.graph_hook_rebuild "{repo_root}"{name_arg} '
-        f'>> "{log_path}" 2>&1 & ) >/dev/null 2>&1 &\n'
+        f"if [ -x {python} ]; then\n"
+        f"  ( {python} -m delegation_core.graph_hook_rebuild {shlex.quote(str(repo_root))}{name_arg} "
+        f">> {log_path} 2>&1 & ) >/dev/null 2>&1 &\n"
         f"fi\n"
         f"{_HOOK_MARKER_END}\n"
     )
+
+
+def _pasta_do_bloco(bloco: str) -> str:
+    """A pasta que um bloco ja instalado reconstroi, ou "". Lida como o shell le: `/c/app` esta contido em `/c/app2`."""
+    for linha in bloco.split("\n"):
+        try:
+            partes = shlex.split(linha)
+        except ValueError:
+            continue
+        if "delegation_core.graph_hook_rebuild" in partes[:-1]:
+            return partes[partes.index("delegation_core.graph_hook_rebuild") + 1]
+    return ""
+
+
+def _ler_gancho(hook_path: Path) -> str:
+    """O texto com os bytes que nao sao UTF-8 guardados como estao, para a volta ao disco nao os trocar."""
+    return hook_path.read_text(encoding="utf-8", errors="surrogateescape")
+
+
+def _de_outra_pasta(content: str, root: Path) -> str:
+    """A pasta de outro repositorio que o bloco instalado reconstroi (core.hooksPath dividido), ou ""."""
+    inicio, fim = content.index(_HOOK_MARKER), content.find(_HOOK_MARKER_END)
+    dono = _pasta_do_bloco(content[inicio:fim if fim >= 0 else len(content)])
+    return dono if dono and Path(dono).is_dir() and Path(dono).resolve() != root.resolve() else ""
+
+
+def _instalado(situacao: str, hook_path: Path) -> dict:
+    r = {"status": situacao, "path": str(hook_path)}
+    if not os.access(hook_path, os.X_OK):
+        r["warning"] = f"{hook_path} is not executable, so git ignores it; run chmod +x on it to turn it on"
+    return r
 
 
 def install(path: str | Path = ".", name: str | None = None) -> dict:
@@ -103,11 +138,29 @@ def install(path: str | Path = ".", name: str | None = None) -> dict:
     script = _hook_script(root, name)
 
     if hook_path.exists():
-        content = hook_path.read_text(encoding="utf-8")
+        try:
+            content = hook_path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return {"error": f"{hook_path} is not a text file; the graph hook was not installed"}
         if _HOOK_MARKER in content:
-            return {"status": "already installed", "path": str(hook_path)}
-        hook_path.write_text(content.rstrip() + "\n\n" + script, encoding="utf-8", newline="\n")
-        return {"status": "appended to existing post-commit hook", "path": str(hook_path)}
+            inicio, fim = content.index(_HOOK_MARKER), content.find(_HOOK_MARKER_END)
+            if dono := _de_outra_pasta(content, root):
+                # pasta de ganchos dividida (core.hooksPath, worktree): trocar o bloco tirava o do outro
+                return {"error": f"{hook_path} already rebuilds the graph of {dono}; run the uninstall there "
+                                 f"first, or keep it as it is"}
+            if fim < 0 or content[inicio:fim] == script[:script.index(_HOOK_MARKER_END)]:
+                return _instalado("already installed", hook_path)
+            hook_path.write_text(content[:inicio] + script.rstrip("\n") + content[fim + len(_HOOK_MARKER_END):],
+                                 encoding="utf-8", newline="\n")
+            return _instalado("updated", hook_path)
+        primeira, _, resto = content.partition("\n")
+        if not primeira.startswith("#!"):
+            primeira, resto = "", content
+        elif not re.search(r"(^|[/\s])(ba|da|z|k|mk|a)?sh(\s|$)", primeira):
+            return {"error": f"{hook_path} is not a shell script ({primeira}); the graph hook was not installed"}
+        # No comeco: depois do conteudo de quem ja estava la, um `exit 0` no fim deixava este bloco sem rodar.
+        hook_path.write_text((primeira + "\n" if primeira else "") + script + resto, encoding="utf-8", newline="\n")
+        return _instalado("added to existing post-commit hook", hook_path)
 
     hook_path.write_text("#!/bin/sh\n" + script, encoding="utf-8", newline="\n")
     hook_path.chmod(0o755)
@@ -125,19 +178,23 @@ def uninstall(path: str | Path = ".") -> dict:
     if not hook_path.exists():
         return {"status": "not installed"}
 
-    content = hook_path.read_text(encoding="utf-8")
+    content = _ler_gancho(hook_path)
     if _HOOK_MARKER not in content:
         return {"status": "not installed"}
+    if dono := _de_outra_pasta(content, root):
+        return {"error": f"{hook_path} rebuilds the graph of {dono}; run the uninstall there"}
 
-    start = content.index(_HOOK_MARKER)
-    end = content.index(_HOOK_MARKER_END) + len(_HOOK_MARKER_END)
-    remaining = (content[:start] + content[end:]).strip("\n")
+    start, end = content.index(_HOOK_MARKER), content.find(_HOOK_MARKER_END)
+    if end < 0:
+        return {"error": f"the graph block in {hook_path} has no end marker; remove it by hand"}
+    end += len(_HOOK_MARKER_END)
+    remaining = (content[:start] + content[end:].removeprefix("\n")).strip("\n")
 
     if remaining.strip() in ("", "#!/bin/sh"):
         hook_path.unlink()
         return {"status": "removed (hook file deleted — no other content)"}
 
-    hook_path.write_text(remaining + "\n", encoding="utf-8", newline="\n")
+    hook_path.write_text(remaining + "\n", encoding="utf-8", errors="surrogateescape", newline="\n")
     return {"status": "removed (other hook content preserved)", "path": str(hook_path)}
 
 
@@ -148,4 +205,7 @@ def status(path: str | Path = ".") -> dict:
     hook_path = _hooks_dir(root) / "post-commit"
     if not hook_path.exists():
         return {"installed": False}
-    return {"installed": _HOOK_MARKER in hook_path.read_text(encoding="utf-8"), "path": str(hook_path)}
+    content = _ler_gancho(hook_path)
+    dono = _de_outra_pasta(content, root) if _HOOK_MARKER in content else ""
+    return {"installed": _HOOK_MARKER in content and not dono, "path": str(hook_path),
+            **({"installed_for": dono} if dono else {})}

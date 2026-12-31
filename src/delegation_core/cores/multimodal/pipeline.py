@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict
 
+from ...paginas_sem_texto import INICIO_DO_AVISO
 from .documents.markdown_converter import MarkdownConverter
 from .documents.ocrmypdf_cli import ocr_de_pdf
 
@@ -22,7 +23,8 @@ def _tem_texto_lido(md_text: str, file_path: str) -> bool:
     linhas = (md_text or "").strip().splitlines()
     if linhas and linhas[0].strip() == f"# {Path(file_path).stem}":
         linhas = linhas[1:]
-    return any(linha.strip() for linha in linhas)
+    # O aviso de pagina sem texto nao e texto lido: contado como tal, o PDF escaneado saia SUCCESS e sem OCR.
+    return any(linha.strip() and not linha.startswith(INICIO_DO_AVISO) for linha in linhas)
 
 
 class MultimodalPipeline:

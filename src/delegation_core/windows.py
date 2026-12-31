@@ -27,11 +27,14 @@ Two invariants, both enforced here rather than left to callers:
      to the client, not to delegation-core — every write is surgical.
 """
 
+import functools
 import json
 import logging
+import os
+import secrets
 import shutil
 from pathlib import Path
-from .arquivos_json import substituir
+from .arquivos_json import ArquivoIlegivel, ler_json_para_gravar, substituir
 
 logger = logging.getLogger("windows")
 
@@ -58,19 +61,34 @@ def _empty_registry() -> dict:
     return {"servers": {}, "workspaces": {}, "active": None}
 
 
-def load_registry() -> dict:
-    """Catalogue of known servers and named workspaces. Never raises on a corrupt
-    file — a broken registry must not take the tools down with it."""
-    if not REGISTRY.exists():
-        return _empty_registry()
-    try:
-        data = json.loads(REGISTRY.read_text(encoding="utf-8"))
-    except Exception as e:
-        logger.warning("registry unreadable (%s) — starting from empty", e)
-        return _empty_registry()
+def load_registry(para_gravar: bool = False) -> dict:
+    """Catalogue of known servers and named workspaces. A corrupt file reads as empty, so a broken
+    registry does not take the read-only tools down with it.
+
+    With `para_gravar` it raises `ArquivoIlegivel` instead: the caller writes the registry back, and
+    writing the empty one erased the definition of every closed window, which lives nowhere else
+    (30/12/2026)."""
     base = _empty_registry()
+    try:
+        data = ler_json_para_gravar(REGISTRY)
+    except ArquivoIlegivel as e:
+        if para_gravar:
+            raise
+        logger.warning("registry unreadable: %s", e)
+        return base
     base.update({k: v for k, v in data.items() if k in base})
     return base
+
+
+def _recusa_registro_ilegivel(f):
+    """The error message in the answer, instead of a change over a registry that could not be read."""
+    @functools.wraps(f)
+    def g(*args, **kwargs):
+        try:
+            return f(*args, **kwargs)
+        except ArquivoIlegivel as e:
+            return {"error": str(e)}
+    return g
 
 
 def save_registry(reg: dict) -> None:
@@ -78,18 +96,44 @@ def save_registry(reg: dict) -> None:
     _atomic_write(REGISTRY, json.dumps(reg, indent=2, ensure_ascii=False))
 
 
+def texto_json(dados) -> str:
+    """O JSON com o acento legivel. Meio emoji (`\\ud83d` sozinho) e JSON valido e nao cabe em UTF-8: ai sai com escape."""
+    texto = json.dumps(dados, indent=2, ensure_ascii=False)
+    try:
+        texto.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(dados, indent=2)
+    return texto
+
+
 def _atomic_write(path: Path, text: str) -> None:
     """Write via a sibling temp file then rename. A partial write to ~/.claude.json
-    would leave the client unable to start, so this is not optional."""
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    substituir(tmp, path)
+    would leave the client unable to start, so this is not optional.
+
+    Both files hold the tokens of the MCP servers: a new one is readable only by its owner, and an
+    existing one keeps its mode (0600 became 0644 here). A symlink stays a symlink: the file it points
+    at is the one replaced."""
+    path = Path(os.path.realpath(path))
+    tmp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as fh:
+            fh.write(text)
+        if path.exists():
+            shutil.copymode(path, tmp)
+        substituir(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def read_client_config() -> dict:
-    if not CLIENT_CONFIG.exists():
-        return {}
-    return json.loads(CLIENT_CONFIG.read_text(encoding="utf-8-sig"))  # com ou sem BOM (RFC 8259, 8.1)
+    """The client's file, or {} when there is none. Raises `ArquivoIlegivel` for one that cannot be read or does not
+    have the expected shape: it is written back whole, and it holds the client's whole state."""
+    cfg = ler_json_para_gravar(CLIENT_CONFIG)
+    if not isinstance(cfg.get("mcpServers") or {}, dict):
+        raise ArquivoIlegivel(f"mcpServers in {CLIENT_CONFIG} is not an object; nothing was written. Fix the file, "
+                              "then try again.")
+    return cfg
 
 
 def write_client_config(cfg: dict) -> None:
@@ -97,7 +141,7 @@ def write_client_config(cfg: dict) -> None:
     backup = CLIENT_CONFIG.with_suffix(".json.dc-backup")
     if CLIENT_CONFIG.exists() and not backup.exists():
         shutil.copy2(CLIENT_CONFIG, backup)
-    _atomic_write(CLIENT_CONFIG, json.dumps(cfg, indent=2, ensure_ascii=False))
+    _atomic_write(CLIENT_CONFIG, texto_json(cfg))
 
 
 def _mounted(cfg: dict) -> dict:
@@ -116,17 +160,24 @@ def sync_registry_from_client() -> dict:
     round-trip. That matters since v0.11, where delegation-core itself moved to
     HTTP and other servers in a user's config may be either kind.
     """
-    reg = load_registry()
+    reg = load_registry(para_gravar=True)
+    antes = dict(reg["servers"])
     for name, spec in _mounted(read_client_config()).items():
         if name != SELF:
             reg["servers"][name] = spec
-    save_registry(reg)
+    if reg["servers"] != antes or not REGISTRY.exists():
+        save_registry(reg)
     return reg
 
 
+@_recusa_registro_ilegivel
 def list_windows() -> dict:
     """Registered servers, which are currently mounted, and the active workspace."""
-    reg = sync_registry_from_client()
+    aviso = {}
+    try:
+        reg = sync_registry_from_client()
+    except ArquivoIlegivel as e:
+        reg, aviso = _empty_registry(), {"registry_error": str(e)}
     mounted = set(_mounted(read_client_config()))
     known = set(reg["servers"]) | mounted
     windows = [
@@ -142,9 +193,11 @@ def list_windows() -> dict:
         "active_workspace": reg.get("active"),
         "workspaces": sorted(reg["workspaces"]),
         "note": "Changes to mounted windows take effect when the client reconnects.",
+        **aviso,
     }
 
 
+@_recusa_registro_ilegivel
 def open_window(name: str) -> dict:
     """Mount a registered server into the client config."""
     reg = sync_registry_from_client()
@@ -164,6 +217,7 @@ def open_window(name: str) -> dict:
     return {"status": "opened", "window": name, "reconnect_required": True}
 
 
+@_recusa_registro_ilegivel
 def close_window(name: str) -> dict:
     """Unmount a server, keeping its definition in the registry so it can return."""
     if name == SELF:
@@ -189,6 +243,7 @@ def list_workspaces() -> dict:
     }
 
 
+@_recusa_registro_ilegivel
 def save_workspace(name: str) -> dict:
     """Snapshot the currently mounted set under a name."""
     if not name or not name.strip():
@@ -202,6 +257,7 @@ def save_workspace(name: str) -> dict:
     return {"status": "saved", "workspace": name, "windows": members}
 
 
+@_recusa_registro_ilegivel
 def apply_workspace(name: str) -> dict:
     """Make the client's top-level mounted set match a named workspace.
 

@@ -15,14 +15,25 @@ DIFF = """diff --git a/src/a.py b/src/a.py
 --- a/src/a.py
 +++ b/src/a.py
 @@ -12,0 +13,2 @@ def f():
++    a = 1
++    b = 2
 @@ -30,3 +32,1 @@ def g():
+-    x = 1
+-    y = 2
+-    z = 3
++    x = 0
 diff --git a/novo.py b/novo.py
 --- /dev/null
 +++ b/novo.py
-@@ -0,0 +1,5 @@
+@@ -0,0 +1,2 @@
++um
++dois
+diff --git a/src/b.py b/src/b.py
 --- a/src/b.py
 +++ b/src/b.py
 @@ -7 +7 @@
+-antes
++depois
 """
 
 

@@ -26,7 +26,8 @@ from .arquivos_json import substituir
 _BRUTA = re.compile(r"transcript|transcri[cç][aã]o", re.IGNORECASE)
 _DATA = re.compile(r"(\d{4}-\d{2}-\d{2})")
 _DATA_NO_CABECALHO = re.compile(r"^date:\s*[\"']?(\d{4}-\d{2}-\d{2})", re.M)
-_DIGERE = re.compile(r"^digere:\s*[\"']?(.+?)[\"']?\s*$", re.M)
+_DIGERE = re.compile(r"^digere:[ \t]*(\S.*?)[ \t]*$", re.M)
+_COMPACTADA = re.compile(r"^compacted:[ \t]*true\b", re.M)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
 _PARTE = re.compile(r"^(.+)-parte-\d+$")
 _HORA_DO_EXPORT = re.compile(r"^\*Exported automatically at [^\n]*$", re.M)
@@ -36,6 +37,33 @@ logger = logging.getLogger("digestao")
 # Tamanho dos pedacos do map. Vai no cabecalho do progresso guardado: com outro corte, os indices
 # guardados apontariam para outros pedacos.
 ALVO = 10_000
+
+
+def _digere(cabecalho: str) -> str | None:
+    """A transcricao que esta nota resume. So sai aspa que esteja em par: um nome terminado em aspa perdia a ultima,
+    e a transcricao era resumida de novo a cada execucao."""
+    m = _DIGERE.search(cabecalho)
+    if m is None:
+        return None
+    valor = m.group(1)
+    if len(valor) > 1 and valor[0] == valor[-1] == '"':
+        return re.sub(r'\\(["\\])', r"\1", valor[1:-1])
+    if len(valor) > 1 and valor[0] == valor[-1] == "'":
+        return valor[1:-1].replace("''", "'")
+    return valor
+
+
+def _linha_digere(stem: str) -> str:
+    # Aspas so onde o YAML precisa delas: o nome comum fica como sempre foi gravado, legivel tambem por versao anterior.
+    if re.match(r"\w", stem) and not re.search(r"""[:#"'\\]|\s$""", stem):
+        return f"digere: {stem}"
+    return 'digere: "' + stem.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _como_gravado(cfg, stem: str) -> str:
+    """O nome como a gravacao o deixa: o que parece credencial sai coberto, e comparar com o nome cru nunca batia."""
+    from .notewriter import _proteger
+    return _digere(_proteger(cfg, _linha_digere(stem))[0]) or stem
 
 
 def _sem_travessao(texto: str) -> str:
@@ -237,6 +265,7 @@ def pendentes(cfg) -> list[Path]:
     brutas, curadas = [], []
     datas = {}
     dias_curados = set()
+    compactadas = set()  # so restou o esqueleto: resumi-lo gravaria um resumo sem o conteudo
     ja_digeridas = set()
     for p in notas:
         try:
@@ -247,10 +276,12 @@ def pendentes(cfg) -> list[Path]:
         # transcricao ("Resumo da sessao - Session Transcript ..."), casa com _BRUTA e, tomado por
         # transcricao, era resumido de novo (resumo de resumo) enquanto a original seguia pendente:
         # tres resumos da mesma transcricao e dois de resumo, medidos em 2026-11-04.
-        m = _DIGERE.search(cab)
-        if m:
-            ja_digeridas.add(m.group(1).strip())
+        digerida = _digere(cab)
+        if digerida:
+            ja_digeridas.add(digerida)
             continue  # resumo gerado nao e transcricao nem conta como sessao curada do dia
+        if _COMPACTADA.search(cab):
+            compactadas.add(p)  # conta para o dia curado e para o indice das partes, e so nao entra na fila
         if _BRUTA.search(p.name):
             brutas.append(p)
             datas[p] = _data_da_sessao(p.name, cab)
@@ -266,7 +297,7 @@ def pendentes(cfg) -> list[Path]:
     falhas = _falhas_conhecidas(cfg)
     saida = []
     for p in brutas:
-        if p.stem in ja_digeridas or p.stem in indices:
+        if p in compactadas or p.stem in ja_digeridas or p.stem in indices or _como_gravado(cfg, p.stem) in ja_digeridas:
             continue
         try:
             if _mesmo_corpo(vazias.get(p.name), p) or _travada(falhas, p):
@@ -348,6 +379,7 @@ def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
     cfg = vault.cfg
     dia = data or datetime.now().strftime("%Y-%m-%d")
     pasta = _sessoes(cfg)
+    titulo, _ = _proteger(cfg, titulo)  # vem da primeira fala da sessao, e vira nome de arquivo
     texto, _ = _proteger(cfg, compose_note(titulo, corpo, dia))
     try:
         # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
@@ -455,10 +487,10 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
             logger.info("digestao: prazo acabou em %s com %d de %d pedacos feitos; a proxima execucao continua",
                         p.name, r["feitas"], r["partes"])
             break
-        _apagar_progresso(p)
-        if falhas_antes.pop(p.name, None) is not None:
-            falhas_mudaram = True
         if r["vazio"]:
+            _apagar_progresso(p)
+            if falhas_antes.pop(p.name, None) is not None:
+                falhas_mudaram = True
             vazias.append(p.name)
             try:
                 conhecidas[p.name] = _assinatura(p)
@@ -476,9 +508,17 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
         # a ser resumida.
         resumo = r["resumo"].replace(chr(0x2014), ",").replace(chr(0x2013), "-")
         corpo = ("---\ngerado_por: digestao\ntype: session\n"
-                 f"digere: {p.stem}\n---\n\n" + resumo + "\n\n" + "\n".join(rodape) + "\n")
+                 f"{_linha_digere(p.stem)}\n---\n\n" + resumo + "\n\n" + "\n".join(rodape) + "\n")
         nota = _gravar(vault, titulo, corpo, _data_da_sessao(p.name, texto))
-        feito = {"transcricao": p.name, "resumo": nota.get("path") or nota.get("error"),
+        if nota.get("error"):
+            # O resumo nao foi para o disco: os pedacos ficam guardados, e a proxima execucao so junta e grava. A
+            # falha e do disco, e nao conta contra a transcricao.
+            falhas.append({"transcricao": p.name, "erro": nota["error"][:200]})
+            continue
+        _apagar_progresso(p)
+        if falhas_antes.pop(p.name, None) is not None:
+            falhas_mudaram = True
+        feito = {"transcricao": p.name, "resumo": nota["path"],
                  "partes": r["partes"], "sem_lastro": len(r["sem_lastro"])}
         if antes:
             feito["pedacos_de_execucao_anterior"] = antes

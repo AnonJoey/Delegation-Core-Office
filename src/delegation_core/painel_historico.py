@@ -43,10 +43,13 @@ def antes_de_salvar(cfg, rel: str) -> None:
         pass
 
 
-def depois_de_salvar(cfg, rel: str, texto: str) -> None:
+def depois_de_salvar(cfg, rel: str) -> None:
+    """Guarda o que ficou no disco, e nao o que foi mandado: a gravacao cobre credencial, e o texto mandado a levava
+    inteira para o historico."""
     try:
         h = historico_vault.abrir(cfg)
         if h is not None:
-            h.registrar(rel, texto, origem="editada no painel")
+            from pathlib import Path
+            h.registrar(rel, (Path(cfg.vault) / rel).read_bytes(), origem="editada no painel")
     except Exception:  # noqa: BLE001
         pass

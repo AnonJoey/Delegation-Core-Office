@@ -250,3 +250,62 @@ def test_rename_indexes_the_new_path_from_the_old_rows_before_deleting_them(vaul
     antigo = "Reference/2026-08-01-old name.md"
     assert ("index", novo, antigo) in vault.ordem
     assert vault.ordem.index(("index", novo, antigo)) < vault.ordem.index(("delete", antigo, ""))
+
+
+def test_edicao_feita_durante_a_renomeacao_fica(vault, monkeypatch):
+    plain, velha = (vault.cfg.vault / "Reference" / n for n in ("plain.md", "2026-08-01-old name.md"))
+    original, feito = notewriter._retarget, []
+
+    def retarget(text, *a, **k):
+        if not feito:  # a leitura das notas ja comecou
+            feito.append(1)
+            velha.write_text(velha.read_text(encoding="utf-8") + "novo na propria\n", encoding="utf-8")
+        r = original(text, *a, **k)
+        if "Points at" in text and len(feito) == 1:
+            feito.append(1)
+            plain.write_text(text + "novo na outra\n", encoding="utf-8")
+        return r
+    monkeypatch.setattr(notewriter, "_retarget", retarget)
+    r = notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    assert r["status"] == "ok"
+    assert "novo na propria" in _read(vault, r["path"]) and "new name" in _read(vault, r["path"])
+    texto = _read(vault, "Reference/plain.md")
+    assert "novo na outra" in texto and "old name" not in texto
+
+
+def test_nota_apagada_durante_a_renomeacao_nao_volta_nem_impede(vault, monkeypatch):
+    fancy = vault.cfg.vault / "Reference" / "fancy.md"
+    original = notewriter.gravar_nota
+    monkeypatch.setattr(notewriter, "gravar_nota", lambda p, t: (fancy.unlink(missing_ok=True), original(p, t))[1])
+    r = notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    assert r["status"] == "ok" and not fancy.exists() and r["referrers"] == ["Reference/plain.md"]
+    assert "old name" not in _read(vault, "Reference/plain.md")
+
+
+def test_volta_da_renomeacao_nao_apaga_edicao_posterior_e_link_proprio_e_reposto(vault, monkeypatch):
+    velha = vault.cfg.vault / "Reference" / "2026-08-01-old name.md"
+    velha.write_text(velha.read_text(encoding="utf-8") + "[[2026-08-01-old name#S]]\n", encoding="utf-8")
+    original = type(velha).rename
+
+    def negado(self, alvo):
+        velha.write_text(velha.read_text(encoding="utf-8") + "edicao\n", encoding="utf-8")
+        raise PermissionError("em uso")
+    monkeypatch.setattr(type(velha), "rename", negado)
+    assert "error" in notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    assert "edicao" in velha.read_text(encoding="utf-8")
+    assert "old name" in _read(vault, "Reference/plain.md")
+    monkeypatch.setattr(type(velha), "rename", original)
+    velha.write_text("---\ntitle: x\n---\n[[2026-08-01-old name#S]]\n", encoding="utf-8")
+    r = notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    assert "old name" not in _read(vault, r["path"])
+
+
+def test_volta_da_renomeacao_com_nota_trocada_por_bytes_ruins_devolve_o_erro(vault, monkeypatch):
+    velha, trocada = vault.cfg.vault / "Reference" / "2026-08-01-old name.md", vault.cfg.vault / "Reference" / "fancy.md"
+
+    def negado(self, alvo):
+        trocada.write_bytes(b"\xff\xfe\xfa")
+        raise PermissionError("em uso")
+    monkeypatch.setattr(type(velha), "rename", negado)
+    assert "error" in notewriter.rename_note(vault, "Reference/2026-08-01-old name.md", "new name")
+    assert "old name" in _read(vault, "Reference/plain.md") and trocada.read_bytes() == b"\xff\xfe\xfa"

@@ -49,6 +49,15 @@ def _sha(conteudo: bytes) -> str:
     return hashlib.sha256(conteudo).hexdigest()
 
 
+def _texto(dados: bytes) -> str:
+    """UTF-8, ou cp1252 quando nao e UTF-8, como o `notes.ler_nota`: com `errors="replace"`, restaurar uma nota
+    antiga do Windows trocava cada acento por U+FFFD e respondia ok (30/12/2026)."""
+    try:
+        return dados.decode("utf-8")
+    except UnicodeDecodeError:
+        return dados.decode("cp1252", errors="replace")
+
+
 def _linhas(texto: str) -> list[str]:
     """Linhas com quebra, inclusive a ultima.
 
@@ -63,8 +72,10 @@ def _linhas(texto: str) -> list[str]:
 
 
 class Historico:
-    def __init__(self, raiz: str | Path):
+    def __init__(self, raiz: str | Path, decodificar=_texto):
+        """`decodificar` (bytes -> str) e a regra de quem usa para um texto que nao e UTF-8."""
         self.raiz = Path(raiz)
+        self._decodificar = decodificar
         (self.raiz / "objetos").mkdir(parents=True, exist_ok=True)
         self._trava = threading.Lock()
         self._con = sqlite3.connect(str(self.raiz / "versoes.sqlite3"), check_same_thread=False)
@@ -217,9 +228,11 @@ class Historico:
         normalizar aqui, restaurar dava `\r\r\n` e a nota voltava com as linhas dobradas
         (CI de 17/11/2026)."""
         v = self._por_n(caminho, n)
-        if v is None:
-            return None
-        return self.conteudo(v["sha"]).decode("utf-8", errors="replace").replace("\r\n", "\n")
+        return None if v is None else self.texto_da(v)
+
+    def texto_da(self, v: dict) -> str:
+        """`texto` da versao ja escolhida: a posicao muda quando outra versao entra."""
+        return self._decodificar(self.conteudo(v["sha"])).replace("\r\n", "\n")
 
     def diff(self, caminho: str, de: int = 2, para: int = 1, contexto: int = 3) -> dict:
         """Diff unificado entre duas versoes, pela posicao (1 = a mais nova)."""
@@ -227,8 +240,8 @@ class Historico:
         if va is None or vb is None:
             return {"ok": False, "motivo": "versao inexistente",
                     "versoes": len(self.versoes(caminho, limite=10_000))}
-        a = _linhas(self.conteudo(va["sha"]).decode("utf-8", errors="replace"))
-        b = _linhas(self.conteudo(vb["sha"]).decode("utf-8", errors="replace"))
+        a = _linhas(self._decodificar(self.conteudo(va["sha"])))
+        b = _linhas(self._decodificar(self.conteudo(vb["sha"])))
         linhas = list(difflib.unified_diff(a, b, fromfile=f"{caminho} (v{de})",
                                            tofile=f"{caminho} (v{para})", n=contexto))
         mais = sum(1 for x in linhas if x.startswith("+") and not x.startswith("+++"))

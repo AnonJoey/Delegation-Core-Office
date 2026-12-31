@@ -49,6 +49,20 @@ def _post(port, path):
 
 # ── POST /api/llama/start ────────────────────────────────────────────────────
 
+@pytest.fixture(autouse=True)
+def motor_instalado(monkeypatch):
+    monkeypatch.setattr(dashboard_api, "_cfg", Config())
+
+
+def test_start_sem_o_que_subir_diz_o_motivo(server, monkeypatch):
+    engine = FakeEngine()
+    engine.pode_subir = lambda: False
+    monkeypatch.setattr(dashboard_api, "_get_engine", lambda: engine)
+    monkeypatch.setattr(dashboard_api._cfg, "llama_model", "/nao/existe.gguf")
+    status, body = _post(server, "/api/llama/start")
+    assert status == 400 and "/nao/existe.gguf" in body["error"] and not engine.started.is_set()
+
+
 class FakeEngine:
     """Stands in for DelegationEngine: records the _start_locked call (which the
     handler makes on a background thread) via Events rather than sleeps."""
@@ -56,6 +70,9 @@ class FakeEngine:
     def __init__(self):
         self.started = threading.Event()   # set as soon as _start_locked runs
         self.release = threading.Event()   # gate: _start_locked blocks until set
+
+    def pode_subir(self):
+        return True
 
     def _start_locked(self):
         self.started.set()

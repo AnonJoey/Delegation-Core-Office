@@ -23,7 +23,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from .arquivos_json import gravar_json, ler_json
+from .arquivos_json import gravar_json, ler_json, ler_json_para_gravar
 
 SEVERIDADES = ("low", "medium", "high")
 ESTADOS = ("open", "investigating", "answered", "wont_answer")
@@ -43,6 +43,11 @@ def _arquivo() -> Path:
 
 def _ler() -> list[dict]:
     return ler_json(_arquivo(), list)
+
+
+def conferir_registro() -> None:
+    """Levanta `ArquivoIlegivel` se o registro existe e nao da para gravar nele sem perder o que tem."""
+    ler_json_para_gravar(_arquivo(), list)
 
 
 @contextmanager
@@ -79,7 +84,8 @@ def _notas(raiz: Path, caminhos) -> list[str]:
 
 
 def _achar(itens, qid):
-    achados = [i for i in itens if i["id"] == qid or i["id"].startswith(qid)]
+    # Todo id comeca com "": sem a guarda, o id vazio mudava a unica pergunta da lista.
+    achados = [i for i in itens if i["id"] == qid or i["id"].startswith(qid)] if (qid or "").strip() else []
     if len(achados) != 1:
         raise ErroDePergunta(f"question not found: {qid}")
     return achados[0]
@@ -99,7 +105,7 @@ def registrar(raiz: Path, pergunta: str, severidade: str = "medium", assunto: st
         "by": autor, "created": _agora(), "updated": _agora(), "resolution": None,
     }
     with _travado():
-        itens = _ler()
+        itens = ler_json_para_gravar(_arquivo(), list)
         itens.append(item)
         _gravar(itens)
     return item
@@ -108,7 +114,7 @@ def registrar(raiz: Path, pergunta: str, severidade: str = "medium", assunto: st
 def atualizar(raiz: Path, qid: str, revisao_esperada: int, *, estado: str = "", severidade: str = "",
               apoio=None, contra=None, passos=None, autor: str = "") -> dict:
     with _travado():
-        itens = _ler()
+        itens = ler_json_para_gravar(_arquivo(), list)
         q = _achar(itens, qid)
         if q["revision"] != revisao_esperada:
             raise ErroDePergunta(f"conflict: question is at revision {q['revision']}, not {revisao_esperada}. "
@@ -142,7 +148,7 @@ def responder(raiz: Path, qid: str, revisao_esperada: int, resposta: str, eviden
     if not resposta.strip():
         raise ErroDePergunta("answer is required")
     with _travado():
-        itens = _ler()
+        itens = ler_json_para_gravar(_arquivo(), list)
         q = _achar(itens, qid)
         if q["revision"] != revisao_esperada:
             raise ErroDePergunta(f"conflict: question is at revision {q['revision']}, not {revisao_esperada}")
@@ -156,20 +162,32 @@ def responder(raiz: Path, qid: str, revisao_esperada: int, resposta: str, eviden
         return q
 
 
+def _evidencia(i: dict) -> list[str]:
+    r = i.get("resolution")
+    e = r.get("evidence") if isinstance(r, dict) else None
+    return [c for c in e if isinstance(c, str)] if isinstance(e, list) else []
+
+
 def listar(estado: str = "open", assunto: str = "", raiz: Path | None = None) -> list[dict]:
-    itens = _ler()
+    # Entrada editada a mao sem um campo derrubava a lista inteira.
+    vazia = {"id": "", "question": "", "topic": "", "status": "open", "severity": "medium", "created": "",
+             "supporting": [], "contradicting": []}
+    itens = [{**vazia, **{k: x for k, x in i.items() if x is not None}} for i in _ler() if isinstance(i, dict)]
+    for i in itens:
+        for k in ("supporting", "contradicting"):
+            i[k] = [c for c in i[k] if isinstance(c, str)] if isinstance(i[k], list) else []
     if estado == "open":
         itens = [i for i in itens if i["status"] in ABERTOS]
     elif estado != "all":
         itens = [i for i in itens if i["status"] == estado]
     if assunto:
-        itens = [i for i in itens if assunto.lower() in (i["topic"] + " " + i["question"]).lower()]
+        itens = [i for i in itens if assunto.lower() in f"{i['topic']} {i['question']}".lower()]
     ordem = {s: n for n, s in enumerate(reversed(SEVERIDADES))}
-    itens = sorted(itens, key=lambda i: (ordem[i["severity"]], i["created"]))
+    itens = sorted(itens, key=lambda i: (ordem.get(str(i["severity"]), 0), str(i["created"])))
     if raiz is not None:
         # Evidencia que sumiu do vault (nota esquecida, renomeada) aparece, nao some em silencio.
         for i in itens:
-            todas = i["supporting"] + i["contradicting"] + ((i.get("resolution") or {}).get("evidence") or [])
+            todas = i["supporting"] + i["contradicting"] + _evidencia(i)
             perdidas = [c for c in todas if not (Path(raiz) / c).is_file()]
             if perdidas:
                 i["missing_evidence"] = perdidas

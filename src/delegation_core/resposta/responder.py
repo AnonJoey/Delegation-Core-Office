@@ -25,6 +25,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Callable
+from collections import Counter
 from dataclasses import dataclass
 
 SISTEMA = """You answer a question using ONLY the numbered sources given (excerpts of a personal notes vault).
@@ -56,15 +57,22 @@ def janela(texto: str, termos: list[str], tamanho: int = 1500) -> str:
     if len(texto) <= tamanho:
         return texto
     tn = _norm_pos(texto)
-    pos = sorted((m.start(), t) for t in {_norm(t) for t in termos if len(t) >= 3}
+    pos = sorted((m.start(), t) for t in {_norm_pos(unicodedata.normalize("NFC", t)) for t in termos if len(t) >= 3}
                  for m in re.finditer(re.escape(t), tn))
     if not pos:
         return texto[:tamanho]
-    melhor, ini = -1, 0
-    for i, (p, _) in enumerate(pos):
-        dentro = {t for q, t in pos[i:] if q < p + tamanho}
+    # Dois ponteiros: refazer o conjunto a cada ocorrencia levou 22 s num documento de 6.000 paragrafos (30/12/2026).
+    melhor, ini, fim = -1, 0, 0
+    dentro: Counter[str] = Counter()
+    for p, termo in pos:
+        while fim < len(pos) and pos[fim][0] < p + tamanho:
+            dentro[pos[fim][1]] += 1
+            fim += 1
         if len(dentro) > melhor:
             melhor, ini = len(dentro), max(0, p - 200)
+        dentro[termo] -= 1
+        if not dentro[termo]:
+            del dentro[termo]
     return texto[ini:ini + tamanho]
 
 
@@ -83,6 +91,13 @@ def _ler(resposta: str) -> dict:
     except ValueError:
         return {}
     return d if isinstance(d, dict) else {}
+
+
+def _contem(fonte: str, citacao: str) -> bool:
+    """A citacao esta na fonte sem cortar palavra nem numero: "valor foi 12" nao prova nada de "valor foi 120"."""
+    antes = r"(?<!\w)(?<!\d[.,])" if citacao[:1].isdigit() else r"(?<!\w)" if citacao[:1].isalnum() else ""
+    depois = r"(?!\w)(?![.,]\d)" if citacao[-1:].isdigit() else r"(?!\w)" if citacao[-1:].isalnum() else ""
+    return re.search(antes + re.escape(citacao) + depois, fonte) is not None
 
 
 def conferir(claims: list, fontes: list[Fonte], min_palavras: int = 4) -> tuple[list[dict], list[dict]]:
@@ -104,7 +119,7 @@ def conferir(claims: list, fontes: list[Fonte], min_palavras: int = 4) -> tuple[
             motivo = "fonte inexistente"
         elif len(_norm(cit).split()) < min_palavras:
             motivo = "citacao curta demais para provar algo"
-        elif _norm(cit) not in _norm(fontes[n - 1].texto):
+        elif not _contem(_norm(fontes[n - 1].texto), _norm(cit)):
             motivo = "citacao nao esta na fonte"
         elif _norm(texto) in vistos:
             motivo = "repetida"

@@ -71,16 +71,33 @@ def preparar(base: Path | None = None, origem: Path | None = None, porta: int = 
             raise ValueError(f"test-drive directory {home} overlaps the real install at {proibido.resolve()}")
 
     vault = home / "vault"
+    arq = home / ".delegation_core" / "config.json"
+    if arq.exists():
+        # So a de um test-drive anterior nesta pasta pode ser regravada.
+        try:
+            dela = json.loads(arq.read_text(encoding="utf-8")).get("vault_path")
+        except (OSError, ValueError, AttributeError):
+            dela = None
+        if dela != str(vault):
+            raise ValueError(f"{arq} belongs to another install")
     if origem is not None:
         origem = Path(origem).expanduser()
         if not origem.is_dir():
             raise ValueError(f"--from {origem} is not a directory")
-        shutil.copytree(origem, vault, symlinks=False, ignore=shutil.ignore_patterns(".chroma*", ".historico", ".lixeira"))
+        nova = not vault.exists()
+        try:
+            shutil.copytree(origem, vault, symlinks=False, ignore_dangling_symlinks=True,
+                            ignore=shutil.ignore_patterns(".chroma*", ".historico", ".lixeira"))
+        except (OSError, shutil.Error):
+            if nova:
+                shutil.rmtree(vault, ignore_errors=True)  # a copia pela metade
+            raise
     else:
         for rel, texto in AMOSTRAS.items():
             p = vault / rel
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(texto, encoding="utf-8")
+            if not p.exists():
+                p.write_text(texto, encoding="utf-8")
     for pasta in PASTAS:
         (vault / pasta).mkdir(parents=True, exist_ok=True)
     if real_vault is not None and _dentro(vault, real_vault):
@@ -97,7 +114,6 @@ def preparar(base: Path | None = None, origem: Path | None = None, porta: int = 
         # CPU: o daemon real ja ocupa a GPU com o BGE e o llama-server.
         "embed_device": "cpu",
     }
-    arq = cfg_dir / "config.json"
     arq.write_text(json.dumps(dados, indent=2), encoding="utf-8")
     arq.chmod(0o600)
 
@@ -110,10 +126,13 @@ def preparar(base: Path | None = None, origem: Path | None = None, porta: int = 
 
 
 def cmd_test_drive(args) -> int:
+    # So sai no fim a pasta que este comando criou. Com `--dir` numa pasta que ja existia, ela era apagada inteira ao
+    # encerrar, com o que a pessoa tivesse la (30/12/2026).
+    ja_existia = bool(args.dir) and Path(args.dir).exists()
     try:
         r = preparar(Path(args.dir) if args.dir else None,
                      Path(args.source) if args.source else None, args.port)
-    except ValueError as e:
+    except (ValueError, OSError, shutil.Error) as e:
         print(f"refused: {e}")
         return 1
     print(f"test-drive home: {r['home']}\nvault:  {r['vault']}\nurl:    {r['url']}")
@@ -127,7 +146,9 @@ def cmd_test_drive(args) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
-        if not args.keep:
+        if ja_existia:
+            print(f"kept {r['home']}: it existed before the test drive")
+        elif not args.keep:
             shutil.rmtree(r["home"], ignore_errors=True)
             print(f"removed {r['home']}")
 
@@ -135,7 +156,7 @@ def cmd_test_drive(args) -> int:
 def registrar(sub) -> dict:
     p = sub.add_parser("test-drive", help="Throwaway daemon with its own HOME, vault and port")
     p.add_argument("--from", dest="source", default="", help="copy this folder in as the test vault")
-    p.add_argument("--dir", default="", help="use this directory instead of a new temp dir")
+    p.add_argument("--dir", default="", help="use this directory instead of a new temp dir (kept at the end if it already existed)")
     p.add_argument("--port", type=int, default=0, help="port for the throwaway daemon (0 = a free one)")
     p.add_argument("--keep", action="store_true", help="keep the directory after it stops")
     p.add_argument("--prepare-only", action="store_true", help="set it up and print how to start it, without starting it")

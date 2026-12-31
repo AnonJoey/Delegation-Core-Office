@@ -37,6 +37,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import threading
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -60,7 +61,7 @@ def termos_da_consulta(consulta: str, maximo: int = 24) -> list[str]:
     tokenizador separar. E o caso que a busca densa mais erra.
     """
     vistos: list[str] = []
-    for bruto in _TOKEN.findall(consulta or ""):
+    for bruto in _TOKEN.findall(unicodedata.normalize("NFC", consulta or "")):
         t = bruto.strip(".-").lower()
         if len(t) < 2 or t in _VAZIAS or t in vistos:
             continue
@@ -147,7 +148,12 @@ class IndiceLexico:
             vistos.add(caminho)
             if antes.get(caminho) == float(mtime):
                 continue
-            titulo, corpo = ler()
+            try:
+                titulo, corpo = ler()
+            except OSError:
+                # Uma nota sem permissao de leitura parava a sincronia, e as que vinham depois dela nunca entravam.
+                # Sem gravar a data, ela e tentada de novo na proxima.
+                continue
             self.gravar(caminho, mtime, titulo, corpo)
             gravados += 1
         removidos = 0

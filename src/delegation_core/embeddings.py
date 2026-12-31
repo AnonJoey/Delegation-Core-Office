@@ -96,6 +96,11 @@ def collection_name_for(model_name: str) -> str:
     return f"vault_{slug.strip('_')[:48]}"
 
 
+def _tem_pesos(pasta: Path) -> bool:
+    """Um arquivo de pesos que resolve. A pasta sozinha e o que um download interrompido deixa."""
+    return any(p.is_file() for padrao in ("*.safetensors", "pytorch_model*.bin") for p in pasta.rglob(padrao))
+
+
 def _model_is_cached(model_name: str) -> bool:
     """True when the model's weights are already on disk.
 
@@ -114,7 +119,7 @@ def _model_is_cached(model_name: str) -> bool:
     alt = model_name.replace("/", "_")
     for root in roots:
         try:
-            if (root / slug).is_dir() or (root / alt).is_dir():
+            if _tem_pesos(root / slug) or _tem_pesos(root / alt):
                 return True
         except (OSError, ValueError):
             # ValueError: a malformed value (embedded null byte) in one of the cache

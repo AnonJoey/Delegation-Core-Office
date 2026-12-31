@@ -8,6 +8,7 @@ Thread-safe via a threading.Lock; writes are atomic (write-then-rename).
 
 import json
 import logging
+import shutil
 import threading
 import uuid
 from contextlib import contextmanager
@@ -75,6 +76,41 @@ def _find_process(processes: list, process_id: str) -> dict | None:
     return matches[0] if matches else None
 
 
+def _e_processo(p) -> bool:
+    if isinstance(p, dict):
+        return True
+    logger.error("processes store: an entry that is not an object was left out: %.200r", p)
+    return False
+
+
+def _completo(p: dict) -> dict:
+    """A entrada com os campos que o codigo le. Uma so editada a mao, sem `steps` por exemplo, derrubava
+    `heartbeat` e `process_list` de toda sessao com KeyError (medido em 29/12/2026)."""
+    for campo in ("id", "name", "description", "status", "created", "updated"):
+        if not isinstance(p.get(campo), str):
+            p[campo] = "" if p.get(campo) is None else str(p[campo])
+    for campo, texto in (("steps", "description"), ("notes", "text")):
+        itens = p.get(campo)
+        if not isinstance(itens, list):  # um texto no lugar da lista vale como item unico, nao some
+            itens = [itens] if itens else []
+        p[campo] = [i if isinstance(i, dict) else {texto: str(i)} for i in itens]
+        for i in p[campo]:
+            i.setdefault(texto, "")
+    for campo in ("blocked_by", "evidence"):  # opcionais: ausente segue ausente
+        if campo in p and not isinstance(p[campo], list):
+            p[campo] = [p[campo]] if p[campo] else []
+    if "blocked_by" in p:
+        p["blocked_by"] = [str(b) for b in p["blocked_by"] if b]
+    if "evidence" in p:
+        p["evidence"] = [e if isinstance(e, dict) else {"text": str(e)} for e in p["evidence"]]
+    for i, s in enumerate(p["steps"]):
+        s.setdefault("index", i)
+        s["done"] = bool(s.get("done"))
+    for n in p["notes"]:
+        n["text"] = str(n["text"] or "")
+    return p
+
+
 def _achar_sem_levantar(processes: list, process_id: str) -> dict | None:
     """`_find_process` para referencia ja GRAVADA (um `blocked_by` antigo): ambigua conta como nao achada."""
     try:
@@ -100,25 +136,36 @@ def recibo(proc: dict, step_done: int = -1) -> dict:
     for campo in ("verification", "owner", "blocked_by"):
         if proc.get(campo):
             r[campo] = proc[campo]
-    if step_done >= len(passos):
+    if step_done >= len(passos) or step_done < -1:
         r["warning"] = f"step_done={step_done} ignored: the process has {len(passos)} steps (0 to {len(passos) - 1})"
     return r
 
 
 class ProcessTracker:
-    def __init__(self, store_path: Path):
+    def __init__(self, store_path: Path, cfg=None):
         self.store_path = store_path
+        self._cfg = cfg
         self._lock = threading.Lock()
         if not self.store_path.exists():
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
             try:
-                self._write([])
+                # Dentro da trava e olhando de novo: dois processos que subiam juntos com o arquivo ausente
+                # gravavam `[]` por cima do que o outro tinha acabado de criar (medido em 29/12/2026: 15 a
+                # 31 erros e ate 8 arquivos corrompidos em 100 rodadas de 8 processos).
+                with self._travado():
+                    if not self.store_path.exists():
+                        self._write([])
             except OSError:
                 # O arquivo vazio inicial e conveniencia: ausente ja e lista vazia.
                 # O daemon sobe; a falha esta no log e volta na primeira gravacao.
                 pass
 
     # ── public API ────────────────────────────────────────────────────────────
+
+    def _cobrir(self, texto):
+        """Sem credencial: o arquivo e texto claro, e o brief de toda sessao le daqui."""
+        from .segredos import proteger
+        return proteger(self._cfg, texto)[0] if isinstance(texto, str) else texto
 
     @contextmanager
     def _travado(self):
@@ -134,6 +181,8 @@ class ProcessTracker:
 
     def create(self, name: str, description: str = "", steps: list | None = None,
                parent: str = "", blocked_by: list | None = None) -> dict:
+        name, description = self._cobrir(name), self._cobrir(description)
+        steps = [self._cobrir(s) for s in steps or []]
         with self._travado():
             processes = self._read(para_gravar=True)
             proc = {
@@ -184,6 +233,7 @@ class ProcessTracker:
         evidence: str = "",
         blocked_by: list | None = None,
     ) -> dict | None:
+        note, evidence = self._cobrir(note), self._cobrir(evidence)
         with self._travado():
             processes = self._read(para_gravar=True)
             proc = _find_process(processes, process_id)
@@ -199,9 +249,10 @@ class ProcessTracker:
             if step_done >= 0:
                 steps = proc["steps"]
                 if step_done < len(steps):
-                    steps[step_done]["done"] = True
-                    steps[step_done]["completed_at"] = _now()
-                    changed = True
+                    if not steps[step_done].get("done"):  # refeito, o passo perdia a hora em que terminou
+                        steps[step_done]["done"] = True
+                        steps[step_done]["completed_at"] = _now()
+                        changed = True
                 else:
                     logger.warning(
                         "step_done=%d out of range for %s (has %d steps)",
@@ -230,6 +281,8 @@ class ProcessTracker:
                     if status in ("done", "cancelled"):
                         proc.pop("owner", None)
                         proc.pop("claimed_at", None)
+            if evidence and proc["status"] == "done":  # a evidencia que chega depois do "feito" tambem vale
+                proc["verification"] = "verified"
 
             if changed:
                 proc["updated"] = _now()
@@ -316,25 +369,26 @@ class ProcessTracker:
         pilha: list[str] = []
         vistos: set = set()
 
-        def visitar(no: str) -> None:
-            cor[no] = 1
-            pilha.append(no)
-            for b in por_id[no].get("blocked_by", []):
-                if b not in por_id:
-                    continue
-                if cor.get(b) == 1:
+        for raiz in por_id:
+            if cor.get(raiz):
+                continue
+            cor[raiz] = 1
+            pilha.append(raiz)
+            abertos = [iter(por_id[raiz].get("blocked_by", []))]  # sem recursao: uma cadeia longa a estourava
+            while abertos:
+                b = next(abertos[-1], None)
+                if b is None:
+                    abertos.pop()
+                    cor[pilha.pop()] = 2
+                elif b in por_id and cor.get(b) == 1:
                     ciclo = pilha[pilha.index(b):]
                     if frozenset(ciclo) not in vistos:
                         vistos.add(frozenset(ciclo))
                         achados["cycles"].append(list(ciclo))
-                elif not cor.get(b):
-                    visitar(b)
-            pilha.pop()
-            cor[no] = 2
-
-        for no in por_id:
-            if not cor.get(no):
-                visitar(no)
+                elif b in por_id and not cor.get(b):
+                    cor[b] = 1
+                    pilha.append(b)
+                    abertos.append(iter(por_id[b].get("blocked_by", [])))
         achados["count"] = sum(len(v) for v in achados.values())
         return achados
 
@@ -419,8 +473,23 @@ class ProcessTracker:
                 "processes store at %s holds %s, not a list - ignoring it. The "
                 "file was not deleted; move it aside if the content matters.",
                 self.store_path, type(dados).__name__)
+            if para_gravar and dados:
+                self._guardar_original()
             return []
-        return dados
+        processos = [p for p in dados if _e_processo(p)]
+        if para_gravar and len(processos) < len(dados):
+            self._guardar_original()
+        return [_completo(p) for p in processos]
+
+    def _guardar_original(self) -> None:
+        """Copia do arquivo antes de uma gravacao que deixaria de fora o que nao e processo."""
+        copia = self.store_path.with_name(f"{self.store_path.name}.malformed-{datetime.now():%Y%m%d-%H%M%S}")
+        try:
+            shutil.copy2(self.store_path, copia)
+        except OSError as e:
+            raise ArmazemIlegivel(f"processes store at {self.store_path} holds entries that are not processes and "
+                                  f"a copy could not be kept ({e}); nothing was written. Try again.", True) from e
+        logger.warning("processes store: the file as it was is kept in %s", copia)
 
     def _write(self, processes: list):
         """Grava a lista inteira, ou levanta: quem chamou nao pode responder sucesso sem o disco.

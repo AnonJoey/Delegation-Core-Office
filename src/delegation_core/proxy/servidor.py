@@ -18,11 +18,30 @@ _SALTO = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization
 
 
 #: Caminhos da API OpenAI; o resto vai para a Anthropic.
-_OPENAI = ("/v1/chat/completions", "/v1/responses", "/v1/completions", "/v1/embeddings")
+_OPENAI = ("/v1/chat/completions", "/v1/responses", "/v1/completions", "/v1/embeddings", "/v1/audio/",
+           "/v1/images/", "/v1/moderations", "/v1/fine_tuning/", "/v1/vector_stores", "/v1/assistants", "/v1/threads",
+           "/v1/conversations", "/v1/realtime", "/v1/uploads", "/v1/batches")
 
 
-def _upstream(cfg, caminho: str) -> str:
+def _e_openai(caminho: str, cabecalhos) -> bool:
+    """Fora dos caminhos so de um provedor, quem decide e a credencial. So pelo caminho, a chave da OpenAI ia no
+    cabecalho de um pedido a Anthropic (30/12/2026). Chave com a forma da Anthropic nunca vai para a OpenAI."""
+    esquema, _, credencial = (cabecalhos.get("authorization") or "").partition(" ")
+    credencial = credencial.strip()
+    if credencial.startswith("sk-ant-") or str(cabecalhos.get("x-api-key") or "").startswith("sk-ant-"):
+        return False
     if caminho.startswith(_OPENAI):
+        return True
+    if not caminho.startswith("/v1/") or caminho.startswith(("/v1/messages", "/v1/complete")) or "x-api-key" in cabecalhos \
+            or any(str(k).lower().startswith("anthropic-") for k in cabecalhos):
+        return False
+    # So a credencial com forma de OpenAI (chave, sessao, ou o JWT da conta ChatGPT). Token de um gateway proprio fica com o
+    # destino de sempre.
+    return esquema.lower() == "bearer" and credencial.startswith(("sk-", "sess-", "eyJ"))
+
+
+def _upstream(cfg, caminho: str, cabecalhos=None) -> str:
+    if _e_openai(caminho, cabecalhos or {}):
         return (getattr(cfg, "proxy_upstream_openai", "") or "https://api.openai.com").rstrip("/")
     return (getattr(cfg, "proxy_upstream_anthropic", "") or "https://api.anthropic.com").rstrip("/")
 
@@ -166,7 +185,7 @@ def criar_app(cfg, livro=None, cliente_http=None):
                     logger.warning("proxy: compression skipped (%s)", type(e).__name__)
                     rel = None
         cabecalhos = [(k, v) for k, v in req.headers.items() if k.lower() not in _SALTO]
-        destino = _upstream(cfg, caminho) + caminho + (f"?{req.url.query}" if req.url.query else "")
+        destino = _upstream(cfg, caminho, req.headers) + caminho + (f"?{req.url.query}" if req.url.query else "")
         # 6.3.3: ponteiro de compressao com original na guarda -> a ferramenta de recuperacao entra.
         formato = recuperacao.FORMATOS.get(caminho.rstrip("/"))
         injetado = False

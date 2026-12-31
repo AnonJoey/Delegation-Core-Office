@@ -99,7 +99,7 @@ def _rodar(cfg, destino_base: Path | None) -> dict | None:
     origens = _origens(cfg)
     blobs = _contar_blobs(origens)
     anterior = ler_marcador()
-    if anterior is not None and anterior.get("blobs") == blobs:
+    if anterior is not None and anterior.get("blobs") == blobs and not anterior.get("ilegiveis"):
         return None
     # uma leitura so do historico e do vault: o resgatar so cria a pasta se gravar algo
     r = resgatar(origens, destino=d, vault=vault, gravar=True)
@@ -109,7 +109,12 @@ def _rodar(cfg, destino_base: Path | None) -> dict | None:
             leia.write_text(LEIA_ME, encoding="utf-8")
     dados = {"data": date.today().isoformat(), "blobs": blobs,
              "com_caminho": r["com_caminho"], "sem_caminho": r["sem_caminho"],
+             # so na nuvem ou presa por outro programa: a rodada seguinte tenta de novo
+             "ilegiveis": r["ilegiveis"],
              "gravadas": r["gravadas"], "ja_na_pasta": r["ja_no_destino"],
              "destino": str(d) if d.is_dir() else None}
+    if anterior is not None and anterior.get("blobs") == blobs and not r["gravadas"]:
+        # nova tentativa dos ilegiveis que nada achou: o aviso das notas ja recuperadas continua valendo
+        dados |= {k: anterior[k] for k in ("data", "gravadas", "destino") if k in anterior}
     _gravar_marcador(dados)
     return dados

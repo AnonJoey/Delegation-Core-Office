@@ -26,6 +26,8 @@ RELOGIOS = {"time", "monotonic", "perf_counter", "time_ns", "monotonic_ns", "per
 
 #: "arquivo::funcao" -> por que o teto aguenta. Medido no codigo de cada teste em 13/12/2026.
 EXCECOES = {
+    "tests/test_sintese_divisao_e_servico_30_12.py::test_texto_repetido_nao_custa_o_quadrado":
+        "custo linear, 0,03 s medidos em 30/12; teto 5 s; o defeito (quadratico) passa dos 5 s",
     "tests/test_daemon_travado.py::test_call_tool_contra_um_daemon_mudo_levanta_daemon_unresponsive":
         "prazo de 1,5 s; teto 20 s; o defeito e esperar o daemon mudo para sempre",
 }
