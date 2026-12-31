@@ -39,6 +39,9 @@ _DIGERE_ASSINATURA = re.compile(r"^digere_assinatura:\s*[\"']?(.+?)[\"']?\s*$", 
 _EXPORTADA_EM = re.compile(r"^exported_at:\s*[\"']?(\S+?)[\"']?\s*$", re.M)
 # A unica linha do corpo que muda a cada exportacao da mesma sessao (hooks/session_export.py), com a quebra.
 _EXPORTADO = re.compile(r"^\*Exported automatically at [^\n]*\n?", re.M)
+# A lista que a ligacao de notas (linker.py) escreve na propria transcricao: o titulo, uma linha vazia ou nenhuma,
+# e as linhas de wikilink. So essas linhas: um "## Related" dito na conversa segue contando.
+_RELACIONADAS = re.compile(r"^##+[ \t]*Related[ \t]*\n(?:[ \t]*\n)?(?:[ \t]*[-*][ \t]*\[\[[^\n]*(?:\n|\Z))+", re.M)
 _COMPACTADA = re.compile(r"^compacted:[ \t]*true\b", re.M)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
 _PARTE = re.compile(r"^(.+)-parte-\d+$")
@@ -126,26 +129,45 @@ def assinatura_do_conteudo(texto: str) -> str:
     """`<caracteres>:<16 hex do sha256>` do que a transcricao diz, sem o que muda a cada exportacao.
 
     Vai no cabecalho do resumo, que pode ser lido em outra maquina, entao nao leva a data do arquivo: ela
-    muda numa copia, numa restauracao e em alguns clientes de sincronia. Ficam de fora o frontmatter (`exported_at`, `messages`) e a linha "Exported automatically
-    at": o gancho os reescreve toda vez que exporta, mesmo sem fala nova.
+    muda numa copia, numa restauracao e em alguns clientes de sincronia. Ficam de fora o frontmatter
+    (`exported_at`, `messages`) e a linha "Exported automatically at": o gancho os reescreve toda vez que
+    exporta, mesmo sem fala nova. Fica de fora tambem a lista `## Related`, que a ligacao de notas escreve na
+    transcricao: num vault medido em 31/12/2026, 12 de 64 resumos com assinatura seriam refeitos so por ela.
     """
     from .digestao.resumo import corpo
 
-    miolo = _EXPORTADO.sub("", corpo(texto), count=1)
+    miolo = _RELACIONADAS.sub("", _EXPORTADO.sub("", corpo(texto), count=1)).rstrip() + "\n"
+    return _carimbo(miolo)
+
+
+def _carimbo(miolo: str) -> str:
     return f"{len(miolo)}:{hashlib.sha256(miolo.encode('utf-8', 'replace')).hexdigest()[:16]}"
 
 
-# {caminho: (tamanho:mtime, assinatura do conteudo)}: o daemon calcula a fila de hora em hora, e so rele a
+def _assinatura_antiga(texto: str) -> str:
+    """A assinatura como era ate 31/12/2026, com a lista de notas ligadas dentro.
+
+    Os resumos gravados ate la levam esta. Ela continua valendo na comparacao, para a troca da conta nao
+    mandar resumir de novo a transcricao que ja tinha a lista quando foi resumida.
+    """
+    from .digestao.resumo import corpo
+
+    return _carimbo(_EXPORTADO.sub("", corpo(texto), count=1))
+
+
+# {caminho: (tamanho:mtime, assinaturas do conteudo)}: o daemon calcula a fila de hora em hora, e so rele a
 # transcricao cujo arquivo mudou desde a ultima vez.
-_CONTEUDO_VISTO: dict[str, tuple[str, str]] = {}
+_CONTEUDO_VISTO: dict[str, tuple[str, tuple[str, str]]] = {}
 
 
-def _assinatura_da_transcricao(p: Path) -> str:
+def _assinaturas_da_transcricao(p: Path) -> tuple[str, str]:
+    """As duas que um resumo em dia pode levar: a de hoje e a que inclui a lista de notas ligadas."""
     rapida = _tamanho_mtime(p)
     visto = _CONTEUDO_VISTO.get(str(p))
     if visto and visto[0] == rapida:
         return visto[1]
-    a = assinatura_do_conteudo(p.read_text(encoding="utf-8", errors="ignore"))
+    texto = p.read_text(encoding="utf-8", errors="ignore")
+    a = (assinatura_do_conteudo(texto), _assinatura_antiga(texto))
     _CONTEUDO_VISTO[str(p)] = (rapida, a)
     return a
 
@@ -176,7 +198,7 @@ def _resumo_velho(p: Path, cabecalho: str, resumo: Path, assinatura: str | None)
     assinatura ficam como estao.
     """
     if assinatura is not None:
-        return assinatura != _assinatura_da_transcricao(p)
+        return assinatura not in _assinaturas_da_transcricao(p)
     exportada = _exportada_em(cabecalho)
     return exportada is not None and exportada > resumo.stat().st_mtime
 

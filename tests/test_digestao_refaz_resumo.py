@@ -191,3 +191,56 @@ def test_com_dois_resumos_da_mesma_transcricao_vale_e_e_substituido_o_mais_novo(
     assert r["feitos"][0]["resumo"] == f"Sessions/{novo.name}"
     assert "Resumo antigo." in velho.read_text(encoding="utf-8")
     assert _resumos(vault) == sorted([velho.name, novo.name])
+
+
+LINKS = ["- [[transcript-aaaa1111]]", "- [[2026-12-20-Outra nota|Outra nota]] _(sim: 0.88)_"]
+
+
+def test_ligar_a_transcricao_a_outras_notas_nao_refaz_o_resumo(vault):
+    """Em 31/12/2026 um passe de ligacao deixou 12 de 64 resumos na fila sem nenhuma fala nova."""
+    from delegation_core.linker import add_related_links
+
+    bruta = _bruta(vault, ANTES)
+    digestao_vault.digerir(vault, maximo=5, perguntar=modelo)
+    for link in LINKS:  # um por passe: o primeiro cria a secao, o segundo entra na lista
+        bruta.write_text(add_related_links(bruta.read_text(encoding="utf-8"), [link]), encoding="utf-8")
+        assert link in bruta.read_text(encoding="utf-8")
+        assert _pendentes(vault) == []
+
+
+def test_fala_nova_numa_transcricao_ligada_refaz_o_resumo(vault):
+    from delegation_core.linker import add_related_links
+
+    bruta = _bruta(vault, ANTES)
+    bruta.write_text(add_related_links(bruta.read_text(encoding="utf-8"), LINKS), encoding="utf-8")
+    digestao_vault.digerir(vault, maximo=5, perguntar=modelo)
+    assert _pendentes(vault) == []
+    bruta.write_text(add_related_links(transcricao(DEPOIS), LINKS), encoding="utf-8")
+    assert _pendentes(vault) == [bruta.name]
+
+
+def test_related_dito_na_conversa_segue_contando():
+    a = digestao_vault.assinatura_do_conteudo
+    base = transcricao(["mostre a nota", "## Related\nnada ligado ainda"])
+    assert a(base) != a(transcricao(["mostre a nota", "## Related\noutra coisa"]))
+    assert a(base) != a(transcricao(["mostre a nota", "nada ligado ainda"]))
+
+
+def test_resumo_com_a_assinatura_antiga_de_transcricao_ja_ligada_nao_e_refeito(vault):
+    """Resumido por versao anterior quando a lista ja estava na transcricao: a assinatura gravada a inclui."""
+    import hashlib
+
+    from delegation_core.digestao.resumo import corpo
+    from delegation_core.linker import add_related_links
+
+    bruta = _bruta(vault, ANTES)
+    texto = add_related_links(bruta.read_text(encoding="utf-8"), LINKS)
+    bruta.write_text(texto, encoding="utf-8")
+    digestao_vault.digerir(vault, maximo=5, perguntar=modelo)
+    miolo = re.sub(r"(?m)^\*Exported automatically at [^\n]*\n", "", corpo(texto), count=1)
+    antiga = f"{len(miolo)}:{hashlib.sha256(miolo.encode()).hexdigest()[:16]}"
+    [resumo] = [p for p in _sessoes(vault).iterdir() if p != bruta]
+    resumo.write_text(re.sub(r"digere_assinatura: \S+", f"digere_assinatura: {antiga}",
+                             resumo.read_text(encoding="utf-8")), encoding="utf-8")
+    assert antiga != digestao_vault.assinatura_do_conteudo(texto)
+    assert _pendentes(vault) == []
