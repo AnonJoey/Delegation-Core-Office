@@ -39,3 +39,11 @@ description = "After `update`, the automatic rescue found notes kept in the note
 
 [grafo_desatualizado]
 description = "A code graph of a git repository was built 5 or more commits before the repository's HEAD (for a graph of a subfolder, only commits that touch it count)."
+
+# vigia.regra_digestao_parada
+[digestao_parada]
+description = "The transcript digestion is not moving. One alert per case: the run that holds the turn has given no signal for 30 minutes or more (`sem_sinal`); a stalled run lost the turn to the next one in the last 24 hours (`vez_tomada`); three runs in a row had pending transcripts and summarized none, with the reason of the last one (`fila_sem_andar`); transcripts left the queue after failing three times in a row (`desistencias`)."
+
+# vigia.regra_fila_do_modelo_parada
+[fila_do_modelo_parada]
+description = "In the last hour a request waited the whole `llama_queue_wait_sec` for a free slot in the local-model queue and gave up. The message says which task asked, how many requests were running and waiting, and how many times it happened since the daemon started. A request that never returns holds its slot until the daemon restarts."

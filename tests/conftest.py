@@ -108,6 +108,19 @@ def _brief_sem_daemon_remoto():
 
 
 @pytest.fixture(autouse=True)
+def _sem_conferencia_das_sessoes_desta_maquina(request, monkeypatch):
+    """O gancho de inicio de sessao abre um processo que exporta as sessoes paradas para o vault do config.json.
+
+    Dois testes chamam `entrada.session_start` sem saber disso, e o filho nao herda monkeypatch: na maquina de
+    quem roda a suite ele leria as conversas e gravaria no vault de verdade. Os testes do proprio disparo
+    ficam de fora: eles trocam o `Popen` e passam a home."""
+    if request.module.__name__.endswith("test_sessoes_em_segundo_plano"):
+        return
+    from delegation_core import sessoes_sem_transcricao
+    monkeypatch.setattr(sessoes_sem_transcricao, "disparar", lambda *a, **k: False)
+
+
+@pytest.fixture(autouse=True)
 def _instrucoes_do_servidor_voltam():
     """Trocar o `engine_mode` pelo painel troca `server.mcp.instructions` (30/12/2026), que e do processo
     inteiro: sem devolver, o teste seguinte via o texto do modo do anterior."""

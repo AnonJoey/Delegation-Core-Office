@@ -3,7 +3,7 @@
 
 # Configuration keys (`config.json`)
 
-`~/.delegation_core/config.json` accepts **130 keys**. A key that is absent takes the
+`~/.delegation_core/config.json` accepts **131 keys**. A key that is absent takes the
 default below; a key the program does not know is ignored, and `delegation-core doctor`
 reports it. Paths may start with `~`.
 
@@ -136,6 +136,7 @@ reports it. Paths may start with `~`.
 | [`local_idle_shutdown_sec`](#local_idle_shutdown_sec) | `int` | `300` |
 | [`local_em_modo_agent`](#local_em_modo_agent) | `bool` | `false` |
 | [`llama_queue_concurrency`](#llama_queue_concurrency) | `int` | `1` |
+| [`llama_queue_wait_sec`](#llama_queue_wait_sec) | `int` | `900` |
 | [`ingest_sources`](#ingest_sources) | `list[dict]` | `[]` |
 | [`ingest_exclude_patterns`](#ingest_exclude_patterns) | `list[str]` | `[".git", "node_modules", "__pycache__", ".cache", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", ".venv", "venv", "dist", "build", "coverage", "htmlcov"]` |
 | [`session_transcripts`](#session_transcripts) | `dict` | `{"mode": "automatic"}` |
@@ -927,6 +928,12 @@ In `agent` mode, background jobs that need the local model (fact extraction, tra
 **Type:** `int` · **Default:** `1`
 
 How many requests to the local model may be in flight at once, across every client of the daemon. Raise it only when the model server has matching parallel slots (`llama_parallel`).
+
+## llama_queue_wait_sec
+
+**Type:** `int` · **Default:** `900`
+
+How long, in seconds, a request waits for a free slot in the local-model queue (`llama_queue_concurrency`) before it fails with an error that says how many requests are running and how many are waiting. A value that is not a positive number falls back to 900.
 
 ## ingest_sources
 

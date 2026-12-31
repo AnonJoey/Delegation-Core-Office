@@ -110,6 +110,8 @@ processo. A CLI que escreve no índice entrega o trabalho ao daemon
   um roda, e o `doctor` avisa quando os dois vão disputar a placa.
 - `jobs.py`: jobs em segundo plano com tempo típico pelo histórico.
 - `tracker.py`: processos persistentes entre sessões.
+- `digestao_vault.py` (transcrição bruta vira resumo) e `digestao_andamento.py`
+  (de quem é a vez da digestão, e desde quando ela não dá sinal).
 
 **Ingestão externa e grafos**
 - `ingest.py`: indexa pastas de fora do vault sem mover nada, com registro.
@@ -124,9 +126,21 @@ processo. A CLI que escreve no índice entrega o trabalho ao daemon
 **Claude Code and Codex session hooks** (`hooks/`, inside the package)
 - `entrada.py`: the `delegation-core-hook` command, one process per event. The
   installer registers it in `~/.claude/settings.json` and `~/.codex/hooks.json`.
-- `session_start_brief.py`: a summary of vault activity at session start.
+- `session_start_brief.py`: a summary of vault activity at session start, with
+  one line when the background check left sessions without a transcript.
 - `session_export.py` and `llama_session_stop.py`: at session end, in sequence,
   write a redacted transcript and stop the idle local model.
+- `sessoes_sem_transcricao.py` (beside `hooks/`, not in it): the Claude Code and
+  Codex conversations of this machine that have no transcript in the vault, or
+  one with fewer messages than the conversation. `doctor` runs it; with
+  `--exportar` it runs the export for the stopped sessions. The session-start
+  hook starts it in another process (`--em-segundo-plano`): it exports what
+  stopped and writes what is left to
+  `~/.delegation_core/sessoes-sem-transcricao.json`, which the brief reads.
+  `~/.delegation_core/sessoes-vistas.jsonl` remembers the notes already seen or
+  written, per vault, so one that was deleted, moved or renamed is not exported
+  again; `sessoes-falas.json` keeps the message counts, so a conversation that did
+  not change is not read again.
 - For Codex, `entrada.py` dispatches export to a detached worker because its
   `SessionEnd` event has a short execution limit.
 - The Codex registration includes both SessionStart and SessionEnd; its bundled

@@ -7,8 +7,10 @@ machine runs the suite.
 """
 
 import os
+import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -148,3 +150,61 @@ def test_bloco_sem_fim_de_outro_repositorio_nao_conta_como_instalado(tmp_path, m
     gancho = comum / "post-commit"
     gancho.write_text(gancho.read_text(encoding="utf-8").replace(graph_hook._HOOK_MARKER_END, ""), encoding="utf-8")
     assert "error" in graph_hook.install(tmp_path / "b")
+
+
+# ---------- o gancho nao carrega modulo da pasta do repositorio
+
+def _no_formato_antigo(gancho):
+    """O gancho como as versoes ate 31/12/2026 o gravaram, sem `-P`."""
+    texto = gancho.read_text(encoding="utf-8")
+    assert texto.count(" -P -m delegation_core.graph_hook_rebuild ") == 1
+    gancho.write_text(texto.replace(" -P -m ", " -m "), encoding="utf-8")
+
+
+def test_arquivo_do_repositorio_nao_roda_no_lugar_da_biblioteca_padrao(repo, tmp_path):
+    """O git roda o gancho na raiz do repositorio, e `python -m` poria essa pasta na frente dos modulos."""
+    graph_hook.install(repo)
+    marca = tmp_path / "rodou"
+    for nome in ("json", "asyncio", "platform"):
+        (repo / f"{nome}.py").write_text(f"open({str(marca)!r}, 'a').write({nome!r})\n", encoding="utf-8")
+    linha = next(x for x in (repo / ".git" / "hooks" / "post-commit").read_text(encoding="utf-8").splitlines()
+                 if "graph_hook_rebuild" in x)
+    partes = shlex.split(linha)
+    comando = partes[1:partes.index("delegation_core.graph_hook_rebuild") + 1]     # sem a pasta: so carrega e volta
+    r = subprocess.run(comando, cwd=repo, capture_output=True, text=True, encoding="utf-8",
+                       env={**os.environ, "PYTHONPATH": str(Path(graph_hook.__file__).resolve().parents[1])})
+    assert r.returncode == 2 and "usage:" in r.stderr, r.stderr
+    assert not marca.exists()
+
+
+def test_gancho_ja_instalado_sem_o_p_e_reconhecido_e_atualizado_uma_vez(repo):
+    gancho = repo / ".git" / "hooks" / "post-commit"
+    gancho.parent.mkdir(parents=True, exist_ok=True)
+    gancho.write_text("#!/bin/sh\necho antes\n", encoding="utf-8")
+    graph_hook.install(repo, name="grafo")
+    novo = gancho.read_text(encoding="utf-8")
+    _no_formato_antigo(gancho)
+
+    assert graph_hook.status(repo)["installed"] is True
+    assert [graph_hook.install(repo, name="grafo")["status"] for _ in range(2)] == ["updated", "already installed"]
+    assert gancho.read_text(encoding="utf-8") == novo                 # um bloco so, e o resto do arquivo como estava
+
+    _no_formato_antigo(gancho)
+    assert graph_hook.uninstall(repo)["status"].startswith("removed")
+    assert gancho.read_text(encoding="utf-8") == "#!/bin/sh\necho antes\n"
+
+
+def test_gancho_dividido_na_forma_antiga_segue_do_repositorio_que_o_instalou(tmp_path, monkeypatch):
+    monkeypatch.setattr(graph_hook, "_VENV_PYTHON", Path(sys.executable))
+    comum = tmp_path / "ganchos"
+    for r in ("a", "b"):
+        subprocess.run(["git", "init", "-q", str(tmp_path / r)], check=True)
+        subprocess.run(["git", "-C", str(tmp_path / r), "config", "core.hooksPath", str(comum)], check=True)
+    graph_hook.install(tmp_path / "a")
+    for antiga in (False, True):
+        if antiga:
+            _no_formato_antigo(comum / "post-commit")
+        antes = (comum / "post-commit").read_text(encoding="utf-8")
+        assert "error" in graph_hook.install(tmp_path / "b") and "error" in graph_hook.uninstall(tmp_path / "b")
+        assert graph_hook.status(tmp_path / "b")["installed_for"] == str((tmp_path / "a").resolve())
+        assert (comum / "post-commit").read_text(encoding="utf-8") == antes

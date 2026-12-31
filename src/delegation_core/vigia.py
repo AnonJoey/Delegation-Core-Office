@@ -15,6 +15,8 @@ real para as regras, e avisa quando um alerta abre ou fecha.
 | `inbox_parado` | arquivo no `_inbox/` que a manutencao nao consegue processar fica la para sempre |
 | `processo_parado` | processo ativo sem atualizacao ha semanas (ha tres assim hoje) |
 | `disco` | o vault, os grafos e o historico moram no mesmo disco |
+| `digestao_parada` | 22/12: uma digestao ficou 54 minutos num pedido sem resposta e a tarefa horaria seguinte voltou "em andamento"; so o log dizia |
+| `fila_do_modelo_parada` | quando estoura o prazo da espera por uma vaga na fila do modelo local, o erro chega a quem pediu e ao log, e a mais ninguem |
 
 `agenda_enabled = false` desliga o laco inteiro; `alertas_desktop = false`
 desliga so o aviso na area de trabalho.
@@ -342,6 +344,81 @@ def regra_grafo_desatualizado(ctx) -> list[Disparo]:
     return out
 
 
+def regra_digestao_parada(ctx) -> list[Disparo]:
+    """A digestao das transcricoes sem andar: o que antes de 22/12/2026 so o log dizia.
+
+    Quatro sujeitos, cada um com o seu alerta: a dona da vez sem sinal alem do teto (`sem_sinal`), uma
+    digestao parada que perdeu a vez nas ultimas 24 h (`vez_tomada`), execucoes seguidas com transcricao
+    pendente e nenhum resumo (`fila_sem_andar`), e transcricoes que sairam da fila por falhar seguidas
+    vezes (`desistencias`).
+    """
+    from . import digestao_andamento as andamento
+    from . import digestao_vault
+
+    if not getattr(ctx.cfg, "digestao_enabled", True):
+        return []
+    s = andamento.situacao()
+    out = []
+    dona = s["dona"]
+    if dona and (dona.get("sem_sinal_ha_s") or 0) >= andamento.TETO_SEM_SINAL_S:
+        out.append(Disparo("sem_sinal",
+                           f"a digestao esta sem sinal ha {dona['sem_sinal_ha_s'] / 60:.0f} min, em "
+                           f"{dona.get('transcricao') or 'nenhuma transcricao'} ({dona.get('passo') or 'sem passo'}); "
+                           "a proxima execucao assume a vez",
+                           {k: dona.get(k) for k in ("transcricao", "passo", "sem_sinal_ha_s", "desde")}))
+    tomada = s["ultima_tomada"]
+    if tomada and tomada["ha_s"] < andamento.TOMADA_VISIVEL_S:
+        quando = datetime.fromtimestamp(float(tomada.get("em") or 0)).strftime("%d/%m %H:%M")
+        out.append(Disparo("vez_tomada",
+                           f"uma digestao parada perdeu a vez em {quando}: estava ha "
+                           f"{(tomada.get('sem_sinal_ha_s') or 0) / 60:.0f} min sem sinal em "
+                           f"{tomada.get('transcricao') or 'nenhuma transcricao'} ({tomada.get('passo') or 'sem passo'}); "
+                           "o log do daemon dessa hora diz em que pedido ela parou",
+                           {k: tomada.get(k) for k in ("em", "transcricao", "passo", "sem_sinal_ha_s")}))
+    execucoes = s["execucoes"]
+    seguidas = int(execucoes.get("sem_andar") or 0)
+    if seguidas >= andamento.SEM_ANDAR_ALERTA:
+        out.append(Disparo("fila_sem_andar",
+                           f"{seguidas} execucoes seguidas da digestao sem nenhum resumo, com "
+                           f"{execucoes.get('pendentes')} transcricoes pendentes; ultimo motivo: "
+                           f"{execucoes.get('motivo')}",
+                           {k: execucoes.get(k) for k in ("sem_andar", "desde", "ultima", "pendentes", "motivo")}))
+    try:
+        desistencias = digestao_vault.travadas(ctx.cfg)
+    except Exception as e:  # noqa: BLE001 - o registro de falhas ilegivel nao esconde os outros sujeitos
+        logger.debug("regra digestao_parada: registro de falhas ilegivel: %s", e)
+        desistencias = []
+    if desistencias:
+        out.append(Disparo("desistencias",
+                           f"{len(desistencias)} transcricoes sairam da fila da digestao depois de falhar "
+                           f"{digestao_vault.LIMITE_FALHAS} vezes seguidas: " + ", ".join(desistencias[:3])
+                           + ("..." if len(desistencias) > 3 else "")
+                           + "; voltam sozinhas quando o arquivo mudar",
+                           {"transcricoes": desistencias[:20]}))
+    return out
+
+
+#: Por quanto tempo uma espera estourada na fila do modelo segue no alerta.
+FILA_PARADA_VISIVEL_S = 3600.0
+
+
+def regra_fila_do_modelo_parada(ctx, agora: float | None = None) -> list[Disparo]:
+    """Um pedido esperou o prazo inteiro por uma vaga na fila do modelo local (`FilaParada`) na ultima hora."""
+    from . import engine
+
+    f = engine.fila_parada()
+    agora = time.time() if agora is None else agora
+    if not f.get("vezes") or agora - float(f.get("ultima") or 0) >= FILA_PARADA_VISIVEL_S:
+        return []
+    quando = datetime.fromtimestamp(float(f["ultima"])).strftime("%H:%M")
+    return [Disparo("fila",
+                    f"a fila do modelo local nao andou: um pedido de {f.get('tarefa')} esperou {f.get('prazo_s'):.0f} s "
+                    f"por uma vaga as {quando} ({f.get('rodando')} rodando, {f.get('esperando')} esperando); "
+                    f"{f['vezes']} vezes desde que o daemon subiu. Um pedido que nunca volta segura a vaga: "
+                    "se repetir, reinicie o daemon",
+                    {k: f.get(k) for k in ("vezes", "ultima", "prazo_s", "rodando", "esperando", "tarefa")})]
+
+
 def regras_padrao() -> list[Regra]:
     return [
         Regra("indice_atrasado", regra_indice_atrasado, "aviso", para_s=3600,
@@ -363,6 +440,11 @@ def regras_padrao() -> list[Regra]:
               descricao="o update recuperou do historico notas que o vault perdeu"),
         Regra("grafo_desatualizado", regra_grafo_desatualizado, "info",
               descricao="grafo de codigo varios commits atras do repositorio"),
+        Regra("digestao_parada", regra_digestao_parada, "aviso",
+              descricao="digestao sem sinal, que perdeu a vez, sem resumir nada ha varias execucoes, "
+                        "ou com transcricoes de que desistiu"),
+        Regra("fila_do_modelo_parada", regra_fila_do_modelo_parada, "aviso",
+              descricao="um pedido esperou o prazo inteiro por uma vaga na fila do modelo local"),
     ]
 
 

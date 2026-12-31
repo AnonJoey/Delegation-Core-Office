@@ -1,7 +1,8 @@
 """`delegation-core-hook`: um processo por evento de sessao do Claude Code.
 
     delegation-core-hook session-start   resumo do que mudou no vault e, com
-                                         passagem_enabled, a passagem de bastao
+                                         passagem_enabled, a passagem de bastao; dispara
+                                         a conferencia das sessoes sem transcricao
     delegation-core-hook session-end     exporta a transcricao, deixa a passagem
                                          automatica e para o modelo local ocioso
 
@@ -70,10 +71,21 @@ def _pipes_em_utf8() -> None:
             pass
 
 
+def _conferir_sessoes_paradas() -> None:
+    """Abre noutro processo a conferencia das sessoes paradas sem transcricao em dia, e nao espera por ele.
+
+    O gancho de fim de sessao so roda quando a sessao fecha por bem. Este passo e o que leva ao vault a
+    sessao que caiu ou ficou aberta, sem ninguem rodar comando (sessoes_sem_transcricao.disparar).
+    """
+    from .. import sessoes_sem_transcricao
+    sessoes_sem_transcricao.disparar()
+
+
 def session_start(raw: str = "") -> None:
     from . import session_start_brief
     _passo("session_start_brief", session_start_brief.main)
     _passo("passagem", lambda: passagem_hooks.ao_comecar(raw))
+    _passo("sessoes_sem_transcricao", _conferir_sessoes_paradas)
 
 
 def codex_session_start() -> None:
@@ -156,8 +168,11 @@ def codex_session_end(raw: str) -> None:
             payload = Path(fh.name)
             created.append(payload)
             json.dump(data, fh)
+        # `-m` poe a pasta corrente na frente dos modulos, e o gancho nasce na pasta do projeto aberto: um
+        # json.py de la rodaria no lugar do da biblioteca padrao. `-P` tira essa pasta da busca.
         subprocess.Popen(
-            [sys.executable, "-m", "delegation_core.hooks.entrada", "session-end-file", str(payload)],
+            [sys.executable, "-P", "-m", "delegation_core.hooks.entrada", "session-end-file", str(payload)],
+            cwd=payload_dir.parent,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             **_detached_popen_kwargs(),
         )

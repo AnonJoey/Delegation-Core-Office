@@ -61,6 +61,10 @@ Do not repeat today's date in the title.
 - An error from a tool goes to the user. Do not hide it or retry in a loop.
 - Never delete a note, an index folder or an index backup to make an error
   go away.
+- A session that is missing from the vault is checked, not exported by hand
+  under another name: `delegation-core doctor` (check `session_transcripts`)
+  on the machine where it ran. The export writes that note itself; a copy
+  made by hand stays listed as missing.
 
 ## End of session
 

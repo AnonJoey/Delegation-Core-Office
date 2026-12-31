@@ -1144,6 +1144,62 @@ def check_embed_backend(cfg) -> dict:
     return {"check": "embed_backend", "status": "ok", "detail": detail}
 
 
+def check_session_transcripts(cfg, home: Path | None = None, agora: float | None = None) -> dict:
+    """Conversas dos clientes desta maquina sem transcricao no vault, ou mais novas que a transcricao.
+
+    O gancho de fim de sessao so roda quando a sessao fecha por bem, e o de inicio exporta o que ficou parado.
+    Aqui aparece o que sobrou dos dois. A conferencia e de `sessoes_sem_transcricao` e vale para a maquina em
+    que o doctor roda.
+    """
+    from . import sessoes_sem_transcricao as sst
+    from .hooks.session_export import CONFIG_PATH, ID_DO_VAULT, VISTAS, erro_do_registro, transcript_mode
+
+    nome = "session_transcripts"
+    modo = transcript_mode({nome: getattr(cfg, nome, None) or {}})
+    if modo != "automatic":
+        return {"check": nome, "status": "skip",
+                "detail": f"transcript capture is {modo}: sessions are not exported on their own"}
+    sessoes = sst.pasta_de_sessoes(Path(cfg.vault), getattr(cfg, "vault_folders", None))
+    try:
+        r = sst.conferir(sessoes, home, agora)
+    except sst.SemAcesso as e:
+        return {"check": nome, "status": "warn",
+                "detail": f"could not read {sessoes}, so no session was checked and none is exported at session "
+                          f"start: {e}",
+                "fix": "give access back to the path named above; if the sessions folder was never created, create it"}
+    # O teste e feito agora; o estado da ultima conferencia vale quando a gravacao falhou so nela.
+    erro = erro_do_registro()
+    erro = type(erro).__name__ if erro is not None else sst.ler_estado(home).get("sem_registro")
+    if erro:
+        registro = CONFIG_PATH.with_name(VISTAS)
+        return {"check": nome, "status": "warn",
+                "detail": f"could not write the record of the transcripts already seen ({registro} or "
+                          f"{sessoes.parent / ID_DO_VAULT}): {erro}. No stopped session is exported at session start "
+                          "until it can be written, because a transcript deleted meanwhile would come back",
+                "fix": "make both files and their folders writable; the next session start tries again"}
+    partes, faltam = [], []
+    for cliente, rotulo in sst.CLIENTES.items():
+        c = r[cliente]
+        if c is None:
+            continue
+        partes.append(f"{rotulo}: {c['conversas']} conversations, {len(c['sem_nota'])} without a transcript, "
+                      f"{len(c['nota_velha'])} newer than their transcript, {c['em_uso']} in use"
+                      + (f", {len(c['removidas'])} deleted, moved or renamed (not exported again)" if c["removidas"] else "")
+                      + (f", {c['sem_leitura']} with a transcript that could not be read" if c["sem_leitura"] else ""))
+        faltam += [f"{i['nota']} (idle {i['parada_ha_s'] // 3600} h)" for i in c["sem_nota"] + c["nota_velha"]]
+    if not partes:
+        return {"check": nome, "status": "ok",
+                "detail": "no Claude Code or Codex conversations under this user's home (this check only sees "
+                          "the clients of the machine it runs on)"}
+    if not faltam:
+        return {"check": nome, "status": "ok", "detail": "; ".join(partes)}
+    return {"check": nome, "status": "warn",
+            "detail": "; ".join(partes) + ". " + ", ".join(faltam[:5]) + (" ..." if len(faltam) > 5 else ""),
+            "fix": "the session-start hook exports stopped sessions on its own; to do it now, "
+                   f"`{sys.executable} -m delegation_core.sessoes_sem_transcricao --exportar` (without the flag "
+                   "it only lists)"}
+
+
 def run_all(cfg) -> dict:
     """Run every check. Returns {status, counts, checks[]} with the worst status on top."""
     checks = []
@@ -1167,6 +1223,7 @@ def run_all(cfg) -> dict:
         ("index_writers", lambda: check_index_writers()),
         ("gpu_visivel", lambda: check_gpu_visivel(cfg)),
         ("grafo_desatualizado", lambda: check_grafo_desatualizado(cfg)),
+        ("session_transcripts", lambda: check_session_transcripts(cfg)),
     ):
         try:
             checks.append(checar())

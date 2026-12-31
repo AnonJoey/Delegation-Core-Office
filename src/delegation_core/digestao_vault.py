@@ -4,8 +4,16 @@ Resume so transcricao bruta de dia sem NENHUMA sessao curada (ou sem data no
 nome), que e onde o bruto e o unico registro: 60 + 18 em 27/09. Da mais nova
 para a mais antiga, no maximo `maximo` por execucao, para o modelo local nao
 passar a noite inteira nisso. O resumo vai para `Sessions/` com
-`gerado_por: digestao` (o sonho nao o compara) e `digere: <transcricao>`, que e
-como a proxima execucao sabe que aquela ja foi feita.
+`gerado_por: digestao` (o sonho nao o compara), `digere: <transcricao>` e
+`digere_assinatura: <assinatura do conteudo resumido>`, que e como a proxima
+execucao sabe que aquela ja foi feita e que o resumo cobre a transcricao como
+ela esta hoje.
+
+Sessao retomada depois do resumo: o gancho de fim de sessao reescreve a
+transcricao inteira, a assinatura deixa de bater e o resumo e refeito no mesmo
+arquivo (a versao anterior entra no historico das notas). Ate 31/12/2026 bastava
+existir um resumo com `digere:` para a transcricao sair da fila para sempre, e o
+resumo da sessao retomada ficava parcial.
 
 Medido numa transcricao real de 35 KB (Palworld, 18/06): 4 pedacos, 61 s,
 nenhuma citacao sem lastro, e o conteudo bate com a correcao registrada na
@@ -27,6 +35,13 @@ _BRUTA = re.compile(r"transcript|transcri[cç][aã]o", re.IGNORECASE)
 _DATA = re.compile(r"(\d{4}-\d{2}-\d{2})")
 _DATA_NO_CABECALHO = re.compile(r"^date:\s*[\"']?(\d{4}-\d{2}-\d{2})", re.M)
 _DIGERE = re.compile(r"^digere:[ \t]*(\S.*?)[ \t]*$", re.M)
+_DIGERE_ASSINATURA = re.compile(r"^digere_assinatura:\s*[\"']?(.+?)[\"']?\s*$", re.M)
+_EXPORTADA_EM = re.compile(r"^exported_at:\s*[\"']?(\S+?)[\"']?\s*$", re.M)
+# A unica linha do corpo que muda a cada exportacao da mesma sessao (hooks/session_export.py), com a quebra.
+_EXPORTADO = re.compile(r"^\*Exported automatically at [^\n]*\n?", re.M)
+# Uma linha como a ligacao de notas (linker.py) a escreve: o wikilink e, quando ha, a semelhanca.
+_LINHA_LIGADA = re.compile(r"^[ \t]*[-*+][ \t]+\[\[[^\]\n]+\]\](?:[ \t]*_\(sim: [\d.]+\)_)?[^\S\n]*(?:\n|\Z)", re.M)
+_FIM_DE_LINHA = re.compile(r"[^\S\n]+$", re.M)
 _COMPACTADA = re.compile(r"^compacted:[ \t]*true\b", re.M)
 _TITULO = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
 _PARTE = re.compile(r"^(.+)-parte-\d+$")
@@ -105,6 +120,144 @@ def _mesmo_corpo(guardada, p: Path) -> bool:
     return bool(hash_guardado) and hash_guardado[0] == _assinatura(p).split(":")[2]
 
 
+def _tamanho_mtime(p: Path) -> str:
+    st = p.stat()
+    return f"{st.st_size}:{st.st_mtime_ns}"
+
+
+def _assinatura_da_fala(p: Path) -> str:
+    """tamanho:mtime:hash:s, a das vazias e das falhas: o hash e do que a transcricao diz, sem as linhas da ligacao.
+
+    Com elas dentro, a transcricao fora da fila por falhar sempre voltava para ela quando ganhava um link. O `:s` diz
+    que o hash e desta regra. O progresso do map segue com `_assinatura`: um link no meio do texto muda os cortes."""
+    return f"{_tamanho_mtime(p)}:{_hash_da_fala(p.read_text(encoding='utf-8', errors='ignore'))}:s"
+
+
+def _iguais(guardada, atual: str) -> bool:
+    """Se as duas sao da mesma transcricao: o mesmo arquivo, ou outro com o mesmo hash. Sem hash, so o arquivo intocado."""
+    a, b = guardada.split(":"), atual.split(":")
+    return a[:2] == b[:2] or a[2:3] == b[2:3] != []
+
+
+def _mesma_fala(guardada, p: Path) -> bool:
+    """Se `p` ainda diz o que dizia na assinatura guardada, com a regra de agora ou com a de `_assinatura`.
+
+    So le o arquivo quando tamanho ou mtime mudaram."""
+    if not isinstance(guardada, str):
+        return False
+    return _mesmo_corpo(guardada, p) or guardada.endswith(":s") and _iguais(guardada, _assinatura_da_fala(p))
+
+
+def _sem_ligacoes(texto: str) -> str:
+    """O texto sem as linhas que `linker.add_related_links` pos nele, na secao em que ela as poe.
+
+    E a primeira `## Related` fora de bloco de codigo, dita na conversa ou nao: os links entram no fim da lista
+    dela, ou logo abaixo do titulo sem lista. Sem secao nenhuma, a ligacao cria uma no fim do texto, e essa sai
+    com o titulo. O link dito nessa lista e igual ao que a ligacao escreve e tambem sai. Isso nao esconde a
+    continuacao da conversa: cada fala nova traz o proprio cabecalho (`### `), que segue contando.
+    """
+    if "Related" not in texto:
+        return texto
+    from .linker import _CODE_SPAN_RE, _RELATED_LIST_RE
+
+    titulo = re.search(r"\n##+\s*Related\s*\n", _CODE_SPAN_RE.sub(lambda m: " " * len(m.group()), texto))
+    if not titulo:
+        return texto
+    fim = _RELATED_LIST_RE.match(texto, titulo.end()).end()
+    lista = _LINHA_LIGADA.sub("", texto[titulo.end():fim])
+    if not (lista + texto[fim:]).strip():
+        return texto[:titulo.start()].rstrip() + "\n"
+    # A ligacao corta o espaco do fim da linha em que entra: dali em diante ele nao conta.
+    return texto[:titulo.start()] + _FIM_DE_LINHA.sub("", texto[titulo.start():titulo.end()] + lista + texto[fim:])
+
+
+def assinatura_do_conteudo(texto: str) -> str:
+    """`<caracteres>:<16 hex do sha256>` do que a transcricao diz, sem o que muda a cada exportacao.
+
+    Vai no cabecalho do resumo, que pode ser lido em outra maquina, entao nao leva a data do arquivo: ela
+    muda numa copia, numa restauracao e em alguns clientes de sincronia. Ficam de fora o frontmatter
+    (`exported_at`, `messages`) e a linha "Exported automatically at": o gancho os reescreve toda vez que
+    exporta, mesmo sem fala nova. Ficam de fora tambem as linhas que a ligacao de notas escreve na transcricao
+    (`_sem_ligacoes`): num vault medido em 31/12/2026, 12 de 64 resumos com assinatura seriam refeitos so por elas.
+    """
+    return _carimbo(_miolo(texto))
+
+
+def _miolo(texto: str) -> str:
+    """O que a transcricao diz: sem o frontmatter, a linha da exportacao e as linhas da ligacao."""
+    from .digestao.resumo import corpo
+
+    # Com o cabecalho: a ligacao le a nota inteira, e uma crase no titulo muda o que e bloco de codigo.
+    return _EXPORTADO.sub("", corpo(_sem_ligacoes(texto)), count=1).rstrip() + "\n"
+
+
+def _hash_da_fala(texto: str) -> str:
+    return hashlib.sha256(_miolo(texto).encode("utf-8", "replace")).hexdigest()
+
+
+def _carimbo(miolo: str) -> str:
+    return f"{len(miolo)}:{hashlib.sha256(miolo.encode('utf-8', 'replace')).hexdigest()[:16]}"
+
+
+def _assinatura_antiga(texto: str) -> str:
+    """A assinatura como era ate 31/12/2026, com a lista de notas ligadas dentro.
+
+    Os resumos gravados ate la levam esta. Ela continua valendo na comparacao, para a troca da conta nao
+    mandar resumir de novo a transcricao que ja tinha a lista quando foi resumida.
+    """
+    from .digestao.resumo import corpo
+
+    return _carimbo(_EXPORTADO.sub("", corpo(texto), count=1))
+
+
+# {caminho: (tamanho:mtime, assinaturas do conteudo)}: o daemon calcula a fila de hora em hora, e so rele a
+# transcricao cujo arquivo mudou desde a ultima vez.
+_CONTEUDO_VISTO: dict[str, tuple[str, tuple[str, str]]] = {}
+
+
+def _assinaturas_da_transcricao(p: Path) -> tuple[str, str]:
+    """As duas que um resumo em dia pode levar: a de hoje e a que inclui a lista de notas ligadas."""
+    rapida = _tamanho_mtime(p)
+    visto = _CONTEUDO_VISTO.get(str(p))
+    if visto and visto[0] == rapida:
+        return visto[1]
+    texto = p.read_text(encoding="utf-8", errors="ignore")
+    a = (assinatura_do_conteudo(texto), _assinatura_antiga(texto))
+    _CONTEUDO_VISTO[str(p)] = (rapida, a)
+    return a
+
+
+def _exportada_em(cabecalho: str) -> float | None:
+    """Quando o gancho de fim de sessao exportou a transcricao pela ultima vez (`exported_at`), em epoch.
+
+    O gancho grava a hora local da maquina dele, sem fuso; aqui ela e lida no fuso desta maquina."""
+    from datetime import datetime
+
+    m = _EXPORTADA_EM.search(cabecalho)
+    if not m:
+        return None
+    try:
+        return datetime.fromisoformat(m.group(1)).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _resumo_velho(p: Path, cabecalho: str, resumo: Path, assinatura: str | None) -> bool:
+    """Se o resumo ja nao cobre a transcricao `p` como ela esta. `cabecalho`: o comeco do texto de `p`.
+
+    Resumo de versao anterior nao tem assinatura, e refazer todos seria resumir o vault inteiro de novo.
+    Para eles vale o `exported_at` da transcricao: so e refeito o que o gancho exportou de novo depois de o
+    resumo ser escrito, e o resumo novo ja sai com assinatura. A data do arquivo nao serve: numa instalacao
+    medida em 22/12/2026, de 443 transcricoes com resumo, 85 tinham o arquivo mais novo que o resumo e
+    nenhuma tinha sido exportada de novo depois do resumo. Transcricao sem `exported_at` e resumo sem
+    assinatura ficam como estao.
+    """
+    if assinatura is not None:
+        return assinatura not in _assinaturas_da_transcricao(p)
+    exportada = _exportada_em(cabecalho)
+    return exportada is not None and exportada > resumo.stat().st_mtime
+
+
 def _vazias_conhecidas(cfg) -> dict:
     """Notas em que o modelo nao achou o que resumir: {nome: assinatura}. Mudou o corpo, volta a ser tentada."""
     try:
@@ -154,7 +307,7 @@ def _arquivo_de_falhas(cfg) -> Path:
 
 
 def _falhas_conhecidas(cfg) -> dict:
-    """{nome: {"assinatura": a de `_assinatura`, "n": falhas seguidas, "erro": ultimo erro}}."""
+    """{nome: {"assinatura": a de `_assinatura_da_fala`, "n": falhas seguidas, "erro": ultimo erro}}."""
     try:
         dados = json.loads(_arquivo_de_falhas(cfg).read_text(encoding="utf-8"))
         return dados if isinstance(dados, dict) else {}
@@ -175,12 +328,50 @@ def _lembrar_falhas(cfg, falhas: dict) -> None:
 
 def _travada(falhas: dict, p: Path) -> bool:
     f = falhas.get(p.name)
-    return bool(f) and f.get("n", 0) >= LIMITE_FALHAS and _mesmo_corpo(f.get("assinatura"), p)
+    return bool(f) and f.get("n", 0) >= LIMITE_FALHAS and _mesma_fala(f.get("assinatura"), p)
 
 
 def travadas(cfg) -> list[str]:
-    """Transcricoes fora da fila por falhar LIMITE_FALHAS vezes seguidas, com o corpo igual."""
-    return sorted(n for n, f in _falhas_conhecidas(cfg).items() if f.get("n", 0) >= LIMITE_FALHAS)
+    """Transcricoes fora da fila por falhar LIMITE_FALHAS vezes seguidas, com o corpo igual.
+
+    O registro guarda tambem a que foi apagada, movida ou regravada depois: essa nao esta mais nesta situacao."""
+    falhas = _falhas_conhecidas(cfg)
+    fora = []
+    for nome in falhas:
+        try:
+            if _travada(falhas, _sessoes(cfg) / nome):
+                fora.append(nome)
+        except OSError:
+            continue
+    return sorted(fora)
+
+
+def _renovar_assinaturas(cfg) -> None:
+    """Regrava a assinatura das vazias e das falhas que ainda valem e sao da regra anterior, ou de antes de o arquivo mudar.
+
+    Sem isto, a primeira passada da ligacao sobre a pasta devolveria todas a fila de uma vez. Com tamanho e data de
+    agora, a que foi ligada depois tambem nao e relida a cada conta da fila."""
+    vazias, falhas = _vazias_conhecidas(cfg), _falhas_conhecidas(cfg)
+    if not vazias and not falhas:
+        return
+    base = _sessoes(cfg)
+
+    def renovada(nome: str, guardada) -> str | None:
+        try:
+            p = base / nome
+            if guardada.endswith(":s") and guardada.startswith(_tamanho_mtime(p) + ":"):
+                return None
+            return _assinatura_da_fala(p) if _mesma_fala(guardada, p) else None
+        except (OSError, AttributeError):
+            return None
+
+    novas = {n: s for n, g in vazias.items() if (s := renovada(n, g))}
+    if novas:
+        _lembrar_vazias(cfg, {**vazias, **novas})
+    novas = {n: {**f, "assinatura": s} for n, f in falhas.items()
+             if isinstance(f, dict) and (s := renovada(n, f.get("assinatura")))}
+    if novas:
+        _lembrar_falhas(cfg, {**falhas, **novas})
 
 
 # Progresso do map, por transcricao. No Mac com mlx_lm.server de 11/12/2026 a primeira da fila tinha
@@ -257,7 +448,28 @@ def _sessoes(cfg) -> Path:
     return Path(cfg.vault) / "Sessions"
 
 
+def _resumo_anterior(cfg, stem: str) -> Path | None:
+    """O resumo mais novo que ja existe da transcricao `stem`, lido na hora de gravar o proximo."""
+    base = _sessoes(cfg)
+    gravado = _como_gravado(cfg, stem)
+    achados = []
+    try:
+        notas = [p for p in base.iterdir() if p.suffix == ".md" and p.is_file()]
+    except OSError:
+        return None
+    for p in notas:
+        try:
+            with p.open(encoding="utf-8", errors="ignore") as fh:
+                achado = _digere(fh.read(800))
+            if achado is not None and achado in (stem, gravado):
+                achados.append((p.stat().st_mtime_ns, p))
+        except OSError:
+            continue
+    return max(achados)[1] if achados else None
+
+
 def pendentes(cfg) -> list[Path]:
+    """As transcricoes a resumir: as que nao tem resumo e as que mudaram depois do resumo."""
     base = _sessoes(cfg)
     if not base.is_dir():
         return []
@@ -266,10 +478,12 @@ def pendentes(cfg) -> list[Path]:
     datas = {}
     dias_curados = set()
     compactadas = set()  # so restou o esqueleto: resumi-lo gravaria um resumo sem o conteudo
-    ja_digeridas = set()
+    resumos: dict[str, list[tuple[Path, str | None]]] = {}
+    cabecalhos: dict[Path, str] = {}
     for p in notas:
         try:
-            cab = p.open(encoding="utf-8", errors="ignore").read(800)
+            with p.open(encoding="utf-8", errors="ignore") as fh:
+                cab = fh.read(800)
         except OSError:
             continue
         # Resumo se reconhece pelo cabecalho, nunca pelo nome. O nome do resumo herda o titulo da
@@ -278,13 +492,15 @@ def pendentes(cfg) -> list[Path]:
         # tres resumos da mesma transcricao e dois de resumo, medidos em 2026-11-04.
         digerida = _digere(cab)
         if digerida:
-            ja_digeridas.add(digerida)
+            a = _DIGERE_ASSINATURA.search(cab)
+            resumos.setdefault(digerida, []).append((p, a.group(1) if a else None))
             continue  # resumo gerado nao e transcricao nem conta como sessao curada do dia
         if _COMPACTADA.search(cab):
             compactadas.add(p)  # conta para o dia curado e para o indice das partes, e so nao entra na fila
         if _BRUTA.search(p.name):
             brutas.append(p)
             datas[p] = _data_da_sessao(p.name, cab)
+            cabecalhos[p] = cab
             continue
         curadas.append(p)
         d = _DATA.match(p.name)
@@ -297,11 +513,17 @@ def pendentes(cfg) -> list[Path]:
     falhas = _falhas_conhecidas(cfg)
     saida = []
     for p in brutas:
-        if p in compactadas or p.stem in ja_digeridas or p.stem in indices or _como_gravado(cfg, p.stem) in ja_digeridas:
+        if p in compactadas or p.stem in indices:
             continue
         try:
-            if _mesmo_corpo(vazias.get(p.name), p) or _travada(falhas, p):
+            if _mesma_fala(vazias.get(p.name), p) or _travada(falhas, p):
                 continue
+            chave = p.stem if p.stem in resumos else _como_gravado(cfg, p.stem)
+            if chave in resumos:
+                # Mais de um resumo da mesma transcricao: vale o mais novo.
+                atual = max(resumos[chave], key=lambda r: r[0].stat().st_mtime_ns)
+                if not _resumo_velho(p, cabecalhos[p], *atual):
+                    continue
         except OSError:
             continue
         # So a data do nome decide o "dia ja curado", como antes: a do frontmatter muda o nome do
@@ -367,13 +589,19 @@ def _data_da_sessao(nome: str, cabecalho: str = "") -> str | None:
 def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
     """Grava com a data DA SESSAO no nome, e nao a de hoje.
 
+    Se a transcricao do `digere:` do corpo ja tem resumo, o novo entra no arquivo dele, com o mesmo nome
+    (os links para a nota continuam valendo), e a versao anterior fica no historico das notas. O anterior e
+    procurado aqui, na hora de gravar, e nao quando a fila foi montada: resumir leva minutos, e outra
+    execucao pode ter gravado o dela nesse meio tempo. O retorno traz `substituiu` quando houve troca.
+
     O create_note sempre prefixa a data do dia; um resumo de 18/06 escrito em
     27/09 sairia como nota de 27/09, e as facetas de data e o boletim leem a
     data pelo nome. Visto no primeiro teste: `2026-09-27-Resumo da sessao
     2026-06-18...`. Segredo coberto, indexado e carimbado como no create_note.
     """
     from datetime import datetime
-    from .notes import compose_note, criar_nota, safe_filename
+    from . import historico_vault
+    from .notes import compose_note, criar_nota, gravar_nota, safe_filename
     from .notewriter import _proteger
 
     cfg = vault.cfg
@@ -381,15 +609,38 @@ def _gravar(vault, titulo: str, corpo: str, data: str | None) -> dict:
     pasta = _sessoes(cfg)
     titulo, _ = _proteger(cfg, titulo)  # vem da primeira fala da sessao, e vira nome de arquivo
     texto, _ = _proteger(cfg, compose_note(titulo, corpo, dia))
+    digerida = _digere(corpo[:800])
+    anterior = _resumo_anterior(cfg, digerida) if digerida else None
     try:
-        # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
-        dest = criar_nota(pasta / f"{dia}-{safe_filename(titulo)}.md", texto)
+        if anterior is not None:
+            dest = anterior
+            historico_vault.guardar_versao(cfg, dest.relative_to(cfg.vault).as_posix(), dest.read_bytes(),
+                                           "antes de refazer o resumo")
+            gravar_nota(dest, texto)
+        else:
+            # O nome e tomado na criacao (-2, -3, ... se ja existe): ver notes.criar_nota.
+            dest = criar_nota(pasta / f"{dia}-{safe_filename(titulo)}.md", texto)
     except OSError as e:
         return {"error": f"Write failed: {e}"}
     rel = dest.relative_to(cfg.vault).as_posix()
     if vault.index_note(texto, {"title": titulo, "path": rel, "folder": pasta.name}):
         vault.stamp_indexed([rel])
-    return {"status": "ok", "path": rel}
+    saida = {"status": "ok", "path": rel}
+    if anterior is not None:
+        saida["substituiu"] = True
+    return saida
+
+
+def _com_sinal(guardar, vez, nome: str, partes: int):
+    """O `guardar` do resumir com o sinal de andamento na frente: a execucao superada nao guarda o pedaco."""
+    if vez is None:
+        return guardar
+
+    def guardar_e_avisar(i: int, resposta: str) -> None:
+        vez.sinal(nome, f"pedaco {i + 1} de {partes}")
+        guardar(i, resposta)
+
+    return guardar_e_avisar
 
 
 def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None) -> dict:
@@ -398,9 +649,13 @@ def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None
     A trava e de arquivo, nao de thread: a tarefa horaria, a ferramenta MCP
     `digest_transcripts` e um laco externo podem chamar ao mesmo tempo, cada um
     calculava a mesma fila e a mesma transcricao ganhava duas notas de resumo.
-    Quem chega com outra em andamento volta na hora com `em_andamento`.
+    Quem chega com outra em andamento volta na hora com `em_andamento` e o quadro dela em `andamento`.
+
+    "Em andamento" tem teto (digestao_andamento.TETO_SEM_SINAL_S): a trava so diz que alguem a segura.
+    Uma digestao que parou de dar sinal perde a vez para a proxima que chegar, mesmo com a trava ainda
+    presa a ela, e para sem gravar quando acordar (`superada` no resultado dela).
     """
-    from . import config
+    from . import config, digestao_andamento
     from .locking import TravaIndisponivel, arquivo_travado
 
     # fora do vault (que pode estar numa pasta sincronizada) e pega a parte, para
@@ -408,21 +663,35 @@ def digerir(vault, maximo: int = 5, perguntar=None, prazo_s: float | None = None
     trava = arquivo_travado(Path(config.CONFIG_DIR) / "digestao", espera=0)
     try:
         trava.__enter__()
+        com_trava = True
     except TravaIndisponivel:
-        return {"em_andamento": True, "feitos": [], "falhas": [], "vazias": []}
+        com_trava = False
     try:
-        return _digerir(vault, maximo, perguntar, prazo_s)
+        vez, quadro = digestao_andamento.entrar(com_trava)
+        if vez is None:
+            return {"em_andamento": True, "feitos": [], "falhas": [], "vazias": [], "andamento": quadro}
+        try:
+            saida = _digerir(vault, maximo, perguntar, prazo_s, vez)
+        finally:
+            vez.sair()
+        if quadro is not None:
+            saida["assumiu_a_vez_de"] = quadro
+        digestao_andamento.registrar_execucao(saida)
+        return saida
     finally:
-        trava.__exit__(None, None, None)
+        if com_trava:
+            trava.__exit__(None, None, None)
 
 
-def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
+def _digerir(vault, maximo: int, perguntar, prazo_s: float | None, vez=None) -> dict:
     from .digestao import pedacos, resumir
+    from .digestao_andamento import Superada
     from .engine import ServidorTravado, perguntar_local
 
     cfg = vault.cfg
     if not getattr(cfg, "digestao_enabled", True):
         return {"desligado": True}
+    _renovar_assinaturas(cfg)
     fila = pendentes(cfg)
     if perguntar is None:
         from .engine import modelo_local_liberado, resultado_adiado
@@ -436,9 +705,19 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     mapa = perguntar or perguntar_local(cfg, max_tokens=500, tarefa="digestao")
     reduzir = perguntar or perguntar_local(cfg, max_tokens=1200, tarefa="digestao")
 
+    em = {"nome": None, "reduce": 0}  # a transcricao da vez e quantos pedidos de reduce ela ja fez
+
     def pergunta(system, prompt):
         from .digestao.resumo import REDUZIR
-        return (reduzir if system == REDUZIR else mapa)(system, prompt)
+        if system != REDUZIR:
+            return mapa(system, prompt)
+        # O reduce em etapas faz um pedido por grupo e mais o final. Cada um leva o seu sinal: com um
+        # sinal so antes do primeiro, o reduce de uma transcricao grande passava do teto trabalhando e
+        # perdia a vez para a execucao seguinte.
+        if vez is not None and em["nome"] is not None:
+            em["reduce"] += 1
+            vez.sinal(em["nome"], f"reduce, pedido {em['reduce']}")
+        return reduzir(system, prompt)
 
     # So feito e erro real gastam a cota de `maximo`. Nota sem o que resumir custa uma resposta
     # curta do modelo e fica lembrada; o teto de tentativas evita que uma fila toda de vazias
@@ -451,6 +730,7 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     parar = (lambda: time.monotonic() >= fim) if fim is not None else None
     travado = ""
     interrompida = None
+    superada = None
     for tentativa, p in enumerate(fila):
         if len(feitos) + len(falhas) >= maximo or tentativa >= maximo * 5:
             break
@@ -458,14 +738,25 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
             break
         partes, antes = 0, 0
         try:
+            # Um sinal antes de cada pedido ao modelo: no comeco da transcricao, a cada pedaco respondido,
+            # antes de cada pedido do reduce (em `pergunta`) e com o resumo pronto. O sinal tambem e onde
+            # a execucao descobre que perdeu a vez.
+            em["nome"], em["reduce"] = p.name, 0
+            if vez is not None:
+                vez.sinal(p.name, "comecou")
             texto = p.read_text(encoding="utf-8", errors="ignore")
             assinatura = _assinatura(p)
             feitas = _progresso(p)
             partes, antes = len(pedacos(texto, ALVO)), len(feitas)
             logger.info("digestao: comeca %s (%d KB, %d pedacos%s)", p.name, len(texto) // 1024, partes,
                         f", {antes} ja feitos numa execucao anterior" if antes else "")
-            r = resumir(texto, pergunta, ALVO, feitas=feitas, guardar=_guardador(p, assinatura, partes),
-                        parar=parar)
+            r = resumir(texto, pergunta, ALVO, feitas=feitas,
+                        guardar=_com_sinal(_guardador(p, assinatura, partes), vez, p.name, partes), parar=parar)
+            if vez is not None:
+                vez.sinal(p.name, "resumo pronto")
+        except Superada:
+            superada = p.name
+            break
         except ServidorTravado as e:
             # O servidor do modelo parou, nao a transcricao: a proxima esperaria o mesmo
             # prazo no mesmo servidor, e a falha nao conta contra esta.
@@ -477,8 +768,8 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
             falhas.append({"transcricao": p.name, "erro": str(e)[:200]})
             try:
                 ant = falhas_antes.get(p.name) or {}
-                n = ant.get("n", 0) + 1 if _mesmo_corpo(ant.get("assinatura"), p) else 1
-                novas_falhas[p.name] = {"assinatura": _assinatura(p), "n": n, "erro": str(e)[:200]}
+                n = ant.get("n", 0) + 1 if _mesma_fala(ant.get("assinatura"), p) else 1
+                novas_falhas[p.name] = {"assinatura": _assinatura_da_fala(p), "n": n, "erro": str(e)[:200]}
             except OSError:
                 pass
             continue
@@ -493,7 +784,7 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
                 falhas_mudaram = True
             vazias.append(p.name)
             try:
-                conhecidas[p.name] = _assinatura(p)
+                conhecidas[p.name] = _assinatura_da_fala(p)
             except OSError:
                 pass
             continue
@@ -507,8 +798,10 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
         # adulterava `digere:` e o wikilink de um stem que tivesse travessao, e a transcricao voltava
         # a ser resumida.
         resumo = r["resumo"].replace(chr(0x2014), ",").replace(chr(0x2013), "-")
+        # A assinatura e a do texto que foi resumido, e nao a do arquivo agora: se a transcricao mudou
+        # durante o resumo, a proxima execucao ve a diferenca e refaz.
         corpo = ("---\ngerado_por: digestao\ntype: session\n"
-                 f"{_linha_digere(p.stem)}\n---\n\n" + resumo + "\n\n" + "\n".join(rodape) + "\n")
+                 f"{_linha_digere(p.stem)}\ndigere_assinatura: {assinatura_do_conteudo(texto)}\n---\n\n" + resumo + "\n\n" + "\n".join(rodape) + "\n")
         nota = _gravar(vault, titulo, corpo, _data_da_sessao(p.name, texto))
         if nota.get("error"):
             # O resumo nao foi para o disco: os pedacos ficam guardados, e a proxima execucao so junta e grava. A
@@ -522,8 +815,37 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
                  "partes": r["partes"], "sem_lastro": len(r["sem_lastro"])}
         if antes:
             feito["pedacos_de_execucao_anterior"] = antes
+        if nota.get("substituiu"):
+            feito["refeito"] = True
         feitos.append(feito)
-        logger.info("digestao: %s resumida (%d pedacos) em %s", p.name, r["partes"], feito["resumo"])
+        logger.info("digestao: %s %s (%d pedacos) em %s", p.name,
+                    "mudou depois do resumo, resumo refeito" if nota.get("substituiu") else "resumida",
+                    r["partes"], feito["resumo"])
+
+    def perdeu_a_vez() -> bool:
+        if vez is None:
+            return False
+        try:
+            vez.sinal(passo="fechando")
+        except Superada:
+            return True
+        return False
+
+    def saida_de_superada(parou_em: str) -> dict:
+        # A vez ja e de outra execucao, que calculou a fila dela e mantem os registros de vazias e de
+        # falhas: esta nao grava resumo, progresso nem registro a partir daqui.
+        logger.warning("digestao: outra execucao assumiu a vez enquanto esta estava em %s; esta para sem "
+                       "gravar mais nada", parou_em or "nenhuma transcricao")
+        return {"superada": True, "parou_em": parou_em, "pendentes_antes": len(fila), "feitos": feitos,
+                "falhas": falhas, "vazias": vazias}
+
+    # Quem sai do laco por erro do pedido (servidor travado, ou falha na ultima da fila) nao passou por
+    # sinal depois de acordar. A vez e conferida aqui, antes do pedido de prova e dos registros de vazias
+    # e de falhas: perdida a vez, eles ja sao de quem a assumiu.
+    if superada is None and perdeu_a_vez():
+        superada = em["nome"] or ""
+    if superada is not None:
+        return saida_de_superada(superada)
     if vazias:
         _lembrar_vazias(cfg, conhecidas)
     # A falha so conta contra a transcricao se o modelo esta no ar: com ele fora, todas falham, e
@@ -531,7 +853,14 @@ def _digerir(vault, maximo: int, perguntar, prazo_s: float | None) -> dict:
     # a primeira prova, uma fila feita apenas das que falham nunca se esvaziava: 4 transcricoes de um Mac
     # foram tentadas de hora em hora em 15/12/2026, das 09h29 as 13h27, sem o falhas.json mudar desde as
     # 09h36. Servidor travado nao recebe a prova: ela esperaria o mesmo prazo.
-    if novas_falhas and (feitos or (not travado and _modelo_responde(pergunta))):
+    conta = bool(feitos)
+    if novas_falhas and not conta and not travado:
+        conta = _modelo_responde(pergunta)
+        # O pedido de prova e um pedido ao modelo como os outros e pode ficar preso igual: quem acorda
+        # dele sem a vez nao conta falha contra a transcricao que a outra execucao ja resumiu.
+        if perdeu_a_vez():
+            return saida_de_superada(em["nome"] or "")
+    if novas_falhas and conta:
         falhas_antes.update(novas_falhas)
         falhas_mudaram = True
     if falhas_mudaram:

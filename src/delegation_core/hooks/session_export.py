@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import os
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -321,6 +322,97 @@ def _destino(sessions_dir: Path, session_id: str) -> Path:
     return sessions_dir / f"transcript-{re.sub(r'[^A-Za-z0-9_-]', '_', session_id)}.md"
 
 
+#: Uma linha JSON por nota de sessao ja vista ou gravada: {"pasta", "vault", "id"}. Fica ao lado do config.json.
+#: So se acrescenta: uma linha estragada perde a si mesma, e quem grava nao espera trava.
+VISTAS = "sessoes-vistas.jsonl"
+
+#: O nome do vault para o registro acima, dentro dele: vai junto quando a pasta e renomeada ou movida.
+ID_DO_VAULT = Path(".digestao") / "id-do-vault"
+
+
+def _pasta_vista(sessions_dir: Path) -> str:
+    return os.path.normcase(os.path.realpath(sessions_dir))
+
+
+def _id_do_vault(sessions_dir: Path, criar: bool = False) -> str | None:
+    """O id gravado no vault desta pasta de sessoes; None se ainda nao ha. Ilegivel, ou sem poder criar, OSError."""
+    arq = Path(sessions_dir).parent / ID_DO_VAULT
+    try:
+        ident = arq.read_text(encoding="utf-8", errors="replace").strip()
+    except FileNotFoundError:
+        ident = ""
+    if ident or not criar:
+        return ident or None
+    arq.parent.mkdir(exist_ok=True)
+    tmp = arq.with_name(f"{arq.name}.{os.getpid()}.tmp")
+    tmp.write_text(uuid.uuid4().hex + "\n", encoding="utf-8")
+    os.replace(tmp, arq)
+    return arq.read_text(encoding="utf-8").strip()  # o que ficou, se outro processo criou o dele junto
+
+
+def _vistas(sessions_dir: Path, vault: str | None) -> tuple[set[str], set[str]]:
+    """(ids anotados nesta pasta, ids anotados neste vault). Sem o arquivo, nenhum; ilegivel, OSError."""
+    pasta, da_pasta, do_vault = _pasta_vista(sessions_dir), set(), set()
+    try:
+        with open(CONFIG_PATH.with_name(VISTAS), encoding="utf-8", errors="replace") as f:
+            for linha in f:
+                try:
+                    d = json.loads(linha)
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(d, dict) or not isinstance(d.get("id"), str):
+                    continue
+                if d.get("pasta") == pasta:
+                    da_pasta.add(d["id"])
+                if vault and d.get("vault") == vault:
+                    do_vault.add(d["id"])
+    except FileNotFoundError:
+        pass
+    return da_pasta, do_vault
+
+
+def notas_vistas(sessions_dir: Path) -> set[str]:
+    """Os ids das sessoes cuja nota ja esteve nesta pasta de sessoes, ou neste vault quando estava noutro caminho.
+
+    O caminho sozinho perdia tudo quando o vault mudava de nome ou de lugar, e a nota apagada voltava. Dois vaults
+    diferentes tem ids diferentes: o que se apagou num nao vale no outro.
+    """
+    da_pasta, do_vault = _vistas(sessions_dir, _id_do_vault(sessions_dir))
+    return da_pasta | do_vault
+
+
+def lembrar_notas(sessions_dir: Path, ids) -> OSError | None:
+    """Anota que estas sessoes ja tiveram nota aqui. Se depois a nota some, foi alguem que a tirou, e a
+    conferencia das sessoes paradas (sessoes_sem_transcricao) nao a grava de novo.
+
+    Devolve o erro quando o registro nao pode ser gravado, tambem quando nao ha id novo a anotar."""
+    try:
+        ids = set(ids)
+        vault = _id_do_vault(sessions_dir, criar=bool(ids))
+        novos = sorted(ids - _vistas(sessions_dir, vault)[1])
+        pasta = _pasta_vista(sessions_dir)
+        with open(CONFIG_PATH.with_name(VISTAS), "a", encoding="utf-8") as f:
+            if novos:
+                # A quebra na frente separa a primeira linha de uma que tenha ficado pela metade.
+                f.write("\n" + "".join(json.dumps({"pasta": pasta, "vault": vault, "id": i}) + "\n" for i in novos))
+    except OSError as e:
+        sys.stderr.write(f"session_export: could not record the exported session: {e}\n")
+        return e
+    return None
+
+
+def erro_do_registro() -> OSError | None:
+    """O erro de quem tentasse gravar o registro agora, sem mudar o arquivo; None se da para gravar."""
+    arq = CONFIG_PATH.with_name(VISTAS)
+    if not arq.exists():
+        return None  # nasce na primeira nota gravada ou vista
+    try:
+        with open(arq, "a", encoding="utf-8"):
+            return None
+    except OSError as e:
+        return e
+
+
 def _session_date(messages: list[dict]) -> str:
     """The date the session STARTED, from its first timestamped message.
 
@@ -449,10 +541,11 @@ def _topic(messages: list[dict]) -> str:
 
 def _format_markdown(
     messages: list[dict], session_id: str, cwd: str, segredos_removidos: int = 0,
-    client: str = "claude",
+    client: str = "claude", exportado: datetime | None = None,
 ) -> str:
     date_str = _session_date(messages)
-    exportado = datetime.now()
+    # Com o fuso: a hora local sozinha muda de sentido quando a maquina, ou quem le a nota, esta noutro fuso.
+    exportado = exportado or datetime.now().astimezone()
     short_id = session_id[:8]
 
     topic = _topic(messages)
@@ -501,7 +594,11 @@ def _format_markdown(
     return "\n".join(lines)
 
 
-def main(raw: str | None = None, client: str = "claude") -> int:
+class NaoExportada(Exception):
+    """A sessao nao virou nota: o motivo, e em `__cause__` o erro do sistema quando houve um."""
+
+
+def main(raw: str | None = None, client: str = "claude", reindexar: bool = True) -> int:
     """Exporta a transcricao da sessao que terminou. `raw` e o JSON do hook;
     sem ele, le da entrada padrao. Devolve 0 sempre: o fim da sessao nunca
     pode falhar por causa do export."""
@@ -510,33 +607,36 @@ def main(raw: str | None = None, client: str = "claude") -> int:
     raw = raw.strip()
     if not raw:
         return 0
+    try:
+        exportar(raw, client, reindexar)
+    except NaoExportada as e:
+        sys.stderr.write(f"session_export: {e}\n")
+    return 0
 
+
+def exportar(raw: str, client: str = "claude", reindexar: bool = True) -> Path:
+    """O que `main` faz, para quem precisa saber se a nota foi gravada: devolve a nota, ou levanta NaoExportada."""
     try:
         hook_data = json.loads(raw)
     except json.JSONDecodeError as e:
-        sys.stderr.write(f"session_export: bad hook JSON: {e}\n")
-        return 0
+        raise NaoExportada(f"bad hook JSON: {e}") from e
 
     transcript_path = hook_data.get("transcript_path", "")
     session_id = hook_data.get("session_id", "unknown")
     cwd = hook_data.get("cwd", "")
 
     if not transcript_path or not Path(transcript_path).exists():
-        sys.stderr.write(f"session_export: no transcript at '{transcript_path}'\n")
-        return 0
+        raise NaoExportada(f"no transcript at '{transcript_path}'")
 
     config = _load_config()
     mode = transcript_mode(config)
     if mode == "off":
-        sys.stderr.write("session_export: transcript capture is off\n")
-        return 0
+        raise NaoExportada("transcript capture is off")
     if mode == "manual" and not _manual_capture_requested(client):
-        sys.stderr.write("session_export: manual capture was not requested\n")
-        return 0
+        raise NaoExportada("manual capture was not requested")
     vault_path = config.get("vault_path", "")
     if not vault_path:
-        sys.stderr.write("session_export: delegation-core not configured, skipping export\n")
-        return 0
+        raise NaoExportada("delegation-core not configured, skipping export")
 
     vault = Path(vault_path).expanduser()
     # A raiz do vault nao nasce aqui (a regra mora em raiz_vault.py, que este
@@ -545,23 +645,21 @@ def main(raw: str | None = None, client: str = "claude") -> int:
     # vault novo e vazio com o nome antigo (medido em 10/12/2026). O transcrito
     # continua onde o cliente o guarda.
     if not vault.is_dir():
-        sys.stderr.write(
-            f"session_export: the vault folder {vault} does not exist (renamed, moved or not "
+        raise NaoExportada(
+            f"the vault folder {vault} does not exist (renamed, moved or not "
             "mounted); not recreating it, so this transcript was not exported. Point vault_path "
-            f"in {CONFIG_PATH} at the vault\n")
-        return 0
+            f"in {CONFIG_PATH} at the vault")
     sessions_dir = _resolve_sessions_dir(vault, config)
 
     try:
         sessions_dir.mkdir(parents=True, exist_ok=True)
     except Exception as e:
-        sys.stderr.write(f"session_export: could not create {sessions_dir.name}/ dir: {e}\n")
-        return 0
+        raise NaoExportada(f"could not create {sessions_dir.name}/ dir: {e}") from e
 
+    exportado = datetime.now().astimezone()  # antes de ler: a fala escrita durante a leitura fica depois desta hora
     messages = _parse_transcript(transcript_path)
     if not messages:
-        sys.stderr.write("session_export: no messages found in transcript, skipping\n")
-        return 0
+        raise NaoExportada("no messages found in transcript, skipping")
 
     # The session id alone, no date prefix. The name has to be STABLE across
     # exports of the same session, and a date makes it change the moment a
@@ -589,6 +687,7 @@ def main(raw: str | None = None, client: str = "claude") -> int:
 
     content = _format_markdown(
         redacted_messages, session_id, cwd, segredos_removidos=total_removidos, client=client,
+        exportado=exportado,
     )
     tmp = dest.with_suffix(".tmp")
     try:
@@ -605,13 +704,14 @@ def main(raw: str | None = None, client: str = "claude") -> int:
             f"session_export: saved {len(messages)} messages ({len(content)} chars) → {dest}\n"
         )
     except Exception as e:
-        sys.stderr.write(f"session_export: write failed: {e}\n")
         try:
             tmp.unlink(missing_ok=True)
         except OSError:
             pass
-        return 0
+        raise NaoExportada(f"write failed: {e}") from e
 
-    if _trigger_reindex():
+    lembrar_notas(sessions_dir, [session_id])
+    # Quem exporta varias sessoes de uma vez (sessoes_sem_transcricao) pede a reindexacao uma vez so, no fim.
+    if reindexar and _trigger_reindex():
         sys.stderr.write("session_export: triggered background reindex\n")
-    return 0
+    return dest

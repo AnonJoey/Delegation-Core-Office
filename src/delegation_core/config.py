@@ -786,6 +786,10 @@ class Config:
     # single local model. 1 keeps the model's own batching predictable; raise
     # it only if the model is served with real parallel slots.
     llama_queue_concurrency: int = 1
+    # Quanto um pedido espera por uma vaga dessa fila, em segundos, antes de
+    # desistir com erro. Sem prazo, uma vaga que nao voltasse (um pedido que
+    # nunca retorna) parava todos os outros para sempre e sem linha no log.
+    llama_queue_wait_sec: int = 900
 
     # Ingestion source policy stays last because these lists can be long.
     # Sources are opt-in. An empty list preserves one-off `ingest_folder(path)`;

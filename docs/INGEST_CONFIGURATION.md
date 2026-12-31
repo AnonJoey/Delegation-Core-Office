@@ -249,6 +249,57 @@ saves only a session explicitly requested before it ends. `off` writes no raw
 transcripts. Changing the mode never interrupts the local-model shutdown that
 runs at session end.
 
+### Sessions that did not close normally
+
+The session-end hook does not run when the client crashes or the machine loses
+power, and a session that is resumed after its export goes on past its
+transcript. In `automatic` mode, the session-start hook of either client also
+starts a check in a separate process and does not wait for it. The check compares
+the Claude Code conversations (`~/.claude/projects`) and the Codex ones
+(`~/.codex/sessions`) of this machine with the notes in `Sessions`, and exports,
+through the same function and the same redaction as the session-end hook, the ones
+idle for more than one hour that have no transcript, or have more messages than
+their transcript.
+
+- Only one runs at a time, and it starts no new export after 120 seconds; what
+  did not fit is left for the next session start. Two checks are at least 10
+  minutes apart, except after one stopped by that limit: the next session start
+  continues it right away.
+- The mode is read again before each export: changed to `manual` or `off`, the
+  check stops there and does not use a manual authorization.
+- Conversations that Codex opens by itself, for a subagent or a review, are left
+  out.
+- **The first check exports the stored history**: every conversation the clients
+  still keep on this machine, including those from before the install and those
+  held while capture was in `manual` or `off`. Set the mode to `manual` or `off`
+  before the next session start if you do not want that.
+- **A transcript you delete, move out of `Sessions` or rename is not exported
+  again by the check**, even if the conversation grew. The ids of the sessions
+  whose note was already seen or written are kept in
+  `~/.delegation_core/sessoes-vistas.jsonl`. A note found in another folder of the
+  vault, the `.lixeira` trash included, counts as moved, and one in `Sessions`
+  under another name is recognized by the `session_id` in its frontmatter.
+- That record is kept per vault. The vault is known by its path and by an id
+  written inside it (`.digestao/id-do-vault`), so renaming or moving the vault
+  keeps the record as long as that file goes along. Another vault starts without
+  a record and receives the sessions; a copy of a vault has the same id and shares
+  the record.
+- If the record cannot be written, the check exports nothing, because a transcript
+  you delete later would come back, and `doctor` says why.
+  To have it back, use the Python of the install:
+  `python -m delegation_core.sessoes_sem_transcricao --exportar <session id>`.
+- If you resume a conversation whose transcript you deleted, the session-end hook
+  writes the transcript again when the session closes. In `manual` it does so
+  only when asked, and in `off` never.
+- If `sessoes-vistas.jsonl` is lost, or a note was deleted from disk before this
+  version ever saw it, the check cannot tell it from a missing one and exports it
+  once; deleted again, it stays out.
+- With the vault or the sessions folder missing or unreadable, nothing is
+  exported or recorded, and `doctor` says so. The check never creates the folder.
+- What could not be exported appears in one line of the session brief (when the
+  set changes, otherwise once a day) and in `delegation-core doctor`, check
+  `session_transcripts`.
+
 To set the policy directly in `config.json`, keep the same structure and
 replace the mode value as needed:
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -65,7 +66,8 @@ def test_o_frontmatter_guarda_a_data_da_sessao_e_o_instante_da_exportacao(hook, 
     monkeypatch.setattr(hook, "datetime", _Relogio)
     md = hook._format_markdown(_mensagens(), "abcdef1234567890", "/tmp")
     assert "\ndate: 2026-12-01\n" in md
-    assert "\nexported_at: 2026-12-02T14:00:05\n" in md
+    # com o deslocamento do fuso, para valer o mesmo instante em qualquer maquina
+    assert re.search(r"^exported_at: 2026-12-02T14:00:05[+-]\d\d:\d\d$", md, re.M)
 
 
 def test_cabecalho_sem_travessao(hook, monkeypatch):
