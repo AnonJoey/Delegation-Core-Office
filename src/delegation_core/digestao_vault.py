@@ -254,8 +254,18 @@ def _travada(falhas: dict, p: Path) -> bool:
 
 
 def travadas(cfg) -> list[str]:
-    """Transcricoes fora da fila por falhar LIMITE_FALHAS vezes seguidas, com o corpo igual."""
-    return sorted(n for n, f in _falhas_conhecidas(cfg).items() if f.get("n", 0) >= LIMITE_FALHAS)
+    """Transcricoes fora da fila por falhar LIMITE_FALHAS vezes seguidas, com o corpo igual.
+
+    O registro guarda tambem a que foi apagada, movida ou regravada depois: essa nao esta mais nesta situacao."""
+    falhas = _falhas_conhecidas(cfg)
+    fora = []
+    for nome in falhas:
+        try:
+            if _travada(falhas, _sessoes(cfg) / nome):
+                fora.append(nome)
+        except OSError:
+            continue
+    return sorted(fora)
 
 
 # Progresso do map, por transcricao. No Mac com mlx_lm.server de 11/12/2026 a primeira da fila tinha
