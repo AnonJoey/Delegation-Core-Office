@@ -218,8 +218,10 @@ line when something is left. To look yourself, on the machine where the sessions
 `--exportar`, exports the stopped ones now. The check goes by the note's name,
 `transcript-<first 8 of the session id>.md` (the whole id when those 8 belong to another
 session), so a copy written under another name stays listed as missing and becomes a duplicate
-when the session is exported. A transcript deleted or moved out of the sessions folder is
-exported again for as long as the client keeps the conversation.
+when the session is exported. A transcript the user deleted or moved out of the sessions
+folder is not missing: the check does not export it again, `doctor` counts it apart, and only
+`--exportar <session id>` brings it back. Do that only when the user asks. Resuming that
+conversation also writes it again when the session closes.
 
 ---
 

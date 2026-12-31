@@ -137,6 +137,8 @@ processo. A CLI que escreve no índice entrega o trabalho ao daemon
   hook starts it in another process (`--em-segundo-plano`): it exports what
   stopped and writes what is left to
   `~/.delegation_core/sessoes-sem-transcricao.json`, which the brief reads.
+  `~/.delegation_core/sessoes-vistas.jsonl` remembers the notes already seen or
+  written, so one that was deleted or moved is not exported again.
 - For Codex, `entrada.py` dispatches export to a detached worker because its
   `SessionEnd` event has a short execution limit.
 - The Codex registration includes both SessionStart and SessionEnd; its bundled

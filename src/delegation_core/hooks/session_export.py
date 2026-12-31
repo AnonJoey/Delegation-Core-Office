@@ -321,6 +321,48 @@ def _destino(sessions_dir: Path, session_id: str) -> Path:
     return sessions_dir / f"transcript-{re.sub(r'[^A-Za-z0-9_-]', '_', session_id)}.md"
 
 
+#: Uma linha JSON por nota de sessao ja vista ou gravada: {"pasta", "id"}. Fica ao lado do config.json. So se
+#: acrescenta: uma linha estragada perde a si mesma, e quem grava nao espera trava.
+VISTAS = "sessoes-vistas.jsonl"
+
+
+def _pasta_vista(sessions_dir: Path) -> str:
+    return os.path.normcase(os.path.realpath(sessions_dir))
+
+
+def notas_vistas(sessions_dir: Path) -> set[str]:
+    """Os ids das sessoes cuja nota ja esteve em `sessions_dir`. Sem o arquivo, nenhum; ilegivel, OSError."""
+    pasta, ids = _pasta_vista(sessions_dir), set()
+    try:
+        with open(CONFIG_PATH.with_name(VISTAS), encoding="utf-8", errors="replace") as f:
+            for linha in f:
+                try:
+                    d = json.loads(linha)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(d, dict) and d.get("pasta") == pasta and isinstance(d.get("id"), str):
+                    ids.add(d["id"])
+    except FileNotFoundError:
+        pass
+    return ids
+
+
+def lembrar_notas(sessions_dir: Path, ids) -> None:
+    """Anota que estas sessoes ja tiveram nota aqui. Se depois a nota some, foi alguem que a tirou, e a
+    conferencia das sessoes paradas (sessoes_sem_transcricao) nao a grava de novo."""
+    try:
+        novos = sorted(set(ids) - notas_vistas(sessions_dir))
+        if not novos:
+            return
+        pasta = _pasta_vista(sessions_dir)
+        # A quebra na frente separa a primeira linha de uma que tenha ficado pela metade.
+        texto = "\n" + "".join(json.dumps({"pasta": pasta, "id": i}) + "\n" for i in novos)
+        with open(CONFIG_PATH.with_name(VISTAS), "a", encoding="utf-8") as f:
+            f.write(texto)
+    except OSError as e:
+        sys.stderr.write(f"session_export: could not record the exported session: {e}\n")
+
+
 def _session_date(messages: list[dict]) -> str:
     """The date the session STARTED, from its first timestamped message.
 
@@ -612,6 +654,7 @@ def main(raw: str | None = None, client: str = "claude", reindexar: bool = True)
             pass
         return 0
 
+    lembrar_notas(sessions_dir, [session_id])
     # Quem exporta varias sessoes de uma vez (sessoes_sem_transcricao) pede a reindexacao uma vez so, no fim.
     if reindexar and _trigger_reindex():
         sys.stderr.write("session_export: triggered background reindex\n")

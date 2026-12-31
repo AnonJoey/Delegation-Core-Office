@@ -307,6 +307,7 @@ def test_a_checagem_entra_no_run_all():
 
 def test_duas_sessoes_do_codex_no_mesmo_minuto_sao_conferidas_cada_uma_na_sua_nota(tmp_path):
     from delegation_core.sessoes_sem_transcricao import _conferir as conferir_um
+
     a, b = "01a01553-8ef3-7abc-8000-000000000001", "01a01553-f0a1-7def-8000-000000000002"
     conversa = tmp_path / "c.jsonl"
     conversa.write_text(json.dumps(FALA) + "\n")
@@ -314,7 +315,8 @@ def test_duas_sessoes_do_codex_no_mesmo_minuto_sao_conferidas_cada_uma_na_sua_no
     (tmp_path / "transcript-01a01553.md").write_text(f"---\nsession_id: {a}\nmessages: 1\n---\n")
 
     def r():
-        return conferir_um([(a, conversa), (b, conversa)], tmp_path, agora)
+        nomes = {p.name for p in tmp_path.iterdir()}
+        return conferir_um([(a, conversa), (b, conversa)], tmp_path, nomes, set(), dict, agora)
 
     assert r()["em_dia"] == 1 and [i["id"] for i in r()["sem_nota"]] == [b]
     (tmp_path / f"transcript-{b}.md").write_text(f"---\nsession_id: {b}\nmessages: 1\n---\n")

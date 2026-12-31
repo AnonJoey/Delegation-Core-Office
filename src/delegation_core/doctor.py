@@ -1159,14 +1159,23 @@ def check_session_transcripts(cfg, home: Path | None = None, agora: float | None
     if modo != "automatic":
         return {"check": nome, "status": "skip",
                 "detail": f"transcript capture is {modo}: sessions are not exported on their own"}
-    r = sst.conferir(sst.pasta_de_sessoes(Path(cfg.vault), getattr(cfg, "vault_folders", None)), home, agora)
+    sessoes = sst.pasta_de_sessoes(Path(cfg.vault), getattr(cfg, "vault_folders", None))
+    try:
+        r = sst.conferir(sessoes, home, agora)
+    except sst.SemAcesso as e:
+        return {"check": nome, "status": "warn",
+                "detail": f"could not read {sessoes}, so no session was checked and none is exported at session "
+                          f"start: {e}",
+                "fix": "give access back to the path named above; if the sessions folder was never created, create it"}
     partes, faltam = [], []
     for cliente, rotulo in sst.CLIENTES.items():
         c = r[cliente]
         if c is None:
             continue
         partes.append(f"{rotulo}: {c['conversas']} conversations, {len(c['sem_nota'])} without a transcript, "
-                      f"{len(c['nota_velha'])} newer than their transcript, {c['em_uso']} in use")
+                      f"{len(c['nota_velha'])} newer than their transcript, {c['em_uso']} in use"
+                      + (f", {len(c['removidas'])} deleted or moved (not exported again)" if c["removidas"] else "")
+                      + (f", {c['sem_leitura']} with a transcript that could not be read" if c["sem_leitura"] else ""))
         faltam += [f"{i['nota']} (idle {i['parada_ha_s'] // 3600} h)" for i in c["sem_nota"] + c["nota_velha"]]
     if not partes:
         return {"check": nome, "status": "ok",

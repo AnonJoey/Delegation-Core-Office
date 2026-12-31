@@ -267,8 +267,21 @@ their transcript.
   still keep on this machine, including those from before the install and those
   held while capture was in `manual` or `off`. Set the mode to `manual` or `off`
   before the next session start if you do not want that.
-- A transcript deleted or moved out of `Sessions` is exported again for as long
-  as the client keeps the conversation. With `manual` or `off` it is not.
+- **A transcript you delete or move out of `Sessions` is not exported again by
+  the check**, even if the conversation grew. The ids of the sessions whose note
+  was already seen or written are kept in
+  `~/.delegation_core/sessoes-vistas.jsonl`, per sessions folder; a note found in
+  another folder of the vault, the `.lixeira` trash included, counts as moved.
+  To have it back, use the Python of the install:
+  `python -m delegation_core.sessoes_sem_transcricao --exportar <session id>`.
+- If you resume a conversation whose transcript you deleted, the session-end hook
+  writes the transcript again when the session closes. In `manual` it does so
+  only when asked, and in `off` never.
+- If `sessoes-vistas.jsonl` is lost, or a note was deleted from disk before this
+  version ever saw it, the check cannot tell it from a missing one and exports it
+  once; deleted again, it stays out.
+- With the vault or the sessions folder missing or unreadable, nothing is
+  exported or recorded, and `doctor` says so. The check never creates the folder.
 - What could not be exported appears in one line of the session brief (when the
   set changes, otherwise once a day) and in `delegation-core doctor`, check
   `session_transcripts`.

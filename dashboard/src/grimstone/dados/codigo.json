@@ -1429,11 +1429,11 @@
   {
    "arquivos": 147,
    "caminho": "",
-   "linhas": 40033,
+   "linhas": 40146,
    "nome": "nucleo",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 40033
+    "autoral": 40146
    }
   },
   {
@@ -1480,11 +1480,11 @@
   {
    "arquivos": 6,
    "caminho": "hooks/",
-   "linhas": 1617,
+   "linhas": 1652,
    "nome": "hooks",
    "origem": "autoral",
    "por_origem": {
-    "autoral": 1617
+    "autoral": 1652
    }
   },
   {
@@ -1803,12 +1803,12 @@
    "escrita": 51,
    "leitura": 68
   },
-  "linhas": 95500,
-  "linhas_autorais": 48727,
+  "linhas": 95648,
+  "linhas_autorais": 48875,
   "modulos": 26,
   "testes": {
-   "arquivos": 490,
-   "funcoes": 4913
+   "arquivos": 491,
+   "funcoes": 4939
   }
  },
  "versao": "0.18.1"

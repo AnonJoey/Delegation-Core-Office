@@ -14,6 +14,7 @@ from pathlib import Path
 
 from delegation_core import doctor
 from delegation_core import sessoes_sem_transcricao as sst
+from delegation_core.hooks import session_export
 
 RAIZ = Path(__file__).resolve().parents[1]
 CURTO = (RAIZ / "AGENT_GUIDE_CURTO.md").read_text(encoding="utf-8")
@@ -65,7 +66,23 @@ def test_a_pagina_de_configuracao_diz_os_numeros_do_codigo_e_o_que_a_primeira_co
     assert f"at most once every {int(sst.INTERVALO_S // 60)} minutes" in pagina
     assert f"spends up to {int(sst.PRAZO_S)} seconds exporting" in pagina
     assert "The first check exports the stored history" in pagina
+    assert f"`~/.delegation_core/{session_export.VISTAS}`" in pagina and "is not exported again by the check" in pagina
+
+
+def test_os_guias_nao_dizem_que_a_transcricao_apagada_volta():
+    pagina = _corrido((RAIZ / "docs" / "INGEST_CONFIGURATION.md").read_text(encoding="utf-8"))
+    mudancas = _corrido((RAIZ / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ", 2)[1])
+    for texto in (pagina, mudancas, _corrido(LONGO)):
+        assert "--exportar <session id>`" in texto
+        assert "exported again for as long as" not in texto and "is exported again while" not in texto
 
 
 def test_o_guia_curto_cabe_no_contexto_ao_lado_das_regras_da_pessoa():
     assert len(CURTO.encode("utf-8")) <= doctor.LIMITE_CONTEXTO_BYTES // 2
+
+
+def test_o_changelog_fala_da_captura_na_versao_que_ainda_nao_saiu():
+    partes = (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")
+    assert partes[1].startswith("Unreleased")
+    for trecho in ("`session_transcripts` counts, per client", "`digestao_parada` opens when"):
+        assert [p.split("\n", 1)[0] for p in partes if trecho in p] == ["Unreleased"]
