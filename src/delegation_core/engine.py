@@ -78,6 +78,22 @@ class ServidorTravado(RuntimeError):
     """
 
 
+class FilaParada(ServidorTravado):
+    """Nenhuma vaga da fila do modelo local abriu dentro do prazo de espera.
+
+    Subclasse de `ServidorTravado` porque pede a mesma reacao de quem processa uma
+    fila: parar, sem contar a falha contra o item da vez. O item seguinte esperaria
+    o mesmo prazo na mesma fila.
+    """
+
+
+# Espera por uma vaga na fila do modelo local. Ate 22/12/2026 a espera nao tinha
+# prazo nenhum: o prazo de leitura abaixo so comeca a contar depois que o pedido
+# HTTP sai, e quem esta na fila ainda nao mandou pedido. Uma vaga que nao voltasse
+# deixava todo o resto esperando para sempre, sem linha no log.
+_FILA_ESPERA_S = 900.0       # padrao de `llama_queue_wait_sec`
+
+
 # Prazo de leitura de um pedido ao modelo local. Era 3600 s fixo, por tentativa,
 # com 3 tentativas: num Mac em 09 e 10/12/2026 o mlx_lm.server travou (aceitava
 # conexao, /health 200, nenhuma resposta) e a digestao ficou 21 horas parada, uma
@@ -118,6 +134,53 @@ def _prazo_de_leitura(tok_sec: float, tokens_resposta: int, chars_prompt: int) -
     tokens = chars_prompt / _CHARS_POR_TOKEN + max(0, tokens_resposta)
     prazo = _PRAZO_FOLGA_S + _PRAZO_FATOR * tokens / tok_sec
     return min(_PRAZO_TETO_S, max(_PRAZO_PISO_S, prazo))
+
+
+# Velocidade medida de passagem, no primeiro pedido que serve de medida. `calibrate()` so roda
+# na partida do servidor e so com budget_mode "auto" (cli.py): nos outros modos ninguem media, e
+# o prazo de leitura ficava no teto para sempre. Numa instalacao com budget_mode "normal" e sem
+# calibracao.json (22/12/2026) cada pedido tinha 3600 s de prazo, e um pedido sem resposta segurou
+# a digestao por 54 minutos.
+_MEDIDA_TOKENS_MIN = 64      # resposta menor que isto mede mais o prompt do que a geracao
+_MEDIDA_TEMPO_MIN_S = 0.5    # o mesmo piso de `calibrate()`: tempo menor que isto e ruido
+
+
+def _velocidade_do_pedido(dados: dict, decorrido_s: float) -> float:
+    """Tokens por segundo de um pedido respondido, ou 0.0 se ele nao serve de medida.
+
+    Prefere `timings.predicted_per_second`, que mede so a geracao (o servidor do llama.cpp o
+    devolve). Sem ele, os tokens gerados sobre o tempo do pedido inteiro: esse tempo inclui o
+    prompt, o numero sai menor que a velocidade de geracao e o prazo calculado dele sai mais
+    longo, nunca mais curto.
+    """
+    if not isinstance(dados, dict):
+        return 0.0
+    try:
+        tempos = dados.get("timings")
+        if isinstance(tempos, dict) and int(tempos.get("predicted_n") or 0) >= _MEDIDA_TOKENS_MIN:
+            por_segundo = float(tempos.get("predicted_per_second") or 0)
+            if por_segundo > 0:
+                return round(por_segundo, 2)
+        uso = dados.get("usage")
+        tokens = int(uso.get("completion_tokens") or 0) if isinstance(uso, dict) else 0
+    except (TypeError, ValueError):
+        return 0.0
+    if tokens < _MEDIDA_TOKENS_MIN or decorrido_s <= 0:
+        return 0.0
+    return round(tokens / max(decorrido_s, _MEDIDA_TEMPO_MIN_S), 2)
+
+
+def _medir_de_passagem(dados: dict, decorrido_s: float, tarefa: str) -> None:
+    """Guarda a velocidade deste pedido como calibracao. So e chamada quando nao ha nenhuma."""
+    try:
+        velocidade = _velocidade_do_pedido(dados, decorrido_s)
+        if velocidade <= 0:
+            return
+        calibracao.gravar(velocidade)
+        logger.info("Measured %.2f tok/sec from a %s request (no calibration yet); "
+                    "the read deadline of the next requests follows it", velocidade, tarefa)
+    except Exception as e:  # noqa: BLE001 - medir nunca derruba um pedido que ja respondeu
+        logger.debug("could not measure the model speed from a %s request: %s", tarefa, e)
 
 
 # Normal-mode per-task token defaults
@@ -268,29 +331,60 @@ class _Espera:
         self.pegou = False
 
 
-def _esperar_vaga(gate: threading.Semaphore, espera: _Espera) -> None:
-    """Roda numa thread do executor: pega uma vaga, ou sai sem ela quando a corrotina desistiu.
+def _esperar_vaga(gate: threading.Semaphore, prazo_s: float, espera: _Espera) -> bool:
+    """Roda numa thread do executor: pega uma vaga em ate `prazo_s`, ou devolve False.
 
-    Em passos curtos. Com um `gate.acquire()` so, a thread de uma espera cancelada seguia viva, pegava a vaga
-    quando ela abrisse e ninguem a devolvia: uma vaga a menos ate o processo reiniciar (30/12/2026).
+    Em passos curtos, para ver que a corrotina desistiu (foi cancelada). Com um
+    `gate.acquire()` so, sem prazo, a thread de uma espera cancelada seguia viva,
+    pegava a vaga quando ela abrisse e ninguem a devolvia: uma vaga a menos ate o
+    processo reiniciar (reproduzido em tests/test_fila_do_modelo_prazo.py).
     """
+    fim = time.monotonic() + prazo_s
     while True:
         with espera.trava:
             if espera.desistiu:
-                return
-        if gate.acquire(timeout=_FILA_PASSO_S):
+                return False
+        resto = fim - time.monotonic()
+        if resto <= 0:
+            return False
+        if gate.acquire(timeout=min(resto, _FILA_PASSO_S)):
             with espera.trava:
                 if espera.desistiu:
                     gate.release()
-                    return
+                    return False
                 espera.pegou = True
-            return
+            return True
+
+
+def _prazo_da_fila(cfg) -> float:
+    try:
+        prazo = float(getattr(cfg, "llama_queue_wait_sec", _FILA_ESPERA_S))
+    except (TypeError, ValueError):
+        return _FILA_ESPERA_S
+    return prazo if prazo > 0 else _FILA_ESPERA_S
 
 
 def queue_stats() -> dict:
     """Snapshot of the local-model queue, for heartbeat()/dashboards."""
     with _queue_counters_lock:
         return {"waiting": _queue_waiting, "running": _queue_running}
+
+
+# As esperas que estouraram o prazo da fila, neste processo. `FilaParada` chega a quem fez o pedido
+# e ao log; o vigia le daqui para abrir alerta (vigia.py, regra `fila_do_modelo_parada`).
+_fila_parada: dict = {"vezes": 0}
+
+
+def _anotar_fila_parada(prazo_s: float, rodando: int, esperando: int, tarefa: str) -> None:
+    with _queue_counters_lock:
+        _fila_parada.update(vezes=int(_fila_parada.get("vezes") or 0) + 1, ultima=time.time(),
+                            prazo_s=prazo_s, rodando=rodando, esperando=esperando, tarefa=tarefa)
+
+
+def fila_parada() -> dict:
+    """Quantas esperas estouraram o prazo da fila desde a partida, e os dados da ultima."""
+    with _queue_counters_lock:
+        return dict(_fila_parada)
 
 
 def _reset_queue_for_tests() -> None:
@@ -301,6 +395,8 @@ def _reset_queue_for_tests() -> None:
     with _queue_counters_lock:
         _queue_waiting = 0
         _queue_running = 0
+        _fila_parada.clear()
+        _fila_parada["vezes"] = 0
 
 
 #: Quanto um servidor vivo pode levar carregando o modelo antes de ser tido como travado.
@@ -562,31 +658,36 @@ class DelegationEngine:
         # is itself the heaviest thing that can happen here, and letting four
         # callers discover a cold model simultaneously is how you get four
         # startup attempts racing for the same port.
-        async with self._queued():
+        async with self._queued(task):
             return await self._invoke_now(
                 prompt, system, max_tokens, temperature, task, max_retries,
                 retry_delay, force_local=force_local,
             )
 
     @asynccontextmanager
-    async def _queued(self):
-        """Hold the process-wide local-model gate for the duration of the block."""
+    async def _queued(self, tarefa: str = ""):
+        """Hold the process-wide local-model gate for the duration of the block.
+
+        `tarefa` so entra no registro de uma espera estourada (`fila_parada`).
+        """
         global _queue_waiting, _queue_running
         gate = _gate(self.cfg.llama_queue_concurrency)
 
         # Fast path: gate free, no executor hop, no measurable overhead.
         if not gate.acquire(blocking=False):
+            prazo = _prazo_da_fila(self.cfg)
+            espera = _Espera()
             with _queue_counters_lock:
                 _queue_waiting += 1
             waited_from = time.time()
-            espera = _Espera()
             try:
                 loop = asyncio.get_running_loop()
                 try:
-                    await loop.run_in_executor(None, _esperar_vaga, gate, espera)
+                    pegou = await loop.run_in_executor(None, _esperar_vaga, gate, prazo, espera)
                 except BaseException:
-                    # Cancelada. A thread do executor nao e cancelavel: ou ela ve `desistiu` e sai sem a vaga, ou
-                    # ja a pegou e o resultado se perdeu no cancelamento; nesse caso quem devolve e esta ponta.
+                    # Cancelada (o cliente desistiu do pedido, o laco fechou). A thread do executor
+                    # nao e cancelavel: ou ela ve `desistiu` e sai sem a vaga, ou ja a pegou e o
+                    # resultado dela se perdeu no cancelamento; nesse caso quem devolve e esta ponta.
                     with espera.trava:
                         espera.desistiu = True
                         if espera.pegou:
@@ -595,6 +696,16 @@ class DelegationEngine:
             finally:
                 with _queue_counters_lock:
                     _queue_waiting -= 1
+            if not pegou:
+                stats = queue_stats()
+                logger.warning("No slot in the local-model queue after %.0fs (%d running, %d still waiting)",
+                               prazo, stats["running"], stats["waiting"])
+                _anotar_fila_parada(prazo, stats["running"], stats["waiting"], tarefa)
+                raise FilaParada(
+                    f"the local model queue did not move: no slot opened in {prazo:.0f}s "
+                    f"({stats['running']} request(s) running, {stats['waiting']} other(s) waiting). "
+                    "A request that never returns holds its slot; restart the daemon if this repeats, "
+                    "and see llama_queue_wait_sec and llama_queue_concurrency in config.json.")
             logger.info("Waited %.1fs in the local-model queue", time.time() - waited_from)
 
         with _queue_counters_lock:
@@ -657,21 +768,27 @@ class DelegationEngine:
         if not getattr(self.cfg, "llama_enable_thinking", False):
             payload["chat_template_kwargs"] = {"enable_thinking": False}
 
-        prazo = _prazo_de_leitura(calibracao.ler(self.cfg.tok_sec), effective_tokens,
-                                  len(prompt) + len(system))
+        medido = calibracao.ler(self.cfg.tok_sec)
+        prazo = _prazo_de_leitura(medido, effective_tokens, len(prompt) + len(system))
         prazo_da_vez = prazo
         limite = max_retries
         attempt = 0
         while attempt < limite:
             attempt += 1
             try:
+                inicio = time.monotonic()
                 r = await self._async_client.post(
                     f"{self.cfg.llama_url}/v1/chat/completions",
                     json=payload,
                     timeout=httpx.Timeout(prazo_da_vez, connect=10.0),
                 )
                 if r.status_code == 200:
-                    return self._answer_of(r.json())
+                    dados = r.json()
+                    resposta = self._answer_of(dados)
+                    if medido <= 0:
+                        # so depois de `_answer_of`: resposta vazia ou recusada nao e medida
+                        _medir_de_passagem(dados, time.monotonic() - inicio, task)
+                    return resposta
                 if r.status_code in (503, 429):
                     logger.warning("llama.cpp busy (%s). Retry %d/%d", r.status_code, attempt, limite)
                     await asyncio.sleep(retry_delay)

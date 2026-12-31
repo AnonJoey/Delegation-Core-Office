@@ -58,6 +58,9 @@ description = "Lets a reasoning model spend its token budget on a private thinki
 [llama_queue_concurrency]
 description = "How many requests to the local model may be in flight at once, across every client of the daemon. Raise it only when the model server has matching parallel slots (`llama_parallel`)."
 
+[llama_queue_wait_sec]
+description = "How long, in seconds, a request waits for a free slot in the local-model queue (`llama_queue_concurrency`) before it fails with an error that says how many requests are running and how many are waiting. A value that is not a positive number falls back to 900."
+
 # ── embeddings and search ────────────────────────────────────────────────────
 
 # embeddings.py, wizard.py
