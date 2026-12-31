@@ -41,6 +41,7 @@ binary but imports nothing from the package. Runs as
 registers in ~/.claude/settings.json.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -72,6 +73,10 @@ ATENCAO_PATH = Path.home() / ".delegation_core" / "atencao.json"
 ATENCAO_MAX_IDADE = 24 * 3600  # daemon parado ha um dia: o arquivo e velho demais para valer
 ATENCAO_MAX_ITENS = 8
 ATENCAO_MAX_VISTAS = 500
+# O que a conferencia em segundo plano das sessoes gravou (sessoes_sem_transcricao.em_segundo_plano).
+SESSOES_PATH = Path.home() / ".delegation_core" / "sessoes-sem-transcricao.json"
+SESSOES_REPETE = 24 * 3600  # o mesmo conjunto de pendencias volta a aparecer uma vez por dia
+_SESSOES_ROTULOS = (("claude", "Claude Code"), ("codex", "Codex"))
 
 #: O registro de processos do daemon (o mesmo arquivo do ProcessTracker) e a config do Claude Code, onde o
 #: instalador grava o endereco do MCP. Os dois so sao lidos; o hook continua so com a stdlib.
@@ -269,6 +274,49 @@ def _atencao(state: dict, now: float) -> list[str]:
         linhas.append(f"- ...and {len(novos) - ATENCAO_MAX_ITENS} more")
     state["atencao_vistas"] = (vistas + [i["chave"] for i in novos[:ATENCAO_MAX_ITENS]])[-ATENCAO_MAX_VISTAS:]
     return linhas
+
+
+def _sessoes_sem_transcricao(state: dict, now: float, config: dict) -> list[str]:
+    """Uma linha com os numeros quando a ultima conferencia das sessoes deixou pendencia; nada com tudo em dia.
+
+    A conferencia roda noutro processo, disparada por este mesmo gancho, e exporta sozinha o que parou. O que
+    sobra e a sessao que o gancho nao conseguiu exportar e o que nao coube no prazo. A linha aparece quando
+    o conjunto muda e, sem mudar, uma vez por dia. Com a captura fora de `automatic` nao aparece: quem
+    desligou a captura nao e avisado de transcricao que falta.
+    """
+    # So biblioteca padrao, como este arquivo: a leitura do modo e uma so.
+    from delegation_core.hooks.session_export import transcript_mode
+
+    if transcript_mode(config) != "automatic":
+        return []
+    d = _load_json(SESSOES_PATH)
+    faltam = d.get("faltam") if isinstance(d.get("faltam"), dict) else {}
+    partes, nomes = [], []
+    for cliente, rotulo in _SESSOES_ROTULOS:
+        do_cliente = faltam.get(cliente)
+        itens = [i["nota"] for i in (do_cliente if isinstance(do_cliente, list) else [])
+                 if isinstance(i, dict) and isinstance(i.get("nota"), str) and i["nota"]]
+        if itens:
+            partes.append(f"{rotulo} {len(itens)}")
+            nomes += sorted(itens)
+    if not partes:
+        state.pop("sessoes_chave", None)
+        state.pop("sessoes_mostrada_em", None)
+        return []
+    chave = hashlib.sha256("|".join(nomes).encode("utf-8", "replace")).hexdigest()[:16]
+    try:
+        mostrada_ha = now - float(state.get("sessoes_mostrada_em") or 0)
+    except (TypeError, ValueError):
+        mostrada_ha = SESSOES_REPETE
+    if chave == state.get("sessoes_chave") and 0 <= mostrada_ha < SESSOES_REPETE:
+        return []
+    state["sessoes_chave"], state["sessoes_mostrada_em"] = chave, now
+    try:
+        quando = datetime.fromtimestamp(float(d.get("conferido_em") or 0)).strftime("%Y-%m-%d %H:%M")
+    except (TypeError, ValueError, OverflowError, OSError):
+        quando = "?"
+    return [f"Stopped sessions without a current transcript in the vault (checked {quando}): " + "; ".join(partes)
+            + ". `delegation-core doctor` lists them.", ""]
 
 
 def _daemon_remoto() -> str:
@@ -537,6 +585,7 @@ def main():
             reindex_em_espera = True
 
     atencao = _atencao(state, now)
+    sessoes = _sessoes_sem_transcricao(state, now, config)
     # A marca e o `last_check` dizem "isto ja foi visto", e ate 22/12/2026 eram gravados em toda
     # sessao, inclusive quando o disparo tinha sido pulado pela espera. O arquivo que chegou ao
     # inbox e foi visto dentro da espera ficava com a marca gravada e a manutencao nao disparava
@@ -554,6 +603,8 @@ def main():
 
     if atencao:
         print("\n".join(atencao))
+    if sessoes:
+        print("\n".join(sessoes))
 
     # Antes dos retornos abaixo: depois de um resumo de contexto o vault costuma estar parado, e e justamente
     # quando a sessao mais precisa saber o que ficou aberto.

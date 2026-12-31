@@ -501,7 +501,7 @@ def _format_markdown(
     return "\n".join(lines)
 
 
-def main(raw: str | None = None, client: str = "claude") -> int:
+def main(raw: str | None = None, client: str = "claude", reindexar: bool = True) -> int:
     """Exporta a transcricao da sessao que terminou. `raw` e o JSON do hook;
     sem ele, le da entrada padrao. Devolve 0 sempre: o fim da sessao nunca
     pode falhar por causa do export."""
@@ -612,6 +612,7 @@ def main(raw: str | None = None, client: str = "claude") -> int:
             pass
         return 0
 
-    if _trigger_reindex():
+    # Quem exporta varias sessoes de uma vez (sessoes_sem_transcricao) pede a reindexacao uma vez so, no fim.
+    if reindexar and _trigger_reindex():
         sys.stderr.write("session_export: triggered background reindex\n")
     return 0
